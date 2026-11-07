@@ -1,12 +1,12 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-07
+- 更新日期：2026-11-08
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
-  C1-B-B1-B1-REV-01 本地复审通过；下一步 C1-B-B1-B2 Worldbuilding 候选 UI
-  与 E2E；
+  C1-B-B1-B1-REV-01 本地复审通过；C1-B-B1-B2 Worldbuilding 候选 UI / E2E
+  本地完成（未推送 / 待复审）；下一步 C1-B-B2 Character Agent；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -330,6 +330,37 @@
   `world.generate`；`AgentRunner` 正反用例有效。workflow 533、全量 1347、
   静态检查、build 与 whitespace check 均通过。
 
+### C1-B-B1-B2 Worldbuilding 候选 UI 与浏览器 E2E（本地完成，待复审）
+
+- `apps/web/src/lib/api.ts` 新增 World 严格 DTO / Parser / `fetchWorldArtifact` /
+  `decideWorldArtifact`：12 字段白名单、内容数量 / 长度边界、UUID、
+  `currentRevision === revisionNo`、schema / source agent、decision 状态自洽、
+  时间戳可解析；未知字段拒绝；解析失败收敛 `INTERNAL_ERROR`，404 保留
+  `NOVEL_ARTIFACT_NOT_FOUND`；decision 请求体仍只有
+  `{expectedVersion, revisionNo, decision}`，响应复用通用严格解析；
+- `apps/web/src/lib/novel-world-view.ts` 固定状态文案、按钮双门禁
+  （run `waiting_approval` + World `pending_approval`）、版本文案、
+  批准 / 退回提示、404 信息态、冲突码与旧请求序号判定；
+- `/novel-runs/[runId]` 新增 World 卡：Concept approved 后才读取 World；
+  run / Concept / World 各用独立单调序号 + AbortController；World 依赖
+  conceptArtifactId + conceptRevisionNo 校验；hidden 暂停、visible 立即刷新；
+  冲突后重读 run + concept + world；读取失败保留已加载候选并显示局部重试；
+  全部字段纯文本渲染，无 `dangerouslySetInnerHTML`；
+- 浏览器 E2E 新增 12 条 `@world`：真实批准 / 退回闭环、双击去重、409 重读、
+  404 信息态、局部重试、XSS 纯文本、hidden / visible、迟到响应、375 宽、
+  未批准 Concept 与按钮双门禁；
+- E2E 编排改为三段：`mock-questions`（非 `@concept` / `@world`）、
+  `mock-concept`（`@concept`）、`mock-world`（`@world`），每段干净数据库
+  与同一套凭据准备流程；
+- 不新增 migration；空库保持 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- 全量单测 **1374**（web 523 = 既有 496 + 27 World / UI 用例）；
+  浏览器 E2E **182** = 既有 170 + 12 `@world`；
+- 灵敏度：① 去掉 `canDecideWorldArtifact` 的 run 状态门禁 → 按钮门禁用例失败；
+  ② 移除 World 序号 / abort（并移除 readWorld 内 run / Concept 序号兜底）
+  → 迟到 World 用例实际渲染成「旧世界观」并失败；恢复后两用例与全量套件重新通过；
+- 不含 Work 绑定、Character / Plot / Outline、正式 WorldSetting / Entity 写回、
+  增量编辑、撤销 / 改判、RAG / 图谱。
+
 ---
 
 ## 2. 当前冻结决策
@@ -400,8 +431,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-A3 | Concept 候选 UI | 本地复审通过：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
 | C1-B-B1-A | Worldbuilding artifact 与 Agent | REV-01 本地复审通过：revision guard 已绑定 artifact_type ↔ schema_version；全量 1314 / E2E 170 |
 | C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | REV-01 本地复审通过：1.1 Schema 冻结、1.2 支持 world、后端闭环完整 |
-| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 下一阶段：World 候选展示、批准退回、轮询隔离与浏览器闭环 |
-| C1-B-B2 | Character Agent | 待 C1-B-B1-B2 |
+| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 本地完成（未推送 / 待复审）：World 展示、批准退回、冲突重读、请求隔离与 12 条 `@world` E2E；全量 1374 / E2E 182 |
+| C1-B-B2 | Character Agent | 下一步：人物、关系、秘密、动机与成长弧候选 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
@@ -456,7 +487,11 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B1-B1-REV-01` 本地复审通过：1.1 Schema 冻结为旧工具集合，
   新增 4 条独立 Schema 边界用例；全量单测 1347（workflow 533），
   E2E 回归 170，空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK 不变；
-- 当前下一步：`C1-B-B1-B2` World 候选 UI / E2E；
+- `C1-B-B1-B2` 本地完成（未推送 / 待复审）：World 严格 DTO、候选卡、
+  批准 / 退回、按钮双门禁、run / Concept / World 三路序号与 abort、
+  冲突后重读、局部重试、XSS 纯文本与 12 条 `@world` E2E；全量单测 1374
+  （web 523），三段 E2E 182，空库 17 / 29 / 27 / 87 不变；
+- 当前下一步：`C1-B-B2` Character Agent；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -501,7 +536,7 @@ C1-B-B1-B1 卡：
 C1-B-B1-B1-REV-01 卡：
 `docs/tasks/C1-B-B1-B1-REV-01-freeze-coordinator-v1-1-schema.md`（本地复审通过）。
 C1-B-B1-B2 卡：
-`docs/tasks/C1-B-B1-B2-worldbuilding-ui-e2e.md`（下一阶段）。
+`docs/tasks/C1-B-B1-B2-worldbuilding-ui-e2e.md`（本地完成，待复审）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →

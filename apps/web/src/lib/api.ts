@@ -1812,6 +1812,324 @@ export async function fetchConceptArtifact(
   }
 }
 
+/* -------------------------------------------- 世界观候选（C1-B-B1-B2） */
+
+/** World 候选状态（与 `novel_artifacts` 状态机一致）。 */
+export type ChapterWorldStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected';
+
+const CHAPTER_WORLD_STATUSES: readonly ChapterWorldStatus[] = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+];
+
+export type ChapterWorldDecisionValue = 'approved' | 'rejected';
+
+/**
+ * World Agent 的结构化内容。
+ *
+ * 字段与 `NOVEL_WORLD_OUTPUT_SCHEMA` 完全一致，前端不额外添加字段，
+ * 也不展示 prompt / provider / stateSummary / lease。
+ */
+export interface ChapterWorldContent {
+  readonly overview: string;
+  readonly coreRules: readonly string[];
+  readonly locations: readonly string[];
+  readonly factions: readonly string[];
+  readonly history: string;
+  readonly constraints: readonly string[];
+  readonly openQuestions: readonly string[];
+}
+
+export interface ChapterWorldDecision {
+  readonly value: ChapterWorldDecisionValue;
+  readonly decidedAt: string;
+}
+
+/** GET /api/novel-runs/:runId/artifacts/world 的只读 DTO。 */
+export interface ChapterWorldArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: ChapterWorldStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: ChapterWorldContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly conceptArtifactId: string;
+  readonly conceptRevisionNo: number;
+  readonly decision: ChapterWorldDecision | null;
+}
+
+/** POST decision 的成功响应（与 Concept 共用同一通用 decision 契约）。 */
+export interface ChapterWorldDecisionResult {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly revisionNo: number;
+  readonly decision: ChapterWorldDecisionValue;
+  readonly status: ChapterWorldStatus;
+  readonly decidedAt: string;
+  readonly runVersion: number;
+  readonly deduplicated: boolean;
+}
+
+/** 内容边界与 `NOVEL_WORLD_OUTPUT_SCHEMA` 对齐。 */
+const WORLD_LIMITS = {
+  overview: 600,
+  coreRules: { min: 3, max: 8, chars: 200 },
+  locations: { min: 3, max: 10, chars: 120 },
+  factions: { min: 2, max: 8, chars: 120 },
+  history: 600,
+  constraints: { min: 3, max: 8, chars: 200 },
+  openQuestions: { min: 0, max: 5, chars: 200 },
+} as const;
+
+const WORLD_SCHEMA_VERSION = 'world@1.0.0';
+const WORLD_SOURCE_AGENT = 'novel.world';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+class WorldPayloadError extends Error {
+  constructor() {
+    super('世界观候选响应不合法');
+    this.name = 'WorldPayloadError';
+  }
+}
+
+function worldFail(): never {
+  throw new WorldPayloadError();
+}
+
+function worldObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    worldFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      worldFail();
+    }
+  }
+  return raw;
+}
+
+function worldText(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > maxLength) {
+    worldFail();
+  }
+  return value;
+}
+
+function worldInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    worldFail();
+  }
+  return value;
+}
+
+function worldUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    worldFail();
+  }
+  return value;
+}
+
+function worldTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 64 || Number.isNaN(Date.parse(value))) {
+    worldFail();
+  }
+  return value;
+}
+
+function worldStringArray(
+  value: unknown,
+  limits: { readonly min: number; readonly max: number; readonly chars: number },
+): readonly string[] {
+  if (!Array.isArray(value) || value.length < limits.min || value.length > limits.max) {
+    worldFail();
+  }
+  return value.map((item) => worldText(item, limits.chars));
+}
+
+function isWorldStatus(value: unknown): value is ChapterWorldStatus {
+  return typeof value === 'string' && (CHAPTER_WORLD_STATUSES as readonly string[]).includes(value);
+}
+
+/** 严格解析 World 内容：数量、类型、长度与非法空字段都拒绝。 */
+export function parseChapterWorldContent(value: unknown): ChapterWorldContent {
+  const raw = worldObject(value, [
+    'overview',
+    'coreRules',
+    'locations',
+    'factions',
+    'history',
+    'constraints',
+    'openQuestions',
+  ]);
+  return {
+    overview: worldText(raw['overview'], WORLD_LIMITS.overview),
+    coreRules: worldStringArray(raw['coreRules'], WORLD_LIMITS.coreRules),
+    locations: worldStringArray(raw['locations'], WORLD_LIMITS.locations),
+    factions: worldStringArray(raw['factions'], WORLD_LIMITS.factions),
+    history: worldText(raw['history'], WORLD_LIMITS.history),
+    constraints: worldStringArray(raw['constraints'], WORLD_LIMITS.constraints),
+    openQuestions: worldStringArray(raw['openQuestions'], WORLD_LIMITS.openQuestions),
+  };
+}
+
+function parseWorldDecision(value: unknown): ChapterWorldDecision | null {
+  if (value === null) {
+    return null;
+  }
+  const raw = worldObject(value, ['value', 'decidedAt']);
+  if (!isDecisionValue(raw['value'])) {
+    worldFail();
+  }
+  return {
+    value: raw['value'],
+    decidedAt: worldTimestamp(raw['decidedAt']),
+  };
+}
+
+/**
+ * 严格解析 GET DTO。
+ *
+ * 除字段形状外还校验：状态枚举、`currentRevision === revisionNo`、
+ * schema / source agent 固定值、approved / rejected 与 decision 自洽、
+ * 三个 UUID、concept revision 为正整数、decidedAt 可解析、无未知字段。
+ */
+export function parseChapterWorldArtifact(value: unknown): ChapterWorldArtifact {
+  const raw = worldObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'conceptArtifactId',
+    'conceptRevisionNo',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isWorldStatus(status)) {
+    worldFail();
+  }
+  const currentRevision = worldInteger(raw['currentRevision']);
+  const revisionNo = worldInteger(raw['revisionNo']);
+  if (revisionNo !== currentRevision) {
+    worldFail();
+  }
+  const schemaVersion = worldText(raw['schemaVersion'], 64);
+  if (schemaVersion !== WORLD_SCHEMA_VERSION) {
+    worldFail();
+  }
+  const sourceAgent = worldText(raw['sourceAgent'], 64);
+  if (sourceAgent !== WORLD_SOURCE_AGENT) {
+    worldFail();
+  }
+  const decision = parseWorldDecision(raw['decision']);
+  if (status === 'approved') {
+    if (decision === null || decision.value !== 'approved') {
+      worldFail();
+    }
+  } else if (status === 'rejected') {
+    if (decision === null || decision.value !== 'rejected') {
+      worldFail();
+    }
+  } else if (decision !== null) {
+    worldFail();
+  }
+
+  return {
+    artifactId: worldUuid(raw['artifactId']),
+    runId: worldUuid(raw['runId']),
+    status,
+    currentRevision,
+    revisionNo,
+    schemaVersion,
+    content: parseChapterWorldContent(raw['content']),
+    sourceAgent,
+    sourceAgentVersion: worldText(raw['sourceAgentVersion'], 64),
+    conceptArtifactId: worldUuid(raw['conceptArtifactId']),
+    conceptRevisionNo: worldInteger(raw['conceptRevisionNo']),
+    decision,
+  };
+}
+
+/**
+ * decision 响应与 Concept 共用通用契约，复用同一严格解析；
+ * 另外要求 `status` 与 `decision` 自洽（approved ↔ approved、rejected ↔ rejected）。
+ */
+export function parseChapterWorldDecisionResult(value: unknown): ChapterWorldDecisionResult {
+  const result = parseChapterConceptDecisionResult(value);
+  if (result.status !== result.decision) {
+    throw new WorldPayloadError();
+  }
+  return result;
+}
+
+/** 读取当前作者的 World 候选（404 保留 `NOVEL_ARTIFACT_NOT_FOUND`）。 */
+export async function fetchWorldArtifact(
+  runId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterWorldArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/world`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  try {
+    return parseChapterWorldArtifact(body);
+  } catch (error) {
+    if (error instanceof WorldPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/**
+ * 批准 / 退回当前 revision（`expectedVersion` 与 `revisionNo` 均来自服务端）。
+ *
+ * 与 Concept 共用通用 decision 路由，不发送 `artifactType`。
+ */
+export async function decideWorldArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: ChapterWorldDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterWorldDecisionResult> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(
+      artifactId,
+    )}/decision`,
+    {
+      method: 'POST',
+      body: {
+        expectedVersion: input.expectedVersion,
+        revisionNo: input.revisionNo,
+        decision: input.decision,
+      },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  try {
+    return parseChapterWorldDecisionResult(body);
+  } catch (error) {
+    if (error instanceof ConceptPayloadError || error instanceof WorldPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
 /** 批准 / 退回当前 revision（`expectedVersion` 与 `revisionNo` 均来自服务端）。 */
 export async function decideConceptArtifact(
   runId: string,

@@ -1,12 +1,12 @@
 'use client';
 
 /**
- * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）。
+ * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）+ 世界观候选确认（C1-B-B1-B2）。
  *
  * 行为边界：
  * - 轮询节奏 1s → 2s → 5s；页面隐藏时暂停，重新可见时立即刷新并重置退避；
- * - run 与 artifact 使用**各自独立的单调序号 + AbortController**：
- *   旧响应晚返回不得覆盖新 run / 新 revision；
+ * - run / Concept / World 使用**各自独立的单调序号 + AbortController**：
+ *   旧响应晚返回不得覆盖新 run / 新 revision / 新 World 候选；
  * - 回答 / 决策提交使用服务端 `version` 与 `revisionNo` 乐观并发：
  *   冲突只提示并重新拉取，不用本地输入覆盖服务端状态；
  * - 决策按钮只在 run `waiting_approval` + 候选 `pending_approval` 时出现；
@@ -23,13 +23,17 @@ import {
   ApiError,
   cancelNovelRun,
   decideConceptArtifact,
+  decideWorldArtifact,
   fetchConceptArtifact,
   fetchNovelRun,
+  fetchWorldArtifact,
   formatDateTime,
   messageOf,
   submitNovelRunAnswer,
   type ChapterConceptArtifact,
   type ChapterConceptDecisionValue,
+  type ChapterWorldArtifact,
+  type ChapterWorldDecisionValue,
   type NovelRunView,
 } from '@/lib/api';
 import {
@@ -42,6 +46,18 @@ import {
   isConceptMissingError,
   isStaleResponse,
 } from '@/lib/novel-concept-view';
+import {
+  WORLD_WAITING_NOTICE,
+  canDecideWorldArtifact,
+  isStaleWorldResponse,
+  isWorldDecisionConflict,
+  isWorldMissingError,
+  shouldLoadWorldArtifact,
+  worldDecisionNotice,
+  worldStatusLabel,
+  worldStatusNotice,
+  worldVersionText,
+} from '@/lib/novel-world-view';
 import {
   canCancelNovelRun,
   isPageHidden,
@@ -77,9 +93,18 @@ export default function NovelRunPage(): React.ReactElement {
   const [conceptError, setConceptError] = useState('');
   const conceptLoadedRef = useRef(false);
 
+  const [world, setWorld] = useState<ChapterWorldArtifact | null>(null);
+  const [worldLoading, setWorldLoading] = useState(false);
+  const [worldError, setWorldError] = useState('');
+  const worldLoadedRef = useRef(false);
+
   const [deciding, setDeciding] = useState<ChapterConceptDecisionValue | null>(null);
   const [decisionError, setDecisionError] = useState('');
   const decisionInFlightRef = useRef(false);
+
+  const [worldDeciding, setWorldDeciding] = useState<ChapterWorldDecisionValue | null>(null);
+  const [worldDecisionError, setWorldDecisionError] = useState('');
+  const worldDecisionInFlightRef = useRef(false);
 
   const [answer, setAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -99,11 +124,19 @@ export default function NovelRunPage(): React.ReactElement {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let runController: AbortController | null = null;
     let artifactController: AbortController | null = null;
+    let worldController: AbortController | null = null;
     let attempt = 0;
     /** run 请求序号。 */
     let seq = 0;
     /** artifact 请求序号：与 run 独立，旧 artifact 响应不能覆盖新 run。 */
     let artifactSeq = 0;
+    /** World 请求序号：与 run / Concept 独立，旧 World 响应不能覆盖新候选。 */
+    let worldSeq = 0;
+
+    const invalidateWorld = (): void => {
+      worldController?.abort();
+      worldSeq += 1;
+    };
 
     const clearTimer = (): void => {
       if (timer !== null) {
@@ -121,6 +154,71 @@ export default function NovelRunPage(): React.ReactElement {
         attempt += 1;
         void tick();
       }, nextNovelPollDelay(attempt));
+    };
+
+    const readWorld = async (
+      runSeq: number,
+      artifactSeqAtRead: number,
+      conceptView: ChapterConceptArtifact,
+    ): Promise<void> => {
+      if (isPageHidden()) {
+        return;
+      }
+      worldController?.abort();
+      const currentWorld = ++worldSeq;
+      worldController = new AbortController();
+      if (!worldLoadedRef.current) {
+        setWorldLoading(true);
+      }
+      try {
+        const artifact = await fetchWorldArtifact(runId, {
+          signal: worldController.signal,
+        });
+        // 三重序号判定：World 自身序号、run 序号、Concept 序号任一被替换都整体丢弃。
+        if (
+          disposed ||
+          isStaleWorldResponse(currentWorld, worldSeq) ||
+          isStaleResponse(runSeq, seq) ||
+          isStaleResponse(artifactSeqAtRead, artifactSeq)
+        ) {
+          return;
+        }
+        // World 必须依赖当前展示的已批准 Concept 版本，不能展示旧依赖的候选。
+        if (
+          artifact.conceptArtifactId !== conceptView.artifactId ||
+          artifact.conceptRevisionNo !== conceptView.revisionNo
+        ) {
+          return;
+        }
+        setWorld(artifact);
+        setWorldError('');
+        worldLoadedRef.current = true;
+        setWorldLoading(false);
+      } catch (error) {
+        if (
+          disposed ||
+          isStaleWorldResponse(currentWorld, worldSeq) ||
+          isStaleResponse(runSeq, seq) ||
+          isStaleResponse(artifactSeqAtRead, artifactSeq)
+        ) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        worldLoadedRef.current = true;
+        setWorldLoading(false);
+        if (isWorldMissingError(error)) {
+          setWorld(null);
+          setWorldError('');
+          return;
+        }
+        // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
+        setWorldError(messageOf(error));
+      }
     };
 
     const readArtifact = async (runSeq: number): Promise<void> => {
@@ -146,6 +244,13 @@ export default function NovelRunPage(): React.ReactElement {
         setConceptError('');
         conceptLoadedRef.current = true;
         setConceptLoading(false);
+        if (shouldLoadWorldArtifact(artifact.status)) {
+          void readWorld(runSeq, currentArtifact, artifact);
+        } else {
+          // 未到世界观阶段：作废任何在途 World 请求，不用旧候选填充。
+          invalidateWorld();
+          setWorldLoading(false);
+        }
       } catch (error) {
         if (disposed || isStaleResponse(currentArtifact, artifactSeq)) {
           return;
@@ -161,6 +266,8 @@ export default function NovelRunPage(): React.ReactElement {
         if (isConceptMissingError(error)) {
           setConcept(null);
           setConceptError('');
+          invalidateWorld();
+          setWorldLoading(false);
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
@@ -176,6 +283,7 @@ export default function NovelRunPage(): React.ReactElement {
       }
       runController?.abort();
       artifactController?.abort();
+      invalidateWorld();
       const current = ++seq;
       // 新一轮 run 读取开始即作废旧 artifact 在途请求。
       artifactSeq += 1;
@@ -215,7 +323,7 @@ export default function NovelRunPage(): React.ReactElement {
         clearTimer();
         return;
       }
-      // 恢复可见：立即拉取一次（run + artifact），并重置 1s → 2s → 5s 退避。
+      // 恢复可见：立即拉取一次（run + concept + world），并重置 1s → 2s → 5s 退避。
       attempt = 0;
       void tick();
     };
@@ -226,8 +334,10 @@ export default function NovelRunPage(): React.ReactElement {
       disposed = true;
       seq += 1;
       artifactSeq += 1;
+      worldSeq += 1;
       runController?.abort();
       artifactController?.abort();
+      worldController?.abort();
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -326,6 +436,56 @@ export default function NovelRunPage(): React.ReactElement {
     }
   };
 
+  const handleWorldDecision = async (decision: ChapterWorldDecisionValue): Promise<void> => {
+    if (
+      run === null ||
+      world === null ||
+      worldDeciding !== null ||
+      worldDecisionInFlightRef.current
+    ) {
+      return;
+    }
+    if (!canDecideWorldArtifact(run.status, world)) {
+      return;
+    }
+
+    worldDecisionInFlightRef.current = true;
+    setWorldDeciding(decision);
+    setWorldDecisionError('');
+    setNotice('');
+    try {
+      const result = await decideWorldArtifact(runId, world.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: world.revisionNo,
+        decision,
+      });
+      // 只更新状态 / 决定字段，不覆盖其它候选内容；随后由轮询重读服务端事实。
+      setWorld((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(worldDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setWorldDecisionError(messageOf(error));
+      if (isWorldDecisionConflict(error)) {
+        // 409 / stale：提示后重新读取 run + concept + world，由服务端版本重新决定。
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      worldDecisionInFlightRef.current = false;
+      setWorldDeciding(null);
+    }
+  };
+
   const handleCancel = async (): Promise<void> => {
     if (run === null || cancelling || cancelInFlightRef.current) {
       return;
@@ -364,6 +524,9 @@ export default function NovelRunPage(): React.ReactElement {
   const canCancel = run !== null && canCancelNovelRun(run.status);
   const canDecide =
     run !== null && concept !== null && canDecideConceptArtifact(run.status, concept);
+  const conceptApproved = concept !== null && shouldLoadWorldArtifact(concept.status);
+  const canDecideWorld =
+    run !== null && world !== null && canDecideWorldArtifact(run.status, world);
 
   return (
     <main className="page">
@@ -587,6 +750,176 @@ export default function NovelRunPage(): React.ReactElement {
               </div>
             )}
           </section>
+
+          {concept !== null && !conceptApproved ? (
+            <p className="hint" role="status" data-testid="novel-world-waiting">
+              {WORLD_WAITING_NOTICE}
+            </p>
+          ) : null}
+
+          {conceptApproved ? (
+            <section className="card" data-testid="novel-world-card">
+              <h2>世界观候选</h2>
+              {worldLoading ? (
+                <p className="hint" role="status" data-testid="novel-world-loading">
+                  正在读取世界观候选…
+                </p>
+              ) : null}
+
+              {worldError === '' ? null : (
+                <>
+                  <p className="error" role="alert" data-testid="novel-world-error">
+                    {worldError}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setPollNonce((value) => value + 1);
+                    }}
+                    data-testid="novel-world-retry"
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
+
+              {world === null ? (
+                worldLoading || worldError !== '' ? null : (
+                  <p className="hint" data-testid="novel-world-empty">
+                    还没有世界观候选
+                  </p>
+                )
+              ) : (
+                <div data-testid="novel-world-detail">
+                  <p data-testid="novel-world-status">{worldStatusLabel(world.status)}</p>
+                  <p className="hint" data-testid="novel-world-status-notice">
+                    {worldStatusNotice(world.status)}
+                  </p>
+
+                  <p>
+                    <strong>世界总览：</strong>
+                    <span data-testid="novel-world-overview" style={PLAIN_TEXT_STYLE}>
+                      {world.content.overview}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-world-core-rules">
+                    <h3>核心规则</h3>
+                    <ul>
+                      {world.content.coreRules.map((rule, index) => (
+                        <li key={`${index}-${rule}`} style={PLAIN_TEXT_STYLE}>
+                          {rule}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div data-testid="novel-world-locations">
+                    <h3>关键地点</h3>
+                    <ul>
+                      {world.content.locations.map((location, index) => (
+                        <li key={`${index}-${location}`} style={PLAIN_TEXT_STYLE}>
+                          {location}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div data-testid="novel-world-factions">
+                    <h3>势力</h3>
+                    <ul>
+                      {world.content.factions.map((faction, index) => (
+                        <li key={`${index}-${faction}`} style={PLAIN_TEXT_STYLE}>
+                          {faction}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <p>
+                    <strong>历史：</strong>
+                    <span data-testid="novel-world-history" style={PLAIN_TEXT_STYLE}>
+                      {world.content.history}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-world-constraints">
+                    <h3>限制与代价</h3>
+                    <ul>
+                      {world.content.constraints.map((constraint, index) => (
+                        <li key={`${index}-${constraint}`} style={PLAIN_TEXT_STYLE}>
+                          {constraint}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div data-testid="novel-world-open-questions">
+                    <h3>待作者判断的问题</h3>
+                    {world.content.openQuestions.length === 0 ? (
+                      <p className="hint">这一版没有待决定的问题。</p>
+                    ) : (
+                      <ul>
+                        {world.content.openQuestions.map((question, index) => (
+                          <li key={`${index}-${question}`} style={PLAIN_TEXT_STYLE}>
+                            {question}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <p className="hint" data-testid="novel-world-version">
+                    {worldVersionText(world)}
+                  </p>
+                  {world.decision === null ? null : (
+                    <p className="hint" data-testid="novel-world-decided-at">
+                      决定于 {formatDateTime(world.decision.decidedAt)}
+                    </p>
+                  )}
+                  {world.status === 'pending_approval' && !canDecideWorld ? (
+                    <p className="hint" data-testid="novel-world-awaiting-run">
+                      世界观候选已就绪，等待创作流程进入确认阶段。
+                    </p>
+                  ) : null}
+
+                  {canDecideWorld ? (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void handleWorldDecision('approved');
+                        }}
+                        disabled={worldDeciding !== null}
+                        data-testid="novel-world-approve"
+                      >
+                        {worldDeciding === 'approved' ? '提交中…' : '批准这套世界观'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void handleWorldDecision('rejected');
+                        }}
+                        disabled={worldDeciding !== null}
+                        data-testid="novel-world-reject"
+                      >
+                        {worldDeciding === 'rejected' ? '提交中…' : '退回重做'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {worldDecisionError === '' ? null : (
+                    <p className="error" role="alert" data-testid="novel-world-decision-error">
+                      {worldDecisionError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : null}
 
           {waiting ? (
             <div className="card" data-testid="novel-question-card">

@@ -2955,3 +2955,58 @@ finish           → finish
 
 - 不新增 migration；不创建 Work，不生成 Character / Plot / Outline；
 - 不写回正式 WorldSetting / Entity；不含 World UI 与新浏览器 E2E（留给 B1-B2）。
+
+### 36.14 C1-B-B1-B2：Worldbuilding 候选 UI 与浏览器 E2E
+
+**前端 DTO（`apps/web/src/lib/api.ts`）**
+
+- `ChapterWorldContent` / `ChapterWorldArtifact` / `ChapterWorldDecisionResult`
+  与 GET 白名单 12 字段一一对应；
+- 内容边界与 `NOVEL_WORLD_OUTPUT_SCHEMA` 相同：overview 1..600、
+  coreRules 3..8×1..200、locations 3..10×1..120、factions 2..8×1..120、
+  history 1..600、constraints 3..8×1..200、openQuestions 0..5×1..200；
+- DTO 额外校验状态枚举、`currentRevision === revisionNo`、
+  `world@1.0.0`、`novel.world`、decision 与 approved / rejected 自洽、
+  三个 UUID、conceptRevisionNo 正整数、decidedAt 可解析；
+- 未知顶层 / content 字段直接拒绝；解析失败收敛为 `INTERNAL_ERROR`，
+  404 保留 `NOVEL_ARTIFACT_NOT_FOUND`；
+- decision 仍走通用路由，请求体只含 `{expectedVersion, revisionNo, decision}`，
+  响应复用通用严格解析；Concept 既有函数、字段与错误处理不回归。
+
+**纯展示策略（`apps/web/src/lib/novel-world-view.ts`）**
+
+- 状态文案、版本文案、批准 / 退回提示、404 信息态、冲突码判定、
+  旧请求序号判定全部是不依赖 DOM 的纯函数；
+- 按钮门禁：仅 run `waiting_approval` + World `pending_approval`；
+- 未批准 Concept 时只显示固定等待态，不读取、不展示可决定的 World。
+
+**页面请求隔离（`/novel-runs/[runId]`）**
+
+- run / Concept / World 各用独立单调序号 + AbortController；
+- World 读取由 Concept approved 触发，并同时校验 run 序号与触发时的
+  Concept 序号；World 的 `conceptArtifactId` / `conceptRevisionNo`
+  必须匹配当前展示的已批准 Concept，否则整体丢弃；
+- 重新可见 / 冲突后重读都靠序号区分，不比较 id；
+- 页面隐藏时不发起 run / Concept / World 请求，恢复可见立即刷新并重置退避；
+- 读取失败不清空已有 Concept / World，只显示局部错误与「重新读取」；
+- 409 / stale / already decided 后重新读取 run + Concept + World 再允许决定；
+- 批准 / 退回共用 in-flight ref，双击与两按钮并发只发一个 decision；
+- 所有字段按 React 文本节点 + `white-space: pre-wrap` 渲染，
+  不使用 `dangerouslySetInnerHTML`，不展示 prompt / provider / model /
+  stateSummary / step decision / 租约。
+
+**Worker Mock 与 E2E 编排**
+
+- 三段使用干净数据库和同一套凭据准备流程：
+  `mock-questions` 跑非 `@concept` / `@world`；`mock-concept` 跑 Concept；
+  `mock-world` 跑 World；
+- 不使用随机行为或调用次数切换 mock；
+- `novel-world-flow.spec.ts` 标记 `@world`，覆盖真实批准 / 退回闭环、
+  双击去重、409 重读、404 信息态、局部重试、XSS 纯文本、隐藏 / 可见、
+  迟到响应、375 宽、未批准 Concept 与按钮双门禁。
+
+**边界**
+
+- 不新增 migration，不改 World Agent / Coordinator action 契约；
+- 不做 Work 绑定、Character / Plot / Outline、正式 WorldSetting / Entity 写回、
+  增量编辑、撤销 / 改判或 RAG / 图谱。

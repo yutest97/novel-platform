@@ -921,3 +921,22 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-236 | 通用 decision API | 请求体只允许 `{expectedVersion, revisionNo, decision}`；`artifactType` / 未知字段 400；首次 201、同决定幂等 200、不同决定 409、旧 revision 409；并发同决定只产生一条 decision 且 run 只推进一次；Concept 走同一路由不回归；decision、artifact 状态与 run queued 同事务 | 同上 |
 | AT-WF-237 | Mock 与配置 | `NOVEL_COORDINATOR_MODE=mock-world` 确定性顺序：无 Concept → concept.generate；draft → 送审；approved 无 World → world.generate；World draft → 送审；approved → finish；rejected 只重做对应类型；组合 Provider 按 system prompt 分派 Coordinator / Concept / World，未知 Agent 直接失败；非法值在构造 Provider 前安全失败 | `novel-world-coordinator.test.ts`、`apps/worker/test/config.test.ts`、`apps/worker/test/runtime.test.ts` |
 | AT-WF-238 | 迁移与测试数 | 不新增 migration：空库 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测 **1343**；浏览器 E2E 回归 **170**（本卡不新增 UI 用例） | 全量 `pnpm test` + 两段 Playwright + 空库迁移检查 |
+
+## 33. Worldbuilding 候选 UI 与浏览器 E2E 验收（C1-B-B1-B2）
+
+> 对应 `docs/07` C1-B-B1-B2、`docs/08` 第 36.14 节、任务卡
+> `docs/tasks/C1-B-B1-B2-worldbuilding-ui-e2e.md`。
+> 本轮只做作者可见的 World 候选纵向切片；不改数据库、World Agent、
+> Coordinator action 契约或正式设定写回。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-239 | World 内容严格解析 | 只接受 `overview` 1..600、`coreRules` 3..8×1..200、`locations` 3..10×1..120、`factions` 2..8×1..120、`history` 1..600、`constraints` 3..8×1..200、`openQuestions` 0..5×1..200；未知顶层 / content 字段、空串、超长、数量越界全部拒绝；`openQuestions` 空数组合法 | `apps/web/test/novel-world-client.test.ts` |
+| AT-WF-240 | World Artifact DTO 严格性 | 状态枚举、`currentRevision === revisionNo`、`world@1.0.0`、`novel.world`、approved / rejected 与 decision 自洽、artifactId / runId / conceptArtifactId 为 UUID、conceptRevisionNo 正整数、decidedAt 可解析；未知字段（stateSummary / prompt / provider / 租约）全部拒绝；畸形成功响应收敛 `INTERNAL_ERROR` 且不回显原文；404 保留 `NOVEL_ARTIFACT_NOT_FOUND` | 同上 |
+| AT-WF-241 | decision 请求与响应 | 只发送 `{expectedVersion, revisionNo, decision}`，不发送 `artifactType`；409 冲突码（version / stale / already decided / already approved / run version）原样保留；decision 响应复用通用严格解析 | 同上 |
+| AT-WF-242 | 纯展示策略 | 四种 World 状态都有固定中文标签与说明；未到阶段使用固定等待文案；按钮门禁只在 run `waiting_approval` + World `pending_approval`；版本文字 `版本 vN · revision N`；404 归类信息态、冲突码触发重读、旧序号判定；页面源码无 `dangerouslySetInnerHTML` | `apps/web/test/novel-world-view.test.ts` |
+| AT-WF-243 | 真实闭环 | 新小说 → Concept pending → 批准 → World pending（七个字段全部展示）→ 批准 → run completed；World 退回 → revision 2 → 再批准 → completed；同一候选双击 / 两按钮并发只发一次 decision | `apps/web/e2e/novel-world-flow.spec.ts` |
+| AT-WF-244 | 冲突与信息态 | 409 / stale 提示后重新读取 run + concept + world，再次批准成功；无 World 404 显示「还没有世界观候选」；读取失败保留已加载候选并显示局部「重新读取」 | 同上 |
+| AT-WF-245 | 安全 / 生命周期 / 移动端 | `<script>` / `<img onerror>` 在 World 字段只显示原文，不生成元素、不执行；hidden 暂停 run / concept / world 轮询，visible 立即刷新；旧 run / World 迟到响应不覆盖新状态；375 宽无横向溢出 | 同上 |
+| AT-WF-246 | 阶段与门禁 | 未批准 Concept 时不读取、不展示可决定的 World，只显示固定等待态；World 按钮只在 run `waiting_approval` + World `pending_approval` 出现，run 或候选状态变化后消失 | 同上 |
+| AT-WF-247 | 迁移与测试数 | **不新增 migration**：空库保持 **17 migrations / 29 表 / 27 distinct 触发器 / 87 CHECK**；全量单测新增 27 条 World / UI 用例（web 523）；浏览器 E2E 新增 12 条 `@world` 用例，三段共 **182** | 全量 `pnpm test` + 三段 Playwright + 空库迁移检查 |
