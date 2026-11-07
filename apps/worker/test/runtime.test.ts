@@ -121,6 +121,35 @@ describe('createWorkerRuntime', () => {
     });
     const conceptResult = await conceptRuntime.novelProvider.generateJson(input);
     expect(conceptResult.json).toMatchObject({ action: 'call_tool', tool: 'concept.generate' });
+
+    const worldRuntime = createWorkerRuntime(db, {
+      MODEL_PROVIDER: 'mock',
+      NOVEL_COORDINATOR_MODE: 'mock-world',
+    });
+    const worldResult = await worldRuntime.novelProvider.generateJson({
+      ...input,
+      messages: [
+        { role: 'system', content: '你是唯一语义调度中心。' },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            requestText: '写一个东方玄幻故事',
+            latestAnswer: null,
+            allowedTools: ['world.generate', 'finish'],
+            stateSummary: {
+              knownFacts: [],
+              conceptArtifact: {
+                artifactId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                status: 'approved',
+                revisionNo: 1,
+              },
+              worldArtifact: null,
+            },
+          }),
+        },
+      ],
+    });
+    expect(worldResult.json).toMatchObject({ action: 'call_tool', tool: 'world.generate' });
   });
 
   it('NOVEL_COORDINATOR_MODE 非法值在构造 Provider 之前失败', () => {

@@ -313,18 +313,24 @@ export {
 export {
   NOVEL_COORDINATOR_ACTION_KINDS,
   NOVEL_COORDINATOR_ACTION_TOOL_PAIRS,
+  NOVEL_COORDINATOR_ACTION_TOOL_SETS,
   NOVEL_COORDINATOR_AGENT,
   NOVEL_COORDINATOR_AGENT_V1_1,
+  NOVEL_COORDINATOR_AGENT_V1_2,
   NOVEL_COORDINATOR_INPUT_SCHEMA,
   NOVEL_COORDINATOR_OUTPUT_SCHEMA,
   NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1,
+  NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_2,
+  NOVEL_COORDINATOR_V1_1_TOOL_NAMES,
   selectNovelToolInput,
   validateNovelCoordinatorAction,
   validateNovelCoordinatorActionV1_1,
+  validateNovelCoordinatorActionV1_2,
   type NovelActionIssue,
   type NovelCoordinatorAction,
   type NovelCoordinatorActionKind,
   type NovelCoordinatorActionV1_1,
+  type NovelCoordinatorActionV1_2,
   type NovelCoordinatorInput,
 } from './novel/coordinator-agent.js';
 
@@ -390,6 +396,7 @@ export {
   commitConceptCandidate,
   createConceptCandidate,
   decideConceptArtifact,
+  decideConceptArtifactInTx,
   prepareConceptCandidate,
   readConceptArtifact,
   readConceptArtifactByRun,
@@ -400,11 +407,19 @@ export {
   type CreateConceptCandidateInput,
   type CreateConceptCandidateResult,
   type DecideConceptArtifactInput,
+  type DecideConceptArtifactTxInput,
   type NovelArtifactDecisionValue,
   type NovelConceptArtifactView,
   type PreparedConceptCandidate,
   type RequestConceptApprovalInput,
 } from './novel/concept-service.js';
+
+export {
+  commitArtifactApprovalInTx,
+  decideArtifact,
+  type ArtifactApprovalResult,
+  type CommitArtifactApprovalInput,
+} from './novel/artifact-approval.js';
 
 export {
   MAX_WORLD_CONSTRAINTS,
@@ -444,6 +459,7 @@ export {
   commitWorldCandidate,
   createWorldCandidate,
   decideWorldArtifact,
+  decideWorldArtifactInTx,
   prepareWorldCandidate,
   readWorldArtifact,
   readWorldArtifactByRun,
@@ -452,6 +468,7 @@ export {
   type CreateWorldCandidateInput,
   type CreateWorldCandidateResult,
   type DecideWorldArtifactInput,
+  type DecideWorldArtifactTxInput,
   type NovelWorldArtifactView,
   type PreparedWorldCandidate,
   type RequestWorldApprovalInput,

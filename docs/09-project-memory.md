@@ -5,8 +5,8 @@
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
-  下一步 C1-B-B1-B1 Worldbuilding Coordinator 与确认 API；
-  事实写回与高级审阅门禁后移
+  C1-B-B1-B1 Worldbuilding Coordinator 与确认 API 本地完成、待复审；
+  下一步 C1-B-B1-B2 Worldbuilding 候选 UI 与 E2E；事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
 “ahead / clean”等会随提交立即失效的信息。
@@ -285,6 +285,33 @@
   全量单测 1314、format / lint / typecheck / build 与 whitespace check 均通过；
   交叉约束没有放宽现有依赖、append-only、decision 一致性与 revision 单调性。
 
+### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（本地完成，待复审）
+
+- Coordinator 升至 `novel.coordinator@1.2.0`：四个 action 不变，工具集合扩展为
+  `ask_user → ask_user`、`call_tool → concept.generate | world.generate`、
+  `request_approval → artifact.request_approval`、`finish → finish`；
+  1.1 契约保留供历史测试，生产 Runtime 固定 1.2；
+- Runtime 每次从数据库实时读取 concept / world 两个 artifact，计算 allowedTools：
+  无 / rejected Concept → 概念生成；Concept draft → 送审；approved 无 World →
+  `world.generate`；World draft → 送审；World rejected → 重新生成；
+  World approved → 只允许问答 / finish；模型越权在调用工具前以
+  `NOVEL_RUN_TOOL_NOT_ALLOWED` 拒绝；
+- `world.generate` 注册为 ToolWorkflow：事务外 `prepareWorldCandidate` +
+  立即脱敏遥测，单步事务内 `commitWorldCandidate` 与 step / run 一起提交；
+  旧 Worker 晚返回只留真实调用遥测；
+- `artifact.request_approval` 改为类型无关路由：按 `artifactId + runId + authorId`
+  锁定真实 artifact，类型只来自数据库，随后分派 concept / world；decision 路由
+  同理由服务端识别类型，请求体仍是 `{expectedVersion, revisionNo, decision}`；
+- 新增 `GET /api/novel-runs/:runId/artifacts/world`：12 字段白名单、`no-store`、
+  不返回 stateSummary / prompt / provider / model / 租约；跨作者 / 无候选 / 错 run
+  统一 404；
+- `NOVEL_COORDINATOR_MODE` 新增 `mock-world`；组合 Mock 按 system prompt 分派
+  Coordinator / Concept / World，未知 Agent 直接失败；非法配置仍在构造 Provider 前失败；
+- 不新增 migration；空库保持 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- 全量单测 **1343**（workflow 529、web 496、worker 66、auth 95、works 132、
+  shared 15、db 10）；浏览器 E2E 回归 **170**；
+- 不含 World UI / 新 E2E、Work 绑定、Character / Plot / Outline 或正式设定写回。
+
 ---
 
 ## 2. 当前冻结决策
@@ -354,7 +381,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
 | C1-B-A3 | Concept 候选 UI | 本地复审通过：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
 | C1-B-B1-A | Worldbuilding artifact 与 Agent | REV-01 本地复审通过：revision guard 已绑定 artifact_type ↔ schema_version；全量 1314 / E2E 170 |
-| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 下一阶段：Coordinator 1.2 / world.generate / 通用审批 / World API |
+| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 本地完成、待复审：Coordinator 1.2、world.generate、通用 artifact 审批 / decision、World GET API；全量 1343 / E2E 170 |
 | C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 待 B1-B1 复审：World 候选展示、批准退回、轮询隔离与浏览器用例 |
 | C1-B-B2 | Character Agent | 待 C1-B-B1-B2 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2 |
@@ -406,9 +433,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B1-A-REV-01` 本地复审通过：在同一份未推送 migration 内补齐
   type ↔ schema 交叉约束，新增两条错误配对回滚与一条正确配对成功用例；
   全量单测 1314，E2E 回归 170；
-- 当前下一步：`C1-B-B1-B1` Worldbuilding Coordinator 与确认 API；
-  Coordinator 1.2 接入 `world.generate`、通用 artifact approval 与 World GET /
-  decision API；通过后再做 `C1-B-B1-B2` World 候选 UI / E2E；
+- `C1-B-B1-B1` 本地完成、待复审：Coordinator 1.2 接入 `world.generate`，
+  allowedTools 由 concept / world 两个 artifact 的数据库状态共同计算；
+  `artifact.request_approval` 与 decision API 改为按数据库 `artifact_type`
+  路由的通用实现；新增 World GET API 与 `mock-world`；
+  全量单测 1343，E2E 回归 170，空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK；
+- 当前下一步：`C1-B-B1-B2` World 候选 UI / E2E；通过复审后再做 Character；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -449,7 +479,7 @@ C1-B-B1-A 卡：`docs/tasks/C1-B-B1-A-worldbuilding-artifact-agent.md`（首次�
 C1-B-B1-A-REV-01 卡：
 `docs/tasks/C1-B-B1-A-REV-01-artifact-schema-mapping.md`（本地复审通过）。
 C1-B-B1-B1 卡：
-`docs/tasks/C1-B-B1-B1-worldbuilding-runtime-api.md`（下一阶段）。
+`docs/tasks/C1-B-B1-B1-worldbuilding-runtime-api.md`（本地完成，待复审）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -687,6 +717,26 @@ C1-B-B1-A 的三处灵敏度验证（历史）：
    「artifact_type / schema_version 的 CHECK 定义包含 world」失败（1 failed / 18）；
    三处改动均已还原，相关测试恢复全绿。
 
+C1-B-B1-B1 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1343**（web 496 / workflow 529 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **170**（既有 160 + Concept UI 10；本卡无 UI） |
+| migrations | **17** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+| CHECK 约束 | **87** |
+
+C1-B-B1-B1 的两处灵敏度验证：
+
+1. 临时把 `world.generate` 加入「concept 为 null」的 allowedTools →
+   「未 approved Concept 时伪造调用被拒绝」失败（1 failed / 8 passed）；
+2. 把通用 decision 的类型来源从数据库 `artifact_type` 改为请求 `revisionNo` →
+   「通用 decision 批准 World」「不同决定 / 旧 revision」「并发同决定」
+   三条用例失败（3 failed / 5 passed）；
+   两处改动均已还原，相关测试恢复全绿。
+
 最近新增质量门禁：
 
 - attempt fencing；
@@ -719,7 +769,13 @@ C1-B-B1-A 的三处灵敏度验证（历史）：
 - Concept UI 用两条**独立单调序号 + abort**（run / artifact）并交叉校验，
   迟到的旧 run / artifact 响应不覆盖当前状态；
 - Concept 按钮门禁同时依赖 run `waiting_approval` 与候选 `pending_approval`，
-  提交 in-flight 去重，冲突后强制重读 run + artifact。
+  提交 in-flight 去重，冲突后强制重读 run + artifact；
+- Coordinator 1.2 的 allowedTools 每次从 concept / world 两个 artifact 的数据库状态
+  计算，不信任模型或 `state_summary` 快照；越权工具在调用前拒绝；
+- World approval / decision 由数据库 `artifact_type` 决定路由，请求体不接受类型；
+  跨作者、跨 run、随机 artifact id 统一 404；
+- `world.generate` 与 concept 生成共用「事务外模型调用 + 即时脱敏遥测 +
+  单步事务 run 行锁 / `state_version` / 数据库时钟租约 / 取消优先 fence」。
 
 ---
 
@@ -842,6 +898,12 @@ C1-B-B1-A 的三处灵敏度验证（历史）：
     已由 `C1-B-B1-A-REV-01` 修复并复审通过：revision guard 强制 type ↔ schema
     一一对应，并有两条错误配对回滚用例与一条正确配对成功用例；删除交叉检查的
     灵敏度验证会捕获两条错误配对用例。
+59. World 只有后端闭环（B1-B1）：approved World 不会被任何后续 Agent 读取为正式输入；
+    C1-B-B2 / Character 接入时必须只读 approved revision，禁止把 draft / rejected /
+    pending_approval 当成设定。Coordinator 1.2 也只根据 artifact 状态给下一步，
+    不保证真实模型一定会选择 world.generate（真实调度质量仍需样本验证）。
+60. 动态 allowedTools 当前覆盖 concept / world 两种 artifact；新增 Character / Plot /
+    Outline 时必须扩展映射并补对应回归，不能复用一份宽松白名单。
 
 ---
 
@@ -953,6 +1015,13 @@ D-049 decision API 用 expectedVersion + revisionNo 双 fence：同决定幂等 
       approved / rejected 与 run → queued 同事务。
 D-050 A2 只做后端闭环：作者仍是唯一签发者；approved 后下一步仍由 Coordinator 决定，
       A2 不自动生成下一候选、不接 UI；候选展示与批准拒绝交互属于 C1-B-A3。
+D-051 Coordinator 1.2 的 allowedTools 必须同时依据 concept 与 world 两个 artifact
+      的数据库状态计算：Concept approved 且 World 不存在才暴露 world.generate；
+      Concept 尚未 approved 时任何 world.generate 都是越权，必须在调用前拒绝。
+D-052 artifact approval / decision 是类型无关的单一路由：类型只来自数据库
+      `novel_artifacts.artifact_type`，请求体与模型输入都不携带 artifactType；
+      锁顺序固定为 run → artifact，未知类型与缺失 artifact 统一
+      `NOVEL_ARTIFACT_NOT_FOUND`，跨作者 / 跨 run 统一 404。
 ```
 
 ---

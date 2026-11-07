@@ -8,7 +8,7 @@
  */
 
 /** C1-B-A3：Mock Coordinator 行为模式（只影响 mock provider）。 */
-export type NovelCoordinatorMode = 'questions' | 'concept';
+export type NovelCoordinatorMode = 'questions' | 'concept' | 'world';
 
 /** Worker 运行参数。 */
 export interface WorkerRuntimeConfig {
@@ -86,9 +86,9 @@ function parseWorkerId(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
- * C1-B-A3：Mock Coordinator 模式。
+ * C1-B-A3 / C1-B-B1-B1：Mock Coordinator 模式。
  *
- * 只接受两个显式值，避免用调用次数 / 随机值切换行为；
+ * 只接受三个显式值，避免用调用次数 / 随机值切换行为；
  * 未配置时保持 C1-A 的 `mock-questions`。
  */
 function parseNovelCoordinatorMode(env: NodeJS.ProcessEnv): NovelCoordinatorMode {
@@ -103,9 +103,12 @@ function parseNovelCoordinatorMode(env: NodeJS.ProcessEnv): NovelCoordinatorMode
   if (trimmed === 'mock-concept') {
     return 'concept';
   }
+  if (trimmed === 'mock-world') {
+    return 'world';
+  }
   throw new WorkerConfigError(
     'NOVEL_COORDINATOR_MODE',
-    'NOVEL_COORDINATOR_MODE 只允许 mock-questions 或 mock-concept',
+    'NOVEL_COORDINATOR_MODE 只允许 mock-questions、mock-concept 或 mock-world',
   );
 }
 

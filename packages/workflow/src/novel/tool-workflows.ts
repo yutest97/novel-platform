@@ -19,13 +19,18 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { WorkflowError } from '../errors.js';
 import type { JsonSchema } from '../json-schema.js';
 import type { ModelProvider } from '../model-types.js';
-import type { NovelCoordinatorActionV1_1 } from './coordinator-agent.js';
+import type { NovelCoordinatorActionV1_2 } from './coordinator-agent.js';
+import { commitArtifactApprovalInTx } from './artifact-approval.js';
 import {
-  commitConceptApproval,
   commitConceptCandidate,
   prepareConceptCandidate,
   type PreparedConceptCandidate,
 } from './concept-service.js';
+import {
+  commitWorldCandidate,
+  prepareWorldCandidate,
+  type PreparedWorldCandidate,
+} from './world-service.js';
 import type {
   NovelRunStateSummary,
   NovelRunStatus,
@@ -38,7 +43,7 @@ export type NovelToolSideEffect = 'read_only' | 'create_candidate' | 'external_c
 
 /** 工具执行上下文：已校验的 action + 运行时摘要 + 受控依赖。 */
 export interface NovelToolContext {
-  readonly action: NovelCoordinatorActionV1_1;
+  readonly action: NovelCoordinatorActionV1_2;
   readonly summary: NovelRunStateSummary;
   readonly stepNo: number;
   readonly signature: string;
@@ -193,6 +198,16 @@ function isPreparedConcept(data: unknown): data is PreparedConceptCandidate {
   );
 }
 
+function isPreparedWorld(data: unknown): data is PreparedWorldCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedWorldCandidate).runId === 'string' &&
+    typeof (data as PreparedWorldCandidate).contentHash === 'string' &&
+    typeof (data as PreparedWorldCandidate).conceptArtifactId === 'string'
+  );
+}
+
 /**
  * `concept.generate`：事务外调用 Concept Agent，事务内写 artifact / revision。
  *
@@ -261,8 +276,78 @@ const CONCEPT_GENERATE_WORKFLOW: NovelToolWorkflow = {
 };
 
 /**
+ * `world.generate`：事务外调用 World Agent，事务内写 world artifact / revision。
+ *
+ * 依赖由 `prepareWorldCandidate` / `commitWorldCandidate` 双重校验：
+ * 没有 approved concept 或 concept 已变时返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+ * 同内容幂等、rejected 后可生成新 revision、approved 后拒绝。
+ */
+const WORLD_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'world.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await prepareWorldCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
+    return {
+      outputSummary: {
+        kind: 'world_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
+      },
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedWorld(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'World 候选缺少已准备好的内容');
+    }
+    const result = await commitWorldCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'world_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        worldArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          world: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
+    };
+  },
+};
+
+/**
  * `artifact.request_approval`：把当前 draft revision 送入作者确认。
  *
+ * 类型无关：真实类型从数据库读取，模型只提供 artifactId / revisionNo；
  * 不调用模型；run 状态由 Runtime 在同一事务中改为 waiting_approval。
  */
 const REQUEST_APPROVAL_WORKFLOW: NovelToolWorkflow = {
@@ -287,35 +372,36 @@ const REQUEST_APPROVAL_WORKFLOW: NovelToolWorkflow = {
     if (artifactId === null || revisionNo === null) {
       throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', '审批请求缺少 artifactId / revisionNo');
     }
-    const result = await commitConceptApproval(context.tx, {
+    const result = await commitArtifactApprovalInTx(context.tx, {
       authorId: context.authorId,
       runId: context.runId,
       artifactId,
       revisionNo,
       expectedRunVersion: context.runStateVersion,
     });
+    const artifact = conceptArtifactRef(result.artifactId, 'pending_approval', result.revisionNo);
     return {
       status: 'waiting_approval',
       outputSummary: {
         kind: 'approval_requested',
         artifactId: result.artifactId,
+        artifactType: result.artifactType,
         revisionNo: result.revisionNo,
       },
       stateSummary: nextSummary(context, {
-        conceptArtifact: conceptArtifactRef(
-          result.artifactId,
-          'pending_approval',
-          result.revisionNo,
-        ),
+        ...(result.artifactType === 'concept'
+          ? { conceptArtifact: artifact }
+          : { worldArtifact: artifact }),
       }),
     };
   },
 };
 
-/** C1-B-A2 工具白名单（顺序稳定，便于测试与文档引用）。 */
+/** C1-B-A2 / C1-B-B1-B1 工具白名单（顺序稳定，便于测试与文档引用）。 */
 export const NOVEL_TOOL_WORKFLOWS: Readonly<Record<NovelToolName, NovelToolWorkflow>> = {
   ask_user: ASK_USER_WORKFLOW,
   'concept.generate': CONCEPT_GENERATE_WORKFLOW,
+  'world.generate': WORLD_GENERATE_WORKFLOW,
   'artifact.request_approval': REQUEST_APPROVAL_WORKFLOW,
   finish: FINISH_WORKFLOW,
 };

@@ -200,12 +200,13 @@ describe('Coordinator 输入 / 输出契约', () => {
 });
 
 describe('工具工作流注册表', () => {
-  it('注册 C1-B-A2 的四个工具，且都从 running 进入', () => {
+  it('注册 C1-B-A2 / C1-B-B1-B1 的五个工具，且都从 running 进入', () => {
     expect(Object.keys(NOVEL_TOOL_WORKFLOWS).sort()).toEqual([
       'artifact.request_approval',
       'ask_user',
       'concept.generate',
       'finish',
+      'world.generate',
     ]);
     for (const workflow of Object.values(NOVEL_TOOL_WORKFLOWS)) {
       expect(workflow.allowedFromStatus).toEqual(['running']);
@@ -215,9 +216,11 @@ describe('工具工作流注册表', () => {
     expect(NOVEL_TOOL_WORKFLOWS.ask_user.sideEffect).toBe('read_only');
     expect(NOVEL_TOOL_WORKFLOWS['artifact.request_approval'].sideEffect).toBe('read_only');
     expect(NOVEL_TOOL_WORKFLOWS['concept.generate'].sideEffect).toBe('create_candidate');
+    expect(NOVEL_TOOL_WORKFLOWS['world.generate'].sideEffect).toBe('create_candidate');
     expect(NOVEL_TOOL_WORKFLOWS.ask_user.successTransition).toBe('waiting_user');
     expect(NOVEL_TOOL_WORKFLOWS.finish.successTransition).toBe('completed');
     expect(NOVEL_TOOL_WORKFLOWS['concept.generate'].successTransition).toBe('queued');
+    expect(NOVEL_TOOL_WORKFLOWS['world.generate'].successTransition).toBe('queued');
     expect(NOVEL_TOOL_WORKFLOWS['artifact.request_approval'].successTransition).toBe(
       'waiting_approval',
     );

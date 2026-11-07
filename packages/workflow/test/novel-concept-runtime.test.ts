@@ -328,7 +328,7 @@ describe('C1-B-A2 Runtime：concept.generate', () => {
     expect(await spy.runOnce()).toBe('completed');
     const row = await runRow(run.runId);
     expect(row?.status).toBe('completed');
-    expect(seen.at(-1)?.allowedTools).toEqual(['ask_user', 'finish']);
+    expect(seen.at(-1)?.allowedTools).toEqual(['ask_user', 'world.generate', 'finish']);
   });
 
   it('rejected 后允许新 revision，且内容相同的旧 revision 不会被复用', async () => {

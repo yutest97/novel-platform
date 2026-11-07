@@ -9,13 +9,13 @@
  *   作者明确说"结束"等固定口令时返回 finish；
  * - 可选 `concept` 模式：无候选 → concept.generate；draft → request_approval；
  *   approved → finish；rejected → 重新生成；
+ * - 可选 `world` 模式：在 concept 已批准后按 world 候选状态生成 / 送审 / 结束；
  * - 不读系统时钟、不访问数据库、不发网络请求，也不回显作者原文。
  */
 
 import type { ModelJsonInput } from '../model-types.js';
 import { MockProvider, type MockJsonValue } from '../providers/mock.js';
-import type { NovelCoordinatorActionV1_1 } from './coordinator-agent.js';
-import type { NovelCoordinatorInput } from './coordinator-agent.js';
+import type { NovelCoordinatorActionV1_2, NovelCoordinatorInput } from './coordinator-agent.js';
 
 const FINISH_COMMANDS = new Set([
   '结束',
@@ -66,8 +66,9 @@ const QUESTION_BY_COUNT = [
 export interface NovelCoordinatorMockOptions {
   /** 固定延迟（毫秒），默认 0。 */
   readonly latencyMs?: number;
-  /** `questions`（默认）保持 C1-A 问答流程；`concept` 驱动 C1-B-A2 创意闭环。 */
-  readonly mode?: 'questions' | 'concept';
+  /** `questions`（默认）保持 C1-A 问答流程；`concept` 驱动 C1-B-A2 创意闭环；
+   * `world` 在创意批准后驱动世界观候选闭环。 */
+  readonly mode?: 'questions' | 'concept' | 'world';
 }
 
 function normalizeCommand(text: string): string {
@@ -91,12 +92,12 @@ function parseInput(input: ModelJsonInput): NovelCoordinatorInput | null {
 }
 
 function withInput(
-  action: NovelCoordinatorActionV1_1['action'],
-  tool: NovelCoordinatorActionV1_1['tool'],
+  action: NovelCoordinatorActionV1_2['action'],
+  tool: NovelCoordinatorActionV1_2['tool'],
   objective: string,
-  input: NovelCoordinatorActionV1_1['input'],
+  input: NovelCoordinatorActionV1_2['input'],
   decisionSummary: string,
-): NovelCoordinatorActionV1_1 {
+): NovelCoordinatorActionV1_2 {
   return { action, tool, objective, input, decisionSummary };
 }
 
@@ -105,7 +106,7 @@ function askUser(action: {
   readonly options: readonly string[];
   readonly objective: string;
   readonly decisionSummary: string;
-}): NovelCoordinatorActionV1_1 {
+}): NovelCoordinatorActionV1_2 {
   return withInput(
     'ask_user',
     'ask_user',
@@ -122,7 +123,7 @@ function askUser(action: {
   );
 }
 
-function questionsActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_1 {
+function questionsActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_2 {
   const latestAnswer =
     input !== null && typeof input.latestAnswer === 'string' && input.latestAnswer.trim() !== ''
       ? input.latestAnswer
@@ -166,7 +167,7 @@ function questionsActionFor(input: NovelCoordinatorInput | null): NovelCoordinat
   });
 }
 
-function conceptActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_1 {
+function conceptActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_2 {
   const artifact = input?.stateSummary?.conceptArtifact ?? null;
   const allowedTools = input?.allowedTools ?? [];
 
@@ -254,11 +255,136 @@ function conceptActionFor(input: NovelCoordinatorInput | null): NovelCoordinator
   });
 }
 
+/**
+ * `world` 模式：确定性顺序。
+ *
+ * 1. 无 concept → concept.generate；
+ * 2. concept draft → 请求 concept 确认；
+ * 3. concept approved、无 world → world.generate；
+ * 4. world draft → 请求 world 确认；
+ * 5. world approved → finish；
+ * 6. concept / world rejected → 只重做对应类型。
+ */
+function worldActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_2 {
+  const concept = input?.stateSummary?.conceptArtifact ?? null;
+  const world = input?.stateSummary?.worldArtifact ?? null;
+  const allowedTools = input?.allowedTools ?? [];
+
+  const requestApproval = (
+    artifact: { readonly artifactId: string; readonly revisionNo: number },
+    objective: string,
+    decisionSummary: string,
+  ): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'request_approval',
+      'artifact.request_approval',
+      objective,
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: artifact.artifactId,
+        revisionNo: artifact.revisionNo,
+      },
+      decisionSummary,
+    );
+
+  const generate = (
+    tool: 'concept.generate' | 'world.generate',
+    objective: string,
+    decisionSummary: string,
+  ): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'call_tool',
+      tool,
+      objective,
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      decisionSummary,
+    );
+
+  const finish = (reason: string, decisionSummary: string): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'finish',
+      'finish',
+      '结束本轮创作准备',
+      {
+        question: null,
+        options: [],
+        finishReason: reason,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      decisionSummary,
+    );
+
+  if (concept === null) {
+    return allowedTools.includes('concept.generate')
+      ? generate('concept.generate', '生成故事创意候选', '基础创作信息已足够，先生成创意候选。')
+      : askUser({
+          question: '你希望先补充哪一类创作信息？',
+          options: ['主角目标', '世界观规则', '目标读者', '先到这里结束'],
+          objective: '补充基础创作信息',
+          decisionSummary: '当前还不能生成候选，先确认创作重点。',
+        });
+  }
+
+  if (concept.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+    return requestApproval(concept, '确认故事创意候选', '创意候选已生成，进入作者确认。');
+  }
+
+  if (concept.status === 'rejected' && allowedTools.includes('concept.generate')) {
+    return generate('concept.generate', '重做故事创意候选', '作者未采纳上一版创意，重新生成一版。');
+  }
+
+  if (concept.status === 'approved') {
+    if (world === null) {
+      return allowedTools.includes('world.generate')
+        ? generate('world.generate', '生成世界观候选', '创意已批准，开始生成世界观规则候选。')
+        : askUser({
+            question: '你希望世界观优先补充哪一部分？',
+            options: ['世界规则', '势力格局', '力量体系', '先到这里结束'],
+            objective: '补充世界观重点',
+            decisionSummary: '创意已批准，先确认世界观重点。',
+          });
+    }
+    if (world.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+      return requestApproval(world, '确认世界观候选', '世界观候选已生成，进入作者确认。');
+    }
+    if (world.status === 'rejected' && allowedTools.includes('world.generate')) {
+      return generate('world.generate', '重做世界观候选', '作者未采纳上一版世界观，重新生成一版。');
+    }
+    if (world.status === 'approved') {
+      return finish('world_approved', '世界创意均已由作者确认，本轮准备完成。');
+    }
+  }
+
+  return askUser({
+    question: '当前候选还需要调整哪一部分？',
+    options: ['核心冲突', '世界规则', '力量体系', '先到这里结束'],
+    objective: '确认候选调整方向',
+    decisionSummary: '候选已记录，等待作者进一步说明。',
+  });
+}
+
 /** 创建完全确定性的 Coordinator Mock Provider。 */
 export function createNovelCoordinatorMockProvider(
   options: NovelCoordinatorMockOptions = {},
 ): MockProvider {
-  const respond = options.mode === 'concept' ? conceptActionFor : questionsActionFor;
+  const respond =
+    options.mode === 'concept'
+      ? conceptActionFor
+      : options.mode === 'world'
+        ? worldActionFor
+        : questionsActionFor;
   return new MockProvider({
     model: 'mock-coordinator',
     latencyMs: options.latencyMs ?? 0,

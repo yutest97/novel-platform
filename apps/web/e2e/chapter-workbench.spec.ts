@@ -434,7 +434,7 @@ test('11. 取消生成后用相同参数重新生成：不复用 requestId，显
   let generateCount = 0;
 
   await page.goto(`/works/${workId}/chapters`);
-  await page.getByTestId('chapter-create-no').fill('4');
+  await expect(page.getByTestId('chapter-create-no')).toHaveValue('4');
   await page.getByTestId('chapter-create-title').fill('第四章 取消重试');
   await page.getByTestId('chapter-create-submit').click();
   await expect(page.getByTestId('chapter-item')).toHaveCount(4);

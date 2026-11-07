@@ -2869,3 +2869,86 @@ Runtime 对模型返回的 tool 再做白名单、状态迁移与预算校验。
 - 旧 Worker 晚返回只保留真实调用遥测，不写 world / step / run state；
 - 本卡**不接** Coordinator / HTTP API / UI / E2E，不创建 Work，
   不生成 Character / Plot / Outline，也不写回正式 WorldSetting / Entity。
+
+### 36.13 C1-B-B1-B1：Coordinator 1.2、world.generate 与通用 artifact 审批
+
+**Coordinator 1.2（`novel.coordinator@1.2.0`）**
+
+保留四个 action，但扩展为严格的 action → 允许工具集合：
+
+```text
+ask_user         → ask_user
+call_tool        → concept.generate | world.generate
+request_approval → artifact.request_approval
+finish           → finish
+```
+
+- `call_tool` 仍只使用 `focus`，不增加任意 tool 名或任意 JSON；
+- 未知 action / tool / 字段、`input` 内额外工具名、非法字段互斥、危险文本继续拒绝；
+- `request_approval` 只接受 `artifactId` + `revisionNo`，候选类型由数据库识别，
+  不接受模型自报的 `artifactType`；
+- 1.1 契约保留给历史测试；生产 Runtime 固定调用 1.2；
+- Prompt 明确：Concept 未 approved 不得生成 World；approved 且 World 不存在 /
+  rejected 才可 `world.generate`；World draft 先送审；World approved 为终态；
+  World 输出只是候选，不是正式设定。
+
+**动态 allowedTools（每次从数据库读取真实状态）**
+
+| DB 状态 | allowedTools |
+| --- | --- |
+| 无 Concept / Concept rejected | `ask_user`、`concept.generate`、`finish` |
+| Concept draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Concept pending_approval（不该运行） | `ask_user`、`finish` |
+| Concept approved + World 不存在 | `ask_user`、`world.generate`、`finish` |
+| Concept approved + World rejected | `ask_user`、`world.generate`、`finish` |
+| Concept approved + World draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Concept approved + World pending / approved | `ask_user`、`finish` |
+
+- Runtime 不再只读 `state_summary` 快照；concept / world 都从数据库实时读取；
+- 模型越权选择未在白名单中的工具时，Runtime 在调用任何工具前以
+  `NOVEL_RUN_TOOL_NOT_ALLOWED` 拒绝；
+- 现有状态机、步数 / token 预算、重复动作熔断、数据库时钟 lease fence 不变。
+
+**`world.generate` ToolWorkflow**
+
+- 事务外调用 `prepareWorldCandidate`，完成后立即写一条
+  `call_kind='tool'` 脱敏遥测；
+- 单步事务内调用 `commitWorldCandidate`，artifact / revision / step / run
+  同事务提交；任一失败整体回滚；
+- 无 approved Concept → `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+- 同内容幂等、rejected 后可生成 revision N+1、approved 后拒绝；
+- 旧 Worker 晚返回只留真实调用遥测。
+
+**通用 `artifact.request_approval` 与 decision 路由**
+
+- 通过 `artifactId + runId + authorId` 锁定真实 artifact，按数据库
+  `artifact_type` 分派 concept / world；
+- 先锁 run 再按 id 锁 artifact，与单类型服务加锁顺序一致；
+- 必须校验 revision 是当前 draft；成功后 run → waiting_approval；
+- 请求体保持 `{expectedVersion, revisionNo, decision}`，不新增 `artifactType`；
+- 首次 201 / 同决定幂等 200 / 不同决定 409；旧 revision 或 run version 409；
+- 跨作者、随机 artifactId、错 run 统一 404 `NOVEL_ARTIFACT_NOT_FOUND`；
+- Concept 既有行为、状态码与响应字段保持不变。
+
+**API**
+
+- 新增 `GET /api/novel-runs/:runId/artifacts/world`，只返回服务端白名单 12 字段
+  （artifactId / runId / status / currentRevision / revisionNo / schemaVersion /
+  content / sourceAgent / sourceAgentVersion / conceptArtifactId /
+  conceptRevisionNo / decision），`Cache-Control: no-store`；
+  不返回正文、prompt、原始响应、provider / model、stateSummary、step decision 或租约。
+
+**Worker Mock**
+
+- `NOVEL_COORDINATOR_MODE=mock-world`，确定性顺序：
+  无 Concept → `concept.generate`；Concept draft → 送审；
+  Concept approved 无 World → `world.generate`；World draft → 送审；
+  World approved → `finish`；Concept / World rejected → 只重做对应类型；
+- 组合 Mock Provider 按 Agent system prompt 身份分派 Coordinator / Concept / World；
+  未知 Agent 直接 `MODEL_INVALID_RESPONSE`，不回落默认输出；
+- `mock-questions` / `mock-concept` 行为不变；非法值仍在构造 Provider 前失败。
+
+**本卡边界**
+
+- 不新增 migration；不创建 Work，不生成 Character / Plot / Outline；
+- 不写回正式 WorldSetting / Entity；不含 World UI 与新浏览器 E2E（留给 B1-B2）。

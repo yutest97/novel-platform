@@ -736,7 +736,34 @@ export async function decideConceptArtifact(
   const expectedRunVersion = normalizeExpectedVersion(input.expectedRunVersion);
   const decision = normalizeDecision(input.decision);
 
-  return db.$transaction(async (tx) => {
+  return db.$transaction((tx) =>
+    decideConceptArtifactInTx(tx, {
+      authorId: input.authorId,
+      runId,
+      artifactId,
+      revisionNo,
+      expectedRunVersion,
+      decision,
+    }),
+  );
+}
+
+/** 已归一化输入的作者决定；供通用 artifact 路由在同一事务内按类型分派。 */
+export interface DecideConceptArtifactTxInput {
+  readonly authorId: string;
+  readonly runId: string;
+  readonly artifactId: string;
+  readonly revisionNo: number;
+  readonly expectedRunVersion: number;
+  readonly decision: NovelArtifactDecisionValue;
+}
+
+export async function decideConceptArtifactInTx(
+  tx: Prisma.TransactionClient,
+  input: DecideConceptArtifactTxInput,
+): Promise<ConceptDecisionResult> {
+  const { runId, artifactId, revisionNo, expectedRunVersion, decision } = input;
+  {
     const lockedRun = await lockRun(tx, runId, input.authorId);
     if (lockedRun === null) {
       throw new AuthError('NOVEL_RUN_NOT_FOUND');
@@ -819,7 +846,7 @@ export async function decideConceptArtifact(
       runVersion,
       deduplicated: false,
     };
-  });
+  }
 }
 
 /** 读取当前作者的当前 revision；他人 / 不存在统一 404。 */

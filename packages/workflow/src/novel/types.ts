@@ -40,6 +40,7 @@ export const MAX_NOVEL_STEPS_LIMIT = 100;
 export const NOVEL_ALLOWED_TOOLS = [
   'ask_user',
   'concept.generate',
+  'world.generate',
   'artifact.request_approval',
   'finish',
 ] as const;
@@ -78,6 +79,7 @@ export interface NovelRunStateSummary {
   readonly artifactVersions: Readonly<Record<string, string>>;
   readonly pendingApproval: null;
   readonly conceptArtifact: NovelStateArtifactRef | null;
+  readonly worldArtifact: NovelStateArtifactRef | null;
   readonly confirmedArtifacts: readonly string[];
   readonly healthWarnings: readonly string[];
   readonly nextAllowedTools: readonly string[];
@@ -95,6 +97,7 @@ export const INITIAL_NOVEL_STATE_SUMMARY: NovelRunStateSummary = {
   artifactVersions: {},
   pendingApproval: null,
   conceptArtifact: null,
+  worldArtifact: null,
   confirmedArtifacts: [],
   healthWarnings: [],
   nextAllowedTools: [],
@@ -194,6 +197,7 @@ export function parseNovelStateSummary(raw: unknown): NovelRunStateSummary {
     artifactVersions,
     pendingApproval: null,
     conceptArtifact: readArtifactRef(record['conceptArtifact']),
+    worldArtifact: readArtifactRef(record['worldArtifact']),
     confirmedArtifacts: readStringArray(record['confirmedArtifacts'], 6),
     healthWarnings: readStringArray(record['healthWarnings'], 6),
     nextAllowedTools: readStringArray(record['nextAllowedTools'], NOVEL_ALLOWED_TOOLS.length),

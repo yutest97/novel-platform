@@ -37,6 +37,10 @@ export interface LockedArtifactRow {
   readonly current_revision: number;
 }
 
+export interface LockedArtifactTypeRow extends LockedArtifactRow {
+  readonly artifact_type: string;
+}
+
 /**
  * 公开读取 / 决策接口把畸形 id 与"不存在 / 他人资源"统一成 404，
  * 避免通过错误码探测资源是否存在。
@@ -126,6 +130,29 @@ export async function lockArtifact(
     FROM "novel_artifacts"
     WHERE "run_id" = ${runId}::uuid
       AND "artifact_type" = ${artifactType}
+    FOR UPDATE
+  `;
+  return rows[0] ?? null;
+}
+
+/**
+ * 按 artifactId 锁定真实候选，并回读数据库里的 `artifact_type`。
+ *
+ * 只用于类型无关的通用审批 / 决策路由：类型永远来自数据库，
+ * 不接受模型输出或请求体自报。
+ */
+export async function lockArtifactById(
+  tx: Prisma.TransactionClient,
+  runId: string,
+  artifactId: string,
+  authorId: string,
+): Promise<LockedArtifactTypeRow | null> {
+  const rows = await tx.$queryRaw<LockedArtifactTypeRow[]>`
+    SELECT "id", "artifact_type", "status", "current_revision"
+    FROM "novel_artifacts"
+    WHERE "id" = ${artifactId}::uuid
+      AND "run_id" = ${runId}::uuid
+      AND "author_id" = ${authorId}::uuid
     FOR UPDATE
   `;
   return rows[0] ?? null;

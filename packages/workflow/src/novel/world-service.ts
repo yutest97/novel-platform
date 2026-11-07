@@ -668,7 +668,34 @@ export async function decideWorldArtifact(
   const expectedRunVersion = normalizeExpectedVersion(input.expectedRunVersion);
   const decision = normalizeDecision(input.decision);
 
-  return db.$transaction(async (tx) => {
+  return db.$transaction((tx) =>
+    decideWorldArtifactInTx(tx, {
+      authorId: input.authorId,
+      runId,
+      artifactId,
+      revisionNo,
+      expectedRunVersion,
+      decision,
+    }),
+  );
+}
+
+/** 已归一化输入的作者决定；供通用 artifact 路由在同一事务内按类型分派。 */
+export interface DecideWorldArtifactTxInput {
+  readonly authorId: string;
+  readonly runId: string;
+  readonly artifactId: string;
+  readonly revisionNo: number;
+  readonly expectedRunVersion: number;
+  readonly decision: NovelArtifactDecisionValue;
+}
+
+export async function decideWorldArtifactInTx(
+  tx: Prisma.TransactionClient,
+  input: DecideWorldArtifactTxInput,
+): Promise<WorldDecisionResult> {
+  const { runId, artifactId, revisionNo, expectedRunVersion, decision } = input;
+  {
     const lockedRun = await lockRun(tx, runId, input.authorId);
     if (lockedRun === null) {
       throw new AuthError('NOVEL_RUN_NOT_FOUND');
@@ -751,7 +778,7 @@ export async function decideWorldArtifact(
       runVersion,
       deduplicated: false,
     };
-  });
+  }
 }
 
 async function readArtifact(
@@ -850,7 +877,7 @@ export async function readWorldArtifactByRun(
   db: PrismaClient,
   input: { readonly authorId: string; readonly runId: unknown },
 ): Promise<NovelWorldArtifactView> {
-  const runId = normalizeRunUuid(input.runId);
+  const runId = normalizeLookupUuid(input.runId);
   return db.$transaction(
     async (tx) => {
       const artifact = await tx.novelArtifact.findFirst({

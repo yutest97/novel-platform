@@ -809,6 +809,18 @@ draft → pending_approval → approved（终态）
   `current_revision = MAX(revision_no)`、run / author 复合外键全部保持；
 - `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
 
+**C1-B-B1-B1（Coordinator 1.2 与 World 确认 API）：不改表**
+
+- 无新增 migration；空库保持 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_runs.state_summary` 增加安全的最小引用
+  `worldArtifact: { artifactId, status, revisionNo } | null`；
+  Runtime 每次仍从数据库读取 concept / world 的真实状态，快照只用于展示
+  与旧读取兼容，不作为工具白名单依据；
+- `world.generate` 与通用审批复用 `novel_artifacts` / `novel_artifact_revisions` /
+  `novel_artifact_decisions` / `novel_agent_calls`，不新增列或约束；
+- 通用审批 / 决策路由由数据库 `artifact_type` 决定，请求体不新增
+  `artifactType` 字段；`artifact_type` 与 schema 的交叉绑定保持不变。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

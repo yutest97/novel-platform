@@ -65,7 +65,7 @@
 | **C1-B-A2** | Coordinator 创意工具与确认 API | Coordinator 1.1、`concept.generate` / approval tool、事务化 Runtime、GET / decision API；不含 UI | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B1-A** | Worldbuilding artifact 与 Agent | world artifact / schema、`novel.world`、approved concept 依赖、Mock、服务层；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B1-B1** | Worldbuilding Coordinator 与确认 API | Coordinator 1.2、`world.generate`、通用 artifact approval、World GET / decision API；不含 UI | 下一阶段 |
+| **C1-B-B1-B1** | Worldbuilding Coordinator 与确认 API | Coordinator 1.2、`world.generate`、通用 artifact approval、World GET / decision API；不含 UI | 本地完成，待复审（未推送 / 未过远端 CI） |
 | **C1-B-B1-B2** | Worldbuilding 候选 UI 与 E2E | World 候选展示、批准 / 拒绝、轮询与请求隔离、浏览器 E2E | 待 B1-B1 复审 |
 | **C1-B-B2** | Character Agent | 人物、关系、秘密、动机与成长弧候选 | 待 C1-B-B1-B2 |
 | **C1-B-B3** | Plot Agent | 主线、转折、高潮、结局与伏笔意图候选 | 待 C1-B-B2 |
@@ -185,3 +185,4 @@
 | 2026-11-07 | C1-B-B1-A 本地复审不通过：真实空库可提交 world artifact + `concept@1.0.0` revision，`schema_version` CHECK 未与 artifact type 绑定；其余 1311 单测、静态检查和构建通过。发出 `C1-B-B1-A-REV-01`：原地扩 revision guard，要求 concept / world 各自匹配唯一 schema，并补正反数据库用例；通过后再进入 B1-B |
 | 2026-11-07 | C1-B-B1-A-REV-01 本地完成（未推送 / 待复审）：同一份未推送 migration 内让 revision guard 强制 `artifact_type ↔ schema_version` 一一对应（concept→`concept@1.0.0`、world→`world@1.0.0`），不放宽任何既有约束；新增 world+concept Schema、concept+world Schema 两条回滚用例与一条正确配对用例；全量单测 **1314**（workflow 508）、空库 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**、E2E 回归；三次灵敏度（整体删除交叉检查后两条错误配对用例失败，另两次分侧删除各只令对应用例失败）已捕获 |
 | 2026-11-07 | C1-B-B1-A-REV-01 本地复审通过：全新空库 17 migrations / 29 表 / 27 distinct 触发器 / 87 CHECK；workflow 508、全量 1314、format / lint / typecheck / build 与 whitespace check 均通过。Worldbuilding 后续拆为 B1-B1（Coordinator + 通用审批 + API）与 B1-B2（UI + E2E），先发 B1-B1 |
+| 2026-11-07 | C1-B-B1-B1 本地完成（未推送 / 待复审）：Coordinator 1.2（`call_tool → concept.generate \| world.generate`）、Runtime 从数据库实时推导 concept / world 双候选 allowedTools、`world.generate` ToolWorkflow（事务外模型调用 + 单步事务 fence）、通用 `artifact.request_approval` / decision 按数据库类型路由、`GET artifacts/world` 与 `mock-world`；workflow 529、web 496、全量 1343；空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK；E2E 170 回归；两次灵敏度待验；下一步 C1-B-B1-B2 World UI + E2E |

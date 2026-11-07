@@ -1,12 +1,13 @@
 /**
- * C1-B-A2：单实例小说 Mock Provider。
+ * C1-B-A2 / C1-B-B1-B1：单实例小说 Mock Provider。
  *
- * 同一个 Provider 同时承载 Coordinator 与 Concept 两个 Agent；分派依据是
+ * 同一个 Provider 同时承载 Coordinator / Concept / World 三个 Agent；分派依据是
  * **Agent 的 system prompt 身份标识**（请求内容），而不是调用次数或全局状态：
  * - 含 `novel.concept` → 返回严格 Schema 的 Concept 输出；
- * - 含 Coordinator 身份 → 返回 Coordinator 1.1 action。
+ * - 含 `novel.world` → 返回严格 Schema 的 World 输出；
+ * - 含 Coordinator 身份 → 返回 Coordinator 1.2 action。
  *
- * 两套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
+ * 三套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
  * 不会静默回落到某个默认输出。
  */
 
@@ -14,14 +15,18 @@ import type { ModelJsonInput, ModelJsonResult, ModelProvider } from '../model-ty
 import { ModelProviderError } from '../model-types.js';
 import { createNovelConceptMockProvider } from './concept-mock.js';
 import { createNovelCoordinatorMockProvider } from './coordinator-mock-provider.js';
+import { createNovelWorldMockProvider } from './world-mock.js';
 
-function agentKindOf(input: ModelJsonInput): 'coordinator' | 'concept' | null {
+function agentKindOf(input: ModelJsonInput): 'coordinator' | 'concept' | 'world' | null {
   const system = input.messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
     .join('\n');
   if (system.includes('你是 novel.concept')) {
     return 'concept';
+  }
+  if (system.includes('你是 novel.world')) {
+    return 'world';
   }
   if (system.includes('唯一语义调度中心')) {
     return 'coordinator';
@@ -31,11 +36,11 @@ function agentKindOf(input: ModelJsonInput): 'coordinator' | 'concept' | null {
 
 export interface NovelMockProviderOptions {
   /** 传给 Coordinator Mock 的行为；默认 questions 保持 C1-A 问答流程。 */
-  readonly coordinatorMode?: 'questions' | 'concept';
+  readonly coordinatorMode?: 'questions' | 'concept' | 'world';
   readonly latencyMs?: number;
 }
 
-/** 创建 Coordinator + Concept 的组合 Mock Provider。 */
+/** 创建 Coordinator + Concept + World 的组合 Mock Provider。 */
 export function createNovelMockProvider(options: NovelMockProviderOptions = {}): ModelProvider {
   const coordinator = createNovelCoordinatorMockProvider(
     options.latencyMs === undefined
@@ -43,6 +48,7 @@ export function createNovelMockProvider(options: NovelMockProviderOptions = {}):
       : { mode: options.coordinatorMode ?? 'questions', latencyMs: options.latencyMs },
   );
   const concept = createNovelConceptMockProvider();
+  const world = createNovelWorldMockProvider();
 
   return {
     name: 'mock',
@@ -54,6 +60,9 @@ export function createNovelMockProvider(options: NovelMockProviderOptions = {}):
       }
       if (kind === 'concept') {
         return concept.generateJson(input);
+      }
+      if (kind === 'world') {
+        return world.generateJson(input);
       }
       throw new ModelProviderError('MODEL_INVALID_RESPONSE', 'Mock Provider 无法识别 Agent 请求');
     },

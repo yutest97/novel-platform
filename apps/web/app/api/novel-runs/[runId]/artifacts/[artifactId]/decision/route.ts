@@ -1,5 +1,5 @@
 import { assertTrustedOrigin } from '@novel/auth';
-import { decideConceptArtifact } from '@novel/workflow';
+import { decideArtifact } from '@novel/workflow';
 
 import { authErrorResponse, authJson, readJsonObject } from '@/auth-http';
 import { authConfig, db } from '@/auth-runtime';
@@ -15,6 +15,7 @@ const NOVEL_DECISION_FIELDS = ['expectedVersion', 'revisionNo', 'decision'] as c
 /**
  * POST /api/novel-runs/:runId/artifacts/:artifactId/decision —— 作者确认 / 拒绝。
  *
+ * - 候选类型由服务端按数据库里的 artifact_type 识别，请求体不接受 artifactType；
  * - 只允许 run `waiting_approval`、候选 `pending_approval` 且当前 revision；
  * - 同一决定重复提交幂等 200，不同决定 409 `NOVEL_ARTIFACT_ALREADY_DECIDED`；
  * - run version / revision 过期 409 `NOVEL_ARTIFACT_VERSION_CONFLICT`；
@@ -34,7 +35,7 @@ export async function POST(
     const body = await readJsonObject(request);
     rejectUnknownFields(body, NOVEL_DECISION_FIELDS);
 
-    const result = await decideConceptArtifact(db(), {
+    const result = await decideArtifact(db(), {
       authorId: author.id,
       runId,
       artifactId,

@@ -901,3 +901,23 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-226 | revision / 幂等 / 终态 | 首个 world revision 1 并记录依赖；同内容同步重试 `deduplicated=true` 且不新增 revision；rejected 后 revision 2；approved 后 `NOVEL_ARTIFACT_ALREADY_APPROVED` 且不能继续生成 | 同上 |
 | AT-WF-227 | 作者隔离 / 旧 Worker / 遥测 | 跨作者读取 / 决策统一 404；旧 Worker 晚返回只保留真实调用遥测，不写 world / step / run state；每次实际调用写 `call_kind='tool'` 脱敏遥测，成功 / 失败均保留 provider 已返回的安全元数据，不含 prompt / 原始输出 / Key | 同上 |
 | AT-WF-228 | 迁移与测试数 | 新增 1 份 migration：空库 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测在既有 1273 基础上新增 world 用例；浏览器 E2E 仍 **170**（本轮无 UI） | 全量 `pnpm test` + 空库迁移检查 |
+
+## 32. Worldbuilding Coordinator 与确认 API 验收（C1-B-B1-B1）
+
+> 对应 `docs/07` C1-B-B1-B1、`docs/08` 第 36.13 节、任务卡
+> `docs/tasks/C1-B-B1-B1-worldbuilding-runtime-api.md`。
+> 本轮只做后端纵向切片：approved Concept → `world.generate` → World draft →
+> 通用送审 → 作者批准 / 拒绝 → run queued；**不含 World UI / 新 E2E**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-229 | Coordinator 1.2 契约 | 四 action 与工具集合严格配对：`call_tool → concept.generate \| world.generate`；其余三组保持单工具；未知 action / tool / 字段、`input` 内额外工具名、`artifactType` 与危险文本全部拒绝；1.1 契约保留给历史测试，生产 Runtime 固定 1.2 | `packages/workflow/test/novel-world-coordinator.test.ts` |
+| AT-WF-230 | 动态 allowedTools | 未 approved Concept 时 `world.generate` 不在 allowedTools；Runtime 在调用任何工具前以 `NOVEL_RUN_TOOL_NOT_ALLOWED` 拒绝模型伪造；Concept approved 且无 World 时才开放 `world.generate` | `packages/workflow/test/novel-world-runtime.test.ts` |
+| AT-WF-231 | world.generate 事务 | approved Concept + 无 World → World Agent 调用在长事务外，artifact / revision / step / run 在同一事务提交；revision 记录 `world@1.0.0`、`novel.world` 与 concept 依赖；run 回到 queued、租约释放、step 与遥测同事务可见 | 同上 |
+| AT-WF-232 | draft → 送审 → 终态 | World draft 下一轮只允许 `artifact.request_approval`；通用审批按数据库类型送审 world，不改动已 approved 的 Concept；作者批准后 run queued，再次运行可 `finish`；世界候选 approved 后不再开放生成 | 同上 |
+| AT-WF-233 | 退回重做 | World rejected → 只重新生成 World revision N+1；Concept revision / 状态不变；同内容 `world.generate` 提交幂等且不新增 revision | 同上 |
+| AT-WF-234 | 通用审批隔离 | 通用 decision 按数据库 `artifact_type` 分派；跨 run / 跨作者 / 随机 artifactId / 单类型审批入口伪造型统一 404；旧 Worker 晚返回只留真实调用遥测，不写 artifact / step / run | 同上 |
+| AT-WF-235 | World GET API | `GET /api/novel-runs/:runId/artifacts/world` 只返回 12 个白名单字段，`Cache-Control: no-store`；不返回 stateSummary / prompt / provider / model / 租约 / step decision；未登录 401、管理员 403、跨作者 / 无候选 / 畸形 id 404 | `apps/web/test/novel-world-api.test.ts` |
+| AT-WF-236 | 通用 decision API | 请求体只允许 `{expectedVersion, revisionNo, decision}`；`artifactType` / 未知字段 400；首次 201、同决定幂等 200、不同决定 409、旧 revision 409；并发同决定只产生一条 decision 且 run 只推进一次；Concept 走同一路由不回归；decision、artifact 状态与 run queued 同事务 | 同上 |
+| AT-WF-237 | Mock 与配置 | `NOVEL_COORDINATOR_MODE=mock-world` 确定性顺序：无 Concept → concept.generate；draft → 送审；approved 无 World → world.generate；World draft → 送审；approved → finish；rejected 只重做对应类型；组合 Provider 按 system prompt 分派 Coordinator / Concept / World，未知 Agent 直接失败；非法值在构造 Provider 前安全失败 | `novel-world-coordinator.test.ts`、`apps/worker/test/config.test.ts`、`apps/worker/test/runtime.test.ts` |
+| AT-WF-238 | 迁移与测试数 | 不新增 migration：空库 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测 **1343**；浏览器 E2E 回归 **170**（本卡不新增 UI 用例） | 全量 `pnpm test` + 两段 Playwright + 空库迁移检查 |
