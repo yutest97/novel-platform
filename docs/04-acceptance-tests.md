@@ -893,7 +893,7 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
-| AT-WF-221 | artifact type / schema CHECK | `artifact_type` 只允许 `concept` / `world`；`schema_version` 只允许 `concept@1.0.0` / `world@1.0.0`；未知值被数据库拒绝 | `packages/workflow/test/novel-world-service.test.ts` |
+| AT-WF-221 | artifact type / schema CHECK 与交叉绑定 | `artifact_type` 只允许 `concept` / `world`；`schema_version` 只允许 `concept@1.0.0` / `world@1.0.0`；且必须一一对应：world artifact + `concept@1.0.0`（即使依赖是合法 approved concept）与 concept artifact + `world@1.0.0` 的 revision INSERT / current_revision 推进必须失败，事务回滚后 revision 与 `current_revision` 不变；正确配对（concept+concept、world+合法依赖+world）继续成功；未知值被数据库拒绝 | `packages/workflow/test/novel-world-service.test.ts`「world artifact 数据约束」 |
 | AT-WF-222 | 依赖约束 | world revision 必须记录 `depends_on_artifact_id` / `depends_on_revision_no`；概念 revision 不允许携带依赖；自引用复合外键与触发器拒绝缺失 / 跨 run / 未批准 / 非当前 revision 的依赖 | 同上 |
 | AT-WF-223 | World Agent 契约 | 严格输入 / 输出 Schema；`coreRules` 3..8、`locations` 3..10、`factions` 2..8、`constraints` 3..8、`openQuestions` 0..5；trim 非空、元素去重、长度受限；拒绝 HTML / Markdown 标题 / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 / 写库意图 / 正文与人物档案类输出；失败统一 `AGENT_OUTPUT_INVALID` 且不回显内容 | `packages/workflow/test/novel-world-agent.test.ts` |
 | AT-WF-224 | Mock 确定性 / 原文隔离 | `createNovelWorldMockProvider()` 不联网、不读时钟 / Key；两次输出一致；作者原文、knownFacts、focus、approvedConcept 的标记都不出现在输出中；输出通过同一严格校验 | 同上 |

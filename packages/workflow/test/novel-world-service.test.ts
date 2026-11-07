@@ -333,6 +333,147 @@ describe('world artifact 数据约束', () => {
     ).rejects.toThrow();
     expect(await worldArtifactRow(run.runId)).toBeNull();
   });
+
+  it('world artifact + concept@1.0.0 必须被拒绝，事务整体回滚', async () => {
+    const run = await startRun();
+    await approveConcept(run.runId);
+    const world = await createWorld(run.runId);
+    const before = await worldArtifactRow(run.runId);
+    expect(before?.currentRevision).toBe(1);
+
+    // 即使 concept 依赖合法 approved，也不能把 world revision 写成 concept Schema。
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.novelArtifactRevision.create({
+          data: {
+            artifactId: world.artifactId,
+            runId: run.runId,
+            authorId,
+            revisionNo: 2,
+            schemaVersion: 'concept@1.0.0',
+            content: { ...NOVEL_CONCEPT_MOCK_OUTPUT },
+            sourceAgent: 'novel.concept',
+            sourceAgentVersion: '1.0.0',
+            sourceStepId: null,
+            dependsOnArtifactId: world.conceptArtifactId,
+            dependsOnRevisionNo: world.conceptRevisionNo,
+          },
+        });
+        await tx.novelArtifact.update({
+          where: { id: world.artifactId },
+          data: { currentRevision: 2 },
+        });
+      }),
+    ).rejects.toThrow();
+
+    expect(await worldRevisionRows(world.artifactId)).toHaveLength(1);
+    const after = await worldArtifactRow(run.runId);
+    expect(after?.currentRevision).toBe(1);
+    expect(after?.status).toBe('draft');
+  });
+
+  it('concept artifact + world@1.0.0 必须被拒绝，事务整体回滚', async () => {
+    const run = await startRun();
+    const conceptArtifactId = await createConceptFixture(run.runId);
+
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.novelArtifactRevision.create({
+          data: {
+            artifactId: conceptArtifactId,
+            runId: run.runId,
+            authorId,
+            revisionNo: 2,
+            schemaVersion: NOVEL_WORLD_SCHEMA_VERSION,
+            content: { ...NOVEL_WORLD_MOCK_OUTPUT },
+            sourceAgent: NOVEL_WORLD_AGENT.name,
+            sourceAgentVersion: NOVEL_WORLD_AGENT.promptVersion,
+            sourceStepId: null,
+          },
+        });
+        await tx.novelArtifact.update({
+          where: { id: conceptArtifactId },
+          data: { currentRevision: 2 },
+        });
+      }),
+    ).rejects.toThrow();
+
+    const revisions = await db.novelArtifactRevision.findMany({
+      where: { artifactId: conceptArtifactId },
+      select: { revisionNo: true, schemaVersion: true },
+    });
+    expect(revisions).toHaveLength(1);
+    expect(revisions[0]?.schemaVersion).toBe('concept@1.0.0');
+    const artifact = await db.novelArtifact.findUnique({
+      where: { id: conceptArtifactId },
+      select: { currentRevision: true },
+    });
+    expect(artifact?.currentRevision).toBe(1);
+  });
+
+  it('正确配对继续成功：concept@1.0.0 与 world@1.0.0', async () => {
+    const run = await startRun();
+    // concept artifact + concept@1.0.0：首个 revision 与下一 revision 都成功。
+    const conceptArtifactId = await createConceptFixture(run.runId);
+    await db.$transaction(async (tx) => {
+      await tx.novelArtifactRevision.create({
+        data: {
+          artifactId: conceptArtifactId,
+          runId: run.runId,
+          authorId,
+          revisionNo: 2,
+          schemaVersion: 'concept@1.0.0',
+          content: { ...NOVEL_CONCEPT_MOCK_OUTPUT },
+          sourceAgent: 'novel.concept',
+          sourceAgentVersion: '1.0.0',
+          sourceStepId: null,
+        },
+      });
+      await tx.novelArtifact.update({
+        where: { id: conceptArtifactId },
+        data: { currentRevision: 2 },
+      });
+    });
+    const conceptRevisions = await db.novelArtifactRevision.findMany({
+      where: { artifactId: conceptArtifactId },
+      select: { revisionNo: true, schemaVersion: true },
+      orderBy: { revisionNo: 'asc' },
+    });
+    expect(conceptRevisions.map((row) => row.schemaVersion)).toEqual([
+      'concept@1.0.0',
+      'concept@1.0.0',
+    ]);
+
+    // world artifact + 合法 approved concept 依赖 + world@1.0.0：成功推进。
+    const worldRun = await startRun();
+    const approved = await approveConcept(worldRun.runId);
+    const world = await createWorld(worldRun.runId);
+    expect(world.conceptArtifactId).toBe(approved.artifactId);
+    await db.$transaction(async (tx) => {
+      await tx.novelArtifactRevision.create({
+        data: {
+          artifactId: world.artifactId,
+          runId: worldRun.runId,
+          authorId,
+          revisionNo: 2,
+          schemaVersion: NOVEL_WORLD_SCHEMA_VERSION,
+          content: { ...NOVEL_WORLD_MOCK_OUTPUT },
+          sourceAgent: NOVEL_WORLD_AGENT.name,
+          sourceAgentVersion: NOVEL_WORLD_AGENT.promptVersion,
+          sourceStepId: null,
+          dependsOnArtifactId: world.conceptArtifactId,
+          dependsOnRevisionNo: world.conceptRevisionNo,
+        },
+      });
+      await tx.novelArtifact.update({
+        where: { id: world.artifactId },
+        data: { currentRevision: 2 },
+      });
+    });
+    const worldRevisions = await worldRevisionRows(world.artifactId);
+    expect(worldRevisions.map((row) => row.schemaVersion)).toEqual(['world@1.0.0', 'world@1.0.0']);
+    expect((await worldArtifactRow(worldRun.runId))?.currentRevision).toBe(2);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -5,10 +5,13 @@
 -- 2. revision schema_version 扩展为 concept@1.0.0 | world@1.0.0；
 -- 3. novel_artifact_revisions 增加 depends_on_artifact_id / depends_on_revision_no，
 --    用自引用复合外键把 world revision 钉在某个 concept revision 上；
--- 4. novel_artifact_revisions_guard 增加依赖门禁：
+-- 4. novel_artifact_revisions_guard 增加依赖与类型 / Schema 门禁：
+--    - schema_version 必须与 artifact_type 一一对应：
+--      concept → concept@1.0.0，world → world@1.0.0；
 --    - world revision 必须记录依赖；
 --    - 依赖必须指向同一 run / author 的、已 approved 的 concept 当前 revision；
---    - concept revision 不允许带依赖。
+--    - concept revision 不允许带依赖；
+--    - 未知 artifact_type 继续拒绝。
 --
 -- 不放宽既有约束：UNIQUE(run_id, artifact_type)、revision / decision append-only、
 -- approved / rejected 与 decision 值一致、current_revision = MAX(revision_no)、
@@ -93,6 +96,11 @@ BEGIN
   END IF;
 
   IF artifact_type = 'world' THEN
+    IF NEW."schema_version" <> 'world@1.0.0' THEN
+      RAISE EXCEPTION 'world artifact 的 revision 必须使用 world@1.0.0'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+
     IF NEW."depends_on_artifact_id" IS NULL OR NEW."depends_on_revision_no" IS NULL THEN
       RAISE EXCEPTION 'world revision 必须记录 approved concept 依赖'
         USING ERRCODE = 'restrict_violation';
@@ -123,6 +131,11 @@ BEGIN
         USING ERRCODE = 'restrict_violation';
     END IF;
   ELSIF artifact_type = 'concept' THEN
+    IF NEW."schema_version" <> 'concept@1.0.0' THEN
+      RAISE EXCEPTION 'concept artifact 的 revision 必须使用 concept@1.0.0'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+
     IF NEW."depends_on_artifact_id" IS NOT NULL OR NEW."depends_on_revision_no" IS NOT NULL THEN
       RAISE EXCEPTION 'concept revision 不允许携带依赖'
         USING ERRCODE = 'restrict_violation';

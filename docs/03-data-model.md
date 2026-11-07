@@ -717,7 +717,7 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | artifact_id / run_id / author_id | uuid | 归属三件套，冗余存列用于复合外键 |
 | revision_no | integer | `>= 1`，`UNIQUE(artifact_id, revision_no)` |
-| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`） |
+| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`），且必须与所属 artifact 的 `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`，由 revision guard 强制） |
 | content | jsonb | 必须是 object，序列化长度 1–131072 |
 | source_agent / source_agent_version | text | 1–120 字符 |
 | source_step_id | uuid NULL | 若存在必须属于同一 run |
@@ -736,7 +736,9 @@ draft → pending_approval → approved（终态）
   或同时非 NULL；
 - UPDATE / DELETE 一律拒绝（append-only）；
 - INSERT 时拒绝已 approved 的 artifact，且 `revision_no <= current_revision + 1`；
-- `novel_artifact_revisions_guard`（B1-A 扩展）：world revision 必须记录依赖，
+- `novel_artifact_revisions_guard`（B1-A 扩展）：先强制 `schema_version` 与
+  `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`，
+  未知 type 继续拒绝），再校验 world revision 必须记录依赖，
   且依赖必须是**同一 run / author、已 approved、current_revision 匹配**的 concept；
   concept revision 不允许携带依赖。
 
@@ -799,6 +801,9 @@ draft → pending_approval → approved（终态）
 - 空库为 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
 - `novel_artifacts_type_check` 扩展为 `concept | world`；
 - revision schema CHECK 扩展为 `concept@1.0.0 | world@1.0.0`；
+- revision guard 强制 schema 与 artifact type 一一对应（REV-01 在同一份未推送
+  migration 内补齐）：world artifact 不接受 `concept@1.0.0` revision，
+  concept artifact 不接受 `world@1.0.0` revision；
 - revision 新增 `depends_on_artifact_id` / `depends_on_revision_no` 与自引用复合外键；
 - 不放宽既有约束：`UNIQUE(run_id, artifact_type)`、append-only、decision 一致性、
   `current_revision = MAX(revision_no)`、run / author 复合外键全部保持；

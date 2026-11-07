@@ -2824,6 +2824,9 @@ Runtime 对模型返回的 tool 再做白名单、状态迁移与预算校验。
 - `novel_artifact_revisions` 新增 `depends_on_artifact_id` /
   `depends_on_revision_no`，自引用复合外键指向 `(artifact_id, revision_no)`；
 - `novel_artifact_revisions_guard` 扩展：
+  - `schema_version` 必须与 artifact type 一一对应：
+    `concept → concept@1.0.0`、`world → world@1.0.0`；错误配对在 revision
+    INSERT 时即被拒绝，事务回滚后 revision 与 `current_revision` 保持不变；
   - world revision 必须记录依赖；
   - 依赖必须是同一 run / author、已 `approved`、`current_revision` 匹配的 concept；
   - concept revision 不允许携带依赖；
