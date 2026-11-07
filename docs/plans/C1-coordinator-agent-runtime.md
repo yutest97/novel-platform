@@ -614,12 +614,21 @@ C1-B 按纵向切片拆分，避免单卡同时交付全部 Agent、确认模型
 - 不接 Coordinator、不做 API / UI；
 - 不创建 Work、不做世界观 / 人物 / 大纲。
 
-#### C1-B-A2：Coordinator 创意工具与确认 UI
+#### C1-B-A2：Coordinator 创意工具与确认 API
 
 - Coordinator 1.1 动作扩展与动态工具白名单；
 - `concept.generate` / `artifact.request_approval`；
+- Runtime 事务化 ToolWorkflow 与组合 Mock；
+- Concept 只读 API；
 - 作者确认 API；
-- 最小概念候选 / 批准 / 拒绝 UI 与 E2E。
+- 不含前端 UI。
+
+#### C1-B-A3：Concept 候选 UI
+
+- 概念候选展示；
+- 批准 / 拒绝与冲突重读；
+- 页面隐藏 / 旧响应隔离；
+- 浏览器 E2E。
 
 #### C1-B-B：世界观、人物与剧情
 
