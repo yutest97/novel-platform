@@ -3,8 +3,8 @@
 - 更新日期：2026-11-07
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
-- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01 本地复审通过，
-  C1-B-A2 本地完成等待复审（均未推送、未过远端 CI）；下一步为 C1-B-A3
+- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2
+  本地复审通过（均未推送、未过远端 CI）；下一步为 C1-B-A3
   Concept 候选 UI 与浏览器 E2E；事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -199,7 +199,7 @@
   与 `waiting_approval → completed / failed / cancelled`；
 - **不接** Coordinator / HTTP API / UI / E2E，不创建 Work，不生成其它 Agent。
 
-### C1-B-A2 Coordinator 1.1 与 Concept Tools/API（本地完成，未推送）
+### C1-B-A2 Coordinator 1.1 与 Concept Tools/API（本地复审通过，未推送）
 
 - `novel.coordinator@1.1.0`：四 action（`ask_user` / `call_tool` /
   `request_approval` / `finish`）与四 tool 严格配对；顶层与 `input` 都拒绝未知字段；
@@ -287,7 +287,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | A2-F | 事实候选决策 | A2-F-A/B/C 已验收（CI #25）：决策记录/API、状态读取、决策 UI；不写回实体 |
 | C1-A | Coordinator Runtime + 工作流 + 动态问答壳 | REV-02 本地复审通过：失败调用 usage 保留、数据库时钟 lease fence、隐藏轮询与 options 已验收；未推送 / 未过远端 CI |
 | C1-B-A1 | 故事候选域与 Concept Agent | REV-01 本地复审通过：artifact 状态与当前 revision decision 值双向一致，全量 1230 / E2E 160 |
-| C1-B-A2 | Coordinator 创意工具与确认 API | 本地完成（未推送）：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
+| C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
 | C1-B-A3 | Concept 候选 UI | 下一步：候选展示、批准 / 拒绝、冲突重读与浏览器 E2E |
 | C1-B-B | 世界观、人物与剧情 Agent | 待 C1-B-A3：扩展世界规则、人物关系与主线候选 |
 | C1-B-C | 三级大纲 | 待 C1-B-B：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -330,6 +330,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - C1-B-A1-REV-01 本地复审通过：即时 guard 比较 decision 值，
   新增延迟约束触发器 `novel_artifact_decision_consistency`，覆盖
   `approved + rejected decision` 与「只插 decision 不更新 artifact」两条漏洞；
+- C1-B-A2 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 ToolWorkflow、
+  Mock 分派与 GET / decision API 均通过全量测试和真实 PostgreSQL 验证；
 - 当前下一步：`C1-B-A3` Concept 候选 UI（展示、批准 / 拒绝、冲突重读）
   与浏览器 E2E；A2 已打通后端闭环，但作者目前只能直接调用 decision API；
 - A3 必须补作者确认 UI 与 E2E；A2 本身不含 UI；
@@ -366,7 +368,8 @@ C1-A-REV-02 卡：`docs/tasks/C1-A-REV-02-coordinator-runtime.md`（本地复审
 C1-B-A1 卡：`docs/tasks/C1-B-A1-story-artifact-concept.md`（首次复审不通过）。
 C1-B-A1-REV-01 卡：
 `docs/tasks/C1-B-A1-REV-01-artifact-decision-consistency.md`（本地复审通过）。
-C1-B-A2 卡：`docs/tasks/C1-B-A2-coordinator-concept-tools.md`（本地完成，等待复审）。
+C1-B-A2 卡：`docs/tasks/C1-B-A2-coordinator-concept-tools.md`（本地复审通过）。
+C1-B-A3 卡：`docs/tasks/C1-B-A3-concept-ui.md`（下一步）。
 C1-B-A3 卡：待 A2 复审通过。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
