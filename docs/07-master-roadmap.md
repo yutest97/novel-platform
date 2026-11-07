@@ -63,9 +63,12 @@
 | **C1-A** | Coordinator Runtime + 工作流 + 动态问答壳 | `novel.coordinator@1.0.0` 严格动作 Schema、ToolWorkflow guard/execute/validate/commit、run 状态机、`novel_runs` / `novel_run_steps` / `novel_agent_calls`、单 run 租约与 fence、预算/循环保护、ask_user/finish、4 个 API、可操作的“写新小说”问答页；不做专业创作 Agent | REV-02 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-A1** | 故事候选域与 Concept Agent | `novel_artifacts` / revisions / decisions、`novel.concept`、Mock、候选 / 决策服务；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-A2** | Coordinator 创意工具与确认 API | Coordinator 1.1、`concept.generate` / approval tool、事务化 Runtime、GET / decision API；不含 UI | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 本地实现完成（未推送 / 待复审） |
-| **C1-B-B** | 世界观、人物与剧情 Agent | 世界规则、人物关系、主线与冲突候选；复用候选 / 确认域 | 待 C1-B-A3 |
-| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B |
+| **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
+| **C1-B-B1-A** | Worldbuilding artifact 与 Agent | world artifact / schema、`novel.world`、Mock、服务层；不接 API/UI | 下一阶段（Trae） |
+| **C1-B-B1-B** | Worldbuilding 工具与确认 UI | Coordinator / API / 世界规则候选 UI / E2E | 待 B1-A |
+| **C1-B-B2** | Character Agent | 人物、关系、秘密、动机与成长弧候选 | 待 B1-B |
+| **C1-B-B3** | Plot Agent | 主线、转折、高潮、结局与伏笔意图候选 | 待 B2 |
+| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3 |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
@@ -176,3 +179,4 @@
 | 2026-11-07 | C1-B-A2 本地完成（未推送 / 未过远端 CI）：Coordinator 1.1 四 action / 四工具严格配对、数据库动态 allowedTools、`concept.generate` / `artifact.request_approval` ToolWorkflow、模型调用外置 + 单步事务 fence、GET concept 与 decision API（201/200/409/404/401/403/Origin）、Mock 按 system prompt 分派；全量单测 1246、E2E 160、空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；两次灵敏度（allowedTools 门禁、decision version fence）均被测试捕获。下一步 C1-B-A3 Concept 候选 UI/E2E |
 | 2026-11-07 | C1-B-A2 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 ToolWorkflow、Mock 分派和两个 API 均通过真实 PostgreSQL 与全量测试；全量 1246、E2E 160、静态检查和构建通过。仍未推送 / 未过远端 CI，下一步 C1-B-A3 Concept UI/E2E |
 | 2026-11-07 | C1-B-A3 本地完成（未推送 / 待复审）：`NOVEL_COORDINATOR_MODE`（`mock-questions` 默认 / `mock-concept`）、Concept 候选卡与批准 / 退回、409 冲突重读、run + artifact 双单调序号 + abort、可见性暂停、严格 DTO（拒绝未知字段 / revision 不一致）与纯文本渲染；新增 10 条浏览器 E2E（真实闭环 + 404 / 局部重试 / XSS / 可见性 / 迟到响应 / 窄屏）；全量单测 1273、E2E 170、空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；两次灵敏度（按钮门禁、revision 一致性）均被捕获。下一步 C1-B-B |
+| 2026-11-07 | C1-B-A3 本地复审通过：Worker `mock-concept` 配置、严格候选 DTO、批准 / 退回 UI、冲突重读、请求隔离、纯文本安全与 10 条 Concept E2E 均通过；全量 1273、E2E 170、静态检查和构建通过。仍未推送 / 未过远端 CI，下一步 C1-B-B1-A Worldbuilding artifact / Agent |

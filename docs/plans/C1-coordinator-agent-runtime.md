@@ -632,9 +632,32 @@ C1-B 按纵向切片拆分，避免单卡同时交付全部 Agent、确认模型
 
 #### C1-B-B：世界观、人物与剧情
 
-- Worldbuilding / Character / Plot Agent；
-- 复用候选 revision 与作者确认；
-- 允许 Coordinator 根据作者要求调整顺序。
+C1-B-B 继续拆成可独立验收的子阶段：
+
+##### C1-B-B1-A：Worldbuilding artifact 与 Agent
+
+- 扩展 artifact type / schema 为 `world@1.0.0`；
+- `novel.world@1.0.0` 严格契约与 Mock；
+- 只允许已批准 Concept 作为输入；
+- world revision / approval 服务；
+- 不接 Coordinator / API / UI。
+
+##### C1-B-B1-B：Worldbuilding 工具与确认 UI
+
+- Coordinator 接入 `world.generate`；
+- GET / decision API；
+- 世界观候选卡、批准 / 退回与 E2E。
+
+##### C1-B-B2：Character Agent
+
+- 人物、关系、秘密、动机与成长弧；
+- 只依赖已批准 Concept / World；
+- 复用候选和确认域。
+
+##### C1-B-B3：Plot Agent
+
+- 主线、转折、高潮、结局与伏笔意图；
+- Coordinator 根据作者要求调整顺序，不写死依赖路径。
 
 #### C1-B-C：三级大纲
 
