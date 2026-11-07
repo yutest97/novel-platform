@@ -5,8 +5,9 @@
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
-  C1-B-B1-B1 Worldbuilding Coordinator 与确认 API 本地完成、待复审；
-  下一步 C1-B-B1-B2 Worldbuilding 候选 UI 与 E2E；事实写回与高级审阅门禁后移
+  C1-B-B1-B1 Worldbuilding Coordinator 与确认 API 首次复审不通过；
+  下一步 C1-B-B1-B1-REV-01 冻结 Coordinator 1.1 的 Schema 工具集合；
+  事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
 “ahead / clean”等会随提交立即失效的信息。
@@ -285,7 +286,7 @@
   全量单测 1314、format / lint / typecheck / build 与 whitespace check 均通过；
   交叉约束没有放宽现有依赖、append-only、decision 一致性与 revision 单调性。
 
-### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（本地完成，待复审）
+### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（首次复审不通过）
 
 - Coordinator 升至 `novel.coordinator@1.2.0`：四个 action 不变，工具集合扩展为
   `ask_user → ask_user`、`call_tool → concept.generate | world.generate`、
@@ -311,6 +312,11 @@
 - 全量单测 **1343**（workflow 529、web 496、worker 66、auth 95、works 132、
   shared 15、db 10）；浏览器 E2E 回归 **170**；
 - 不含 World UI / 新 E2E、Work 绑定、Character / Plot / Outline 或正式设定写回。
+- **Codex 首次复审不通过（2026-11-08）**：`NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1`
+  的 tool 枚举使用全局 `NOVEL_ALLOWED_TOOLS`，因此新增 `world.generate` 后
+  1.1 Schema 也会接受它。`AgentRunner` 直接运行 1.1 已复现
+  `call_tool + world.generate` 被 Schema 接受；语义 validator 能拒绝，但不能代替
+  独立 Schema 边界。创建 `C1-B-B1-B1-REV-01` 冻结 1.1 工具集合。
 
 ---
 
@@ -381,8 +387,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
 | C1-B-A3 | Concept 候选 UI | 本地复审通过：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
 | C1-B-B1-A | Worldbuilding artifact 与 Agent | REV-01 本地复审通过：revision guard 已绑定 artifact_type ↔ schema_version；全量 1314 / E2E 170 |
-| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 本地完成、待复审：Coordinator 1.2、world.generate、通用 artifact 审批 / decision、World GET API；全量 1343 / E2E 170 |
-| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 待 B1-B1 复审：World 候选展示、批准退回、轮询隔离与浏览器用例 |
+| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 复审不通过：1.1 输出 Schema 被世界工具集合扩宽；REV-01 待修 |
+| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 待 B1-B1-REV-01：World 候选展示、批准退回、轮询隔离与浏览器用例 |
 | C1-B-B2 | Character Agent | 待 C1-B-B1-B2 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -438,7 +444,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   `artifact.request_approval` 与 decision API 改为按数据库 `artifact_type`
   路由的通用实现；新增 World GET API 与 `mock-world`；
   全量单测 1343，E2E 回归 170，空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK；
-- 当前下一步：`C1-B-B1-B2` World 候选 UI / E2E；通过复审后再做 Character；
+- 当前下一步：`C1-B-B1-B1-REV-01` 冻结 Coordinator 1.1 输出 Schema 的工具枚举，
+  并补 `AgentRunner` Schema 层正反用例；通过后再进入 `C1-B-B1-B2`；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -479,7 +486,9 @@ C1-B-B1-A 卡：`docs/tasks/C1-B-B1-A-worldbuilding-artifact-agent.md`（首次�
 C1-B-B1-A-REV-01 卡：
 `docs/tasks/C1-B-B1-A-REV-01-artifact-schema-mapping.md`（本地复审通过）。
 C1-B-B1-B1 卡：
-`docs/tasks/C1-B-B1-B1-worldbuilding-runtime-api.md`（本地完成，待复审）。
+`docs/tasks/C1-B-B1-B1-worldbuilding-runtime-api.md`（首次复审不通过）。
+C1-B-B1-B1-REV-01 卡：
+`docs/tasks/C1-B-B1-B1-REV-01-freeze-coordinator-v1-1-schema.md`（待实现）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -881,12 +890,13 @@ C1-B-B1-B1 的两处灵敏度验证：
     approved revision，禁止把 draft / rejected / pending_approval 当成设定。
 51. （已缓解，C1-B-A3）decision UI 已可用：作者可在候选卡上批准 / 退回；
     提交后以服务端重读为准。真实误操作代价仍需样本验证。
-52. 动态 allowedTools 目前只覆盖 concept artifact；新增 World / Character / Plot /
-    Outline 类型时必须扩展映射并补对应回归，不能复用一份宽松白名单。
+52. （已缓解，C1-B-B1-B1）动态 allowedTools 已覆盖 concept / world；新增
+    Character / Plot / Outline 类型时仍必须扩展映射并补对应回归。
 53. Concept UI 的 artifact 读取与 run 轮询同 tick 发起：单作者可接受，但多标签页
     或长时间停留会增加只读请求；页面隐藏会暂停，恢复可见立即刷新 run + artifact。
-54. E2E 需要两个 Worker 模式：既有套件使用 `mock-questions`，Concept UI 使用
-    `mock-concept`，运行脚本因此分两段执行；直接跑全量 Playwright 会因模式不匹配失败。
+54. 当前 E2E 使用两个 Worker 模式：既有套件使用 `mock-questions`，Concept UI 使用
+    `mock-concept`；`mock-world` 已有后端测试，B1-B2 接 World UI 时必须补第三段
+    浏览器闭环或明确安全的分段运行方式。
 55. 决策成功后页面乐观隐藏按钮并立即重读，但 run 状态最多一个轮询周期后才显示
     `queued / completed`；验收以最终 run 终态为准，不能依赖瞬时状态。
 56. decision 成功响应解析目前只校验 status / decision 各自在枚举内，未显式要求
@@ -904,6 +914,10 @@ C1-B-B1-B1 的两处灵敏度验证：
     不保证真实模型一定会选择 world.generate（真实调度质量仍需样本验证）。
 60. 动态 allowedTools 当前覆盖 concept / world 两种 artifact；新增 Character / Plot /
     Outline 时必须扩展映射并补对应回归，不能复用一份宽松白名单。
+61. （C1-B-B1-B1 复审失败）历史 Coordinator 1.1 的输出 Schema 使用全局
+    `NOVEL_ALLOWED_TOOLS`，增加 `world.generate` 后 1.1 Schema 也被扩宽；
+    `AgentRunner` 可接受 1.1 `call_tool + world.generate`。REV-01 必须冻结 1.1
+    工具枚举并补 Schema 层正反用例。
 
 ---
 
