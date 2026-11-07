@@ -130,6 +130,11 @@ test('页面隐藏时真正暂停轮询，恢复后立即刷新并忽略旧响�
   await page.route('**/api/novel-runs/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    // C1-B-A3：artifact 读取走独立请求，不能计入 run 的轮询次数。
+    if (request.method() === 'GET' && url.pathname.endsWith('/artifacts/concept')) {
+      await fulfillJson(route, 404, { error: { code: 'NOVEL_ARTIFACT_NOT_FOUND' } });
+      return;
+    }
     if (request.method() === 'POST' && url.pathname.endsWith('/answer')) {
       const body = request.postDataJSON() as { expectedVersion: number; answer: string };
       answerBodies.push(body);

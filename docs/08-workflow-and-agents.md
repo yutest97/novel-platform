@@ -2750,3 +2750,67 @@ Runtime 对模型返回的 tool 再做白名单、状态迁移与预算校验。
 - 真实 PostgreSQL 覆盖：契约、动态白名单、同事务、幂等、并发决策、
   旧 version / revision、旧 Worker 隔离、模型失败回滚、跨作者 404；
 - 本卡无 UI；浏览器 E2E 仅回归，C1-B-A3 必须新增 Concept 候选 UI E2E。
+
+### 36.11 C1-B-A3：Concept 候选 UI 与浏览器 E2E
+
+**Worker Mock 配置**
+
+- `NOVEL_COORDINATOR_MODE=mock-questions|mock-concept`；缺省
+  `mock-questions`，保持 C1-A 问答 E2E；
+- 只影响 Mock Provider 构造参数，不改 Agent 契约、不按调用次数 / 随机值
+  切换；production 的 OpenAI-compatible Provider 不受影响；
+- 非法值在构造 Provider 之前抛 `WorkerConfigError`，错误信息不回显原值。
+
+**前端 API 与严格解析**
+
+- `NovelRunStatus` 增加 `waiting_approval`（来自 A1 数据库状态机）；
+- `ChapterConceptArtifact` / `ChapterConceptDecision` / `ChapterConceptContent`
+  与 A2 GET DTO 字段一一对应；不包含 prompt、provider / model、
+  `stateSummary`、租约或未被 A2 暴露的字段；
+- `fetchConceptArtifact(runId, { signal? })`：
+  顶层 / content 拒绝未知字段；status 白名单；`currentRevision === revisionNo`
+  且为正整数；decision 只允许 `approved | rejected` + `decidedAt`；
+  `approved ⇔ approved decision`、`rejected ⇔ rejected decision`、
+  `draft / pending_approval ⇒ 无 decision`；标题 / 卖点 / 主题 / 开放问题的
+  数量与字符长度与 A1 Concept Schema 一致；空值、空白、超长、类型错误全部拒绝；
+  畸形成功响应统一映射 `INTERNAL_ERROR`，HTTP 404 保留
+  `NOVEL_ARTIFACT_NOT_FOUND`；
+- `decideConceptArtifact(runId, artifactId, { expectedVersion, revisionNo, decision })`：
+  只发送这三个字段；成功响应严格解析；409 冲突码原样保留。
+
+**页面闭环**
+
+- `/novel-runs/[runId]` 增加只读 / 确认区，固定问答区不变；
+- 状态：读取中 / 404 无候选 / `draft` / `pending_approval` / `approved` /
+  `rejected` / 读取失败 + 局部「重新读取」；
+- 候选卡片展示标题建议、hook、核心冲突、目标读者、叙事基调、卖点、主题、
+  阅读承诺、开放问题与 `版本 vN · revision N`（全部来自服务端响应）；
+- 只在 run `waiting_approval` + 候选 `pending_approval` 时显示「批准这个方向」
+  与「退回重做」；提交中两按钮同时禁用；
+- 批准 / 退回只更新状态与 decision，不覆盖候选字段；成功后重读 run + artifact；
+  run 恢复 `queued` 后重新启动 run 轮询；退回提示"等待重新生成"；
+- 409 / stale：保留提示并立即重读 run + artifact；读取失败不清空已有候选；
+- 不使用 localStorage / sessionStorage 恢复候选。
+
+**请求隔离与安全**
+
+- run 轮询 1s → 2s → 5s；artifact 使用独立单调序号 + AbortController；
+  artifact 结果同时校验自身序号与当时 run 序号，旧响应整体丢弃；
+- 页面隐藏时暂停调度、在途 run 返回后也不再发起 artifact；恢复可见立即
+  刷新 run + artifact 并重置退避；
+- 同一候选批准 / 退回共用 in-flight ref，双击与同时点两个按钮只发一个请求；
+- 所有候选字段、问题、选项走 React 文本节点，`white-space: pre-wrap` +
+  `overflow-wrap: anywhere`；不使用 `dangerouslySetInnerHTML`；
+  E2E 注入 `<script>` / `<img onerror>` 只显示原文。
+
+**E2E 编排**
+
+- 同一份 Playwright 套件分两次运行：Worker 默认 `mock-questions` 跑
+  `--grep-invert @concept` 的既有 160 条；随后重启 Worker 为
+  `mock-concept`，只跑 `--grep @concept` 的 Concept UI 用例；
+- Concept 用例前半段走真实 web + Worker 的生成 / 批准 / 退回；
+  后半段用请求拦截验证 404、局部重试、XSS、可见性、迟到响应与移动端布局，
+  不替换整个页面组件；
+- 无新增 migration；空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；
+- 新增 10 条浏览器 E2E，全量 E2E **170**；全量单测 **1273**；
+  两次灵敏度验证分别覆盖按钮门禁与 revision 一致性。

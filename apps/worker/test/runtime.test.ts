@@ -10,6 +10,7 @@ import type { PrismaClient } from '@novel/db';
 import {
   createModelProvider,
   ModelProviderError,
+  type ModelJsonInput,
   type ProviderRuntimeConfig,
 } from '@novel/workflow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +88,50 @@ describe('createWorkerRuntime', () => {
         db,
         { MODEL_PROVIDER: 'mock', WORKER_LEASE_MS: '30000', WORKER_HEARTBEAT_MS: '30000' },
         { createProvider: factory },
+      ),
+    ).toThrowError(WorkerConfigError);
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('NOVEL_COORDINATOR_MODE 决定 Mock Coordinator 行为，默认保持 questions', async () => {
+    const input: ModelJsonInput = {
+      model: 'mock-coordinator',
+      maxOutputTokens: 200,
+      messages: [
+        { role: 'system', content: '你是唯一语义调度中心。' },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            requestText: '写一个东方玄幻故事',
+            latestAnswer: null,
+            allowedTools: ['concept.generate', 'finish'],
+            stateSummary: { knownFacts: [], conceptArtifact: null },
+          }),
+        },
+      ],
+    };
+
+    const defaultRuntime = createWorkerRuntime(db, { MODEL_PROVIDER: 'mock' });
+    const defaultResult = await defaultRuntime.novelProvider.generateJson(input);
+    expect((defaultResult.json as { action: string }).action).toBe('ask_user');
+
+    const conceptRuntime = createWorkerRuntime(db, {
+      MODEL_PROVIDER: 'mock',
+      NOVEL_COORDINATOR_MODE: 'mock-concept',
+    });
+    const conceptResult = await conceptRuntime.novelProvider.generateJson(input);
+    expect(conceptResult.json).toMatchObject({ action: 'call_tool', tool: 'concept.generate' });
+  });
+
+  it('NOVEL_COORDINATOR_MODE 非法值在构造 Provider 之前失败', () => {
+    const factory = vi.fn((config: ProviderRuntimeConfig) => createModelProvider(config));
+    expect(() =>
+      createWorkerRuntime(
+        db,
+        { MODEL_PROVIDER: 'mock', NOVEL_COORDINATOR_MODE: 'random' },
+        {
+          createProvider: factory,
+        },
       ),
     ).toThrowError(WorkerConfigError);
     expect(factory).not.toHaveBeenCalled();

@@ -865,3 +865,21 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-211 | 版本 / 并发 | 旧 `expectedVersion` → 409 `NOVEL_ARTIFACT_VERSION_CONFLICT`；非当前 revision → 409 `NOVEL_ARTIFACT_DECISION_STALE`；并发同决定只产生 1 条 decision，返回 [200, 201] | `novel-concept-service.test.ts`、`novel-concept-api.test.ts` |
 | AT-WF-212 | 幂等重试 | 同内容同步重试不新增 artifact revision / step；决策重复提交不重复更新 run 版本 | `novel-concept-runtime.test.ts`、`novel-concept-api.test.ts` |
 | AT-WF-213 | 迁移与测试数 | **不新增 migration**：空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；全量单测 **1246**；浏览器 E2E **160**（本轮无 UI） | 全量 `pnpm test` + 空库迁移检查 |
+
+---
+
+## 30. Concept 候选 UI 与浏览器 E2E 验收（C1-B-A3）
+
+> 对应 `docs/07` C1-B-A3、`docs/08` 第 36.11 节、任务卡
+> `docs/tasks/C1-B-A3-concept-ui.md`。
+> 本轮只做前端、Worker Mock 配置和 E2E；不改 Agent 契约、不改数据表。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-214 | Worker Mock 配置 | `NOVEL_COORDINATOR_MODE` 缺省 `mock-questions`；`mock-concept` 使 Coordinator 走 `concept.generate`；非法值在构造 Provider 前抛 `WorkerConfigError` 且不回显原值；production Provider 不受影响 | `apps/worker/test/config.test.ts`、`runtime.test.ts` |
+| AT-WF-215 | 前端严格解析 | 合法 DTO 字段与 A2 GET 完全一致；未知顶层 / content 字段、非法 status / decision / revision、空 / 超长字段、数组数量越界全部拒绝；畸形成功响应映射 `INTERNAL_ERROR`；404 保留 `NOVEL_ARTIFACT_NOT_FOUND`；decision 请求只含三字段且 409 冲突码保留 | `apps/web/test/novel-concept-client.test.ts` |
+| AT-WF-216 | 状态 / 门禁 / 版本 / 安全 | 四种候选状态都有稳定中文标签与说明；按钮只在 run `waiting_approval` + 候选 `pending_approval` 时可见；版本与 revision 直接来自服务端；old seq 判定；页面源码无 `dangerouslySetInnerHTML` | `apps/web/test/novel-concept-view.test.ts` |
+| AT-WF-217 | 生成 / 批准 / 退回闭环 | 新小说 → Coordinator 生成候选 → 卡片显示 → 批准 → run 恢复 queued → completed；退回 → 提示等待重新生成 → revision 2 → 再批准 → completed；双击 / 同时点两个按钮只发一个 decision 请求 | `apps/web/e2e/novel-concept-flow.spec.ts` |
+| AT-WF-218 | 冲突与信息态 | 409 / stale 提示并重新读取 run + artifact，再次批准成功；无候选 404 显示「还没有故事创意候选」；读取失败保留已有候选并显示局部「重新读取」 | 同上 |
+| AT-WF-219 | 安全 / 生命周期 / 移动端 | `<script>` / `<img onerror>` 只显示原文且不生成元素 / 不执行；hidden 暂停轮询、visible 立即刷新 run + artifact；旧 run / artifact 迟到响应不覆盖新状态；375 宽不产生横向溢出 | 同上 |
+| AT-WF-220 | 迁移与测试数 | **不新增 migration**：空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；全量单测 **1273**；浏览器 E2E **170** = 既有 160（`mock-questions`）+ 新增 10 条 Concept 用例（`mock-concept`） | 全量 `pnpm test` + 两段 Playwright + 空库迁移检查 |

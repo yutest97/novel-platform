@@ -4,8 +4,9 @@
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2
-  本地复审通过（均未推送、未过远端 CI）；下一步为 C1-B-A3
-  Concept 候选 UI 与浏览器 E2E；事实写回与高级审阅门禁后移
+  本地复审通过（均未推送、未过远端 CI）；C1-B-A3 Concept 候选 UI 本地实现完成
+  （未推送、待复审）；下一步 C1-B-B 世界观 / 人物 / 剧情 Agent；
+  事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
 “ahead / clean”等会随提交立即失效的信息。
@@ -221,6 +222,31 @@
   27 触发器 / 86 CHECK；**不改表**；
 - 不含 Concept UI / World / Character / Plot / Outline / Work 绑定。
 
+### C1-B-A3 Concept 候选 UI（本地实现完成，未推送 / 待复审）
+
+- `NOVEL_COORDINATOR_MODE`（`mock-questions` 默认 / `mock-concept`）：
+  Worker 仅在 mock 分支按模式构造组合 Provider；缺省保持既有问答行为，
+  非法值在构造 Provider 前以 `WorkerConfigError` 失败且不回显原值；
+- Concept 候选卡展示全部候选字段与 `版本 vN · revision N`，状态覆盖
+  draft / pending_approval / approved / rejected、读取中、404 信息态、
+  局部读取失败（保留已有候选 + 重新读取）；
+- 批准 / 退回按钮只在 run `waiting_approval` 且候选 `pending_approval` 时出现；
+  提交中两按钮禁用，双击 / 同时点两个按钮只发一个 decision；
+- 决策成功后只更新当前候选状态并以服务端重读为准；409 / stale 冲突提示后
+  自动重新读取 run + artifact；读取失败不清空已有候选；
+- run 与 artifact 使用两条独立单调序号 + AbortController，迟到响应不覆盖；
+  页面隐藏暂停轮询，恢复可见立即刷新；
+- 所有候选字段走 React 文本节点（`pre-wrap`、`overflow-wrap: anywhere`），
+  无 `dangerouslySetInnerHTML`；
+- 前端 DTO 严格解析：拒绝未知字段（`stateSummary` / `lock` / `provider` 等）、
+  非法 status / decision、`revisionNo !== currentRevision`、空 / 超长与越界数组；
+  decision 请求体只发送 `{expectedVersion, revisionNo, decision}`；
+- 全量单测 **1273**（web 488 / workflow 467 / works 132 / auth 95 / worker 66 /
+  shared 15 / db 10）；浏览器 E2E **170**（既有 160 + Concept 10）；
+  空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；**不改表**；
+- 不含 World / Character / Plot / Outline、Work 绑定、增量编辑、撤销 / 改判、
+  RAG / 图谱、新 Agent 或新 migration。
+
 ---
 
 ## 2. 当前冻结决策
@@ -288,7 +314,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-A | Coordinator Runtime + 工作流 + 动态问答壳 | REV-02 本地复审通过：失败调用 usage 保留、数据库时钟 lease fence、隐藏轮询与 options 已验收；未推送 / 未过远端 CI |
 | C1-B-A1 | 故事候选域与 Concept Agent | REV-01 本地复审通过：artifact 状态与当前 revision decision 值双向一致，全量 1230 / E2E 160 |
 | C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
-| C1-B-A3 | Concept 候选 UI | 下一步：候选展示、批准 / 拒绝、冲突重读与浏览器 E2E |
+| C1-B-A3 | Concept 候选 UI | 本地实现完成（待复审）：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
 | C1-B-B | 世界观、人物与剧情 Agent | 待 C1-B-A3：扩展世界规则、人物关系与主线候选 |
 | C1-B-C | 三级大纲 | 待 C1-B-B：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
@@ -332,9 +358,9 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   `approved + rejected decision` 与「只插 decision 不更新 artifact」两条漏洞；
 - C1-B-A2 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 ToolWorkflow、
   Mock 分派与 GET / decision API 均通过全量测试和真实 PostgreSQL 验证；
-- 当前下一步：`C1-B-A3` Concept 候选 UI（展示、批准 / 拒绝、冲突重读）
-  与浏览器 E2E；A2 已打通后端闭环，但作者目前只能直接调用 decision API；
-- A3 必须补作者确认 UI 与 E2E；A2 本身不含 UI；
+- 当前下一步：`C1-B-B` 世界观 / 人物 / 剧情 Agent；C1-B-A3 已打通
+  Concept 候选展示、批准 / 拒绝与冲突重读，作者可以在页面上签发；
+- A3 只做 Concept UI；后续 Agent 接入时必须只读 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
   `NULL → work_id` 单次迁移），校验作品属于同一作者且只能绑定一次；
@@ -557,6 +583,25 @@ A2-F-C 附带把 A2-E E2E 的「事实区没有任何接受 / 拒绝 / 写回入
 「事实区没有采纳 / 写回 / 批量入口」：接受 / 拒绝从 A2-F-C 起是**合法入口**，
 必须保留的边界是"不写回、不批量"。
 
+C1-B-A3 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1273**（web 488 / workflow 467 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **170**（既有 160 + Concept UI 10） |
+| migrations | **16** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+
+C1-B-A3 的两处灵敏度验证：
+
+1. `canDecideConceptArtifact` 去掉 run / artifact 状态门禁（只要有候选即可操作）→
+   「只在 run waiting_approval + 候选 pending_approval 时可操作」失败
+   （1 failed / 10）；
+2. 前端 DTO 去掉 `revisionNo !== currentRevision` 校验 →
+   「拒绝非法 status / decision / revision」失败（1 failed / 14）；
+   两处改动均已还原，相关测试恢复全绿。
+
 最近新增质量门禁：
 
 - attempt fencing；
@@ -584,6 +629,12 @@ A2-F-C 附带把 A2-E E2E 的「事实区没有任何接受 / 拒绝 / 写回入
   历史版本读自己的摘要；HTTP 层只回显 8 个字段，无正文 / 任务 / provider；
 - 摘要卡片以**单调序号 + abort** 隔离旧请求，摘要正文走 React 文本节点（pre-wrap），
   读取失败不影响编辑器草稿与任何版本操作。
+- Concept 候选 DTO 拒绝未知字段（`stateSummary` / lease / provider / model），
+  decision 请求体只允许 `{expectedVersion, revisionNo, decision}`；
+- Concept UI 用两条**独立单调序号 + abort**（run / artifact）并交叉校验，
+  迟到的旧 run / artifact 响应不覆盖当前状态；
+- Concept 按钮门禁同时依赖 run `waiting_approval` 与候选 `pending_approval`，
+  提交 in-flight 去重，冲突后强制重读 run + artifact。
 
 ---
 
@@ -667,8 +718,9 @@ A2-F-C 附带把 A2-E E2E 的「事实区没有任何接受 / 拒绝 / 写回入
     C1-B 接入真实规划工具后必须重新校准追问上限与预算。
 41. 旧 Worker 的迟到结果由条件 UPDATE + 租约/版本 fence 丢弃，但被中断的 running run
     要等 sweep 周期才会重排；期间该 run 不会被第二个 Worker 领取，表现为短暂停滞。
-42. `novel_runs` 的状态迁移白名单目前只覆盖 C1-A 的 `ask_user` / `finish`；
-    C1-B 引入 `waiting_approval` 或新工具时必须新增 migration，不允许绕过 CHECK。
+42. （已处理，C1-B-A1 / A2）`novel_runs` 状态迁移已放行
+    `queued / running / waiting_user → waiting_approval` 与
+    `waiting_approval → completed / failed / cancelled`；新增状态仍必须走 migration + CHECK。
 43. （已修复，C1-A-REV-01）模型硬超时已与 lease abort 拆成独立 signal，
     `attemptAbort` 不参与 fence；超时不再被误判为 lease-lost，且有有限重试上限。
 44. （已修复，C1-A-REV-01 / REV-02）调用日志已与 step/state 提交解耦；
@@ -686,10 +738,16 @@ A2-F-C 附带把 A2-E E2E 的「事实区没有任何接受 / 拒绝 / 写回入
     它只用于档住明显越权输出，不能替代 Runtime 的工具白名单与作者确认。
 50. approved Concept 尚未被任何后续 Agent 读取为正式输入：C1-B-B 接入时必须只读
     approved revision，禁止把 draft / rejected / pending_approval 当成设定。
-51. decision API 已可用但**没有 UI**：A2 阶段作者只能直接调用 API 签发；
-    真实可用性与误操作代价要到 C1-B-A3 才能验证。
+51. （已缓解，C1-B-A3）decision UI 已可用：作者可在候选卡上批准 / 退回；
+    提交后以服务端重读为准。真实误操作代价仍需样本验证。
 52. 动态 allowedTools 目前只覆盖 concept artifact；新增 World / Character / Plot /
     Outline 类型时必须扩展映射并补对应回归，不能复用一份宽松白名单。
+53. Concept UI 的 artifact 读取与 run 轮询同 tick 发起：单作者可接受，但多标签页
+    或长时间停留会增加只读请求；页面隐藏会暂停，恢复可见立即刷新 run + artifact。
+54. E2E 需要两个 Worker 模式：既有套件使用 `mock-questions`，Concept UI 使用
+    `mock-concept`，运行脚本因此分两段执行；直接跑全量 Playwright 会因模式不匹配失败。
+55. 决策成功后页面乐观隐藏按钮并立即重读，但 run 状态最多一个轮询周期后才显示
+    `queued / completed`；验收以最终 run 终态为准，不能依赖瞬时状态。
 
 ---
 

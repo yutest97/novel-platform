@@ -29,6 +29,7 @@ describe('readWorkerRuntimeConfig', () => {
       pollIntervalMs: DEFAULT_WORKER_POLL_MS,
       sweepIntervalMs: DEFAULT_WORKER_SWEEP_MS,
       port: DEFAULT_WORKER_PORT,
+      novelCoordinatorMode: 'questions',
     });
   });
 
@@ -40,6 +41,7 @@ describe('readWorkerRuntimeConfig', () => {
       WORKER_POLL_MS: '500',
       WORKER_SWEEP_MS: '2500',
       WORKER_PORT: '3999',
+      NOVEL_COORDINATOR_MODE: 'mock-concept',
     });
     expect(config).toEqual({
       workerId: 'worker-a',
@@ -48,7 +50,27 @@ describe('readWorkerRuntimeConfig', () => {
       pollIntervalMs: 500,
       sweepIntervalMs: 2_500,
       port: 3_999,
+      novelCoordinatorMode: 'concept',
     });
+  });
+
+  it('NOVEL_COORDINATOR_MODE 只接受两个显式值', () => {
+    expect(configWith({ NOVEL_COORDINATOR_MODE: 'mock-questions' }).novelCoordinatorMode).toBe(
+      'questions',
+    );
+    expect(configWith({ NOVEL_COORDINATOR_MODE: ' mock-concept ' }).novelCoordinatorMode).toBe(
+      'concept',
+    );
+    expect(configWith({ NOVEL_COORDINATOR_MODE: '   ' }).novelCoordinatorMode).toBe('questions');
+    for (const value of ['concept', 'questions', 'random', '1', 'mock']) {
+      expect(() => configWith({ NOVEL_COORDINATOR_MODE: value })).toThrowError(WorkerConfigError);
+    }
+    try {
+      configWith({ NOVEL_COORDINATOR_MODE: 'bad' });
+    } catch (error) {
+      expect((error as WorkerConfigError).field).toBe('NOVEL_COORDINATOR_MODE');
+      expect((error as Error).message).not.toContain('bad');
+    }
   });
 
   it('空白 WORKER_ID 视为未设置', () => {

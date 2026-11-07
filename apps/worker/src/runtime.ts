@@ -67,11 +67,13 @@ export function createWorkerRuntime(
 
   // C1-B-A2：小说侧 Mock 需要同时承载 Coordinator 与 Concept；
   // 组合 Provider 按 Agent system prompt 身份分派，不依赖调用顺序或全局计数。
+  // C1-B-A3：Coordinator 行为由 `NOVEL_COORDINATOR_MODE` 显式选择，
+  // 默认 questions 保持 C1-A E2E；concept 只用于 Concept UI E2E。
   const novelProvider =
     deps.createNovelProvider !== undefined
       ? deps.createNovelProvider(providerConfig)
       : providerConfig.kind === 'mock'
-        ? createNovelMockProvider()
+        ? createNovelMockProvider({ coordinatorMode: config.novelCoordinatorMode })
         : createModelProvider(providerConfig);
 
   const registry = new WorkflowRegistry();

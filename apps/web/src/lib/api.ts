@@ -102,6 +102,12 @@ export type ApiErrorCode =
   | 'NOVEL_RUN_VERSION_CONFLICT'
   | 'NOVEL_RUN_ANSWER_CONFLICT'
   | 'NOVEL_RUN_INVALID_STATE'
+  // Concept 候选（C1-B-A3）：不存在 / 版本或 revision 过期 / 已决定
+  | 'NOVEL_ARTIFACT_NOT_FOUND'
+  | 'NOVEL_ARTIFACT_VERSION_CONFLICT'
+  | 'NOVEL_ARTIFACT_DECISION_STALE'
+  | 'NOVEL_ARTIFACT_ALREADY_DECIDED'
+  | 'NOVEL_ARTIFACT_ALREADY_APPROVED'
   // 并发修改冲突：同一作品的写操作串行化后仍发生写冲突/死锁（HTTP 409）
   | 'CONCURRENT_MODIFICATION'
   | 'NOT_FOUND'
@@ -155,6 +161,11 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   NOVEL_RUN_VERSION_CONFLICT: '问答版本已更新，请刷新后重试',
   NOVEL_RUN_ANSWER_CONFLICT: '该版本已提交过不同回答，请刷新后重试',
   NOVEL_RUN_INVALID_STATE: '当前状态不允许该操作',
+  NOVEL_ARTIFACT_NOT_FOUND: '故事候选不存在',
+  NOVEL_ARTIFACT_VERSION_CONFLICT: '故事候选已变化，请重新读取',
+  NOVEL_ARTIFACT_DECISION_STALE: '故事候选已不是可决策的当前版本',
+  NOVEL_ARTIFACT_ALREADY_DECIDED: '该故事候选已做出不同决定',
+  NOVEL_ARTIFACT_ALREADY_APPROVED: '故事候选已批准，不能继续生成新版本',
   // 并发修改冲突：可重试提示，**不**触发登录跳转
   CONCURRENT_MODIFICATION: '数据已被其他操作修改，请重试',
   NOT_FOUND: '目标不存在',
@@ -1358,12 +1369,13 @@ export async function fetchChapterVersionSummary(
 
 /** 一轮问答状态（与数据库 CHECK / Worker 状态机一致）。 */
 export type NovelRunStatus =
-  'queued' | 'running' | 'waiting_user' | 'completed' | 'failed' | 'cancelled';
+  'queued' | 'running' | 'waiting_user' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled';
 
 const NOVEL_RUN_STATUSES: readonly NovelRunStatus[] = [
   'queued',
   'running',
   'waiting_user',
+  'waiting_approval',
   'completed',
   'failed',
   'cancelled',
@@ -1520,4 +1532,317 @@ export function cancelNovelRun(
     method: 'POST',
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
+}
+
+/* -------------------------------------------- 故事创意候选（C1-B-A3） */
+
+/** 候选状态（与 `novel_artifacts` 状态机一致）。 */
+export type ChapterConceptStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected';
+
+const CHAPTER_CONCEPT_STATUSES: readonly ChapterConceptStatus[] = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+];
+
+/** 作者决定值（仅这两种）。 */
+export type ChapterConceptDecisionValue = 'approved' | 'rejected';
+
+/**
+ * Concept Agent 的结构化内容。
+ *
+ * 字段与 A1 `NOVEL_CONCEPT_OUTPUT_SCHEMA` 完全一致；前端不额外添加字段，
+ * 也不展示 prompt / provider / stateSummary / lease。
+ */
+export interface ChapterConceptContent {
+  readonly titleSuggestions: readonly string[];
+  readonly logline: string;
+  readonly coreConflict: string;
+  readonly targetAudience: string;
+  readonly tone: string;
+  readonly sellingPoints: readonly string[];
+  readonly themes: readonly string[];
+  readonly storyPromise: string;
+  readonly openQuestions: readonly string[];
+}
+
+/** 作者已做出的决定（只含值与时间）。 */
+export interface ChapterConceptDecision {
+  readonly value: ChapterConceptDecisionValue;
+  readonly decidedAt: string;
+}
+
+/** GET /api/novel-runs/:runId/artifacts/concept 的只读 DTO。 */
+export interface ChapterConceptArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: ChapterConceptStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: ChapterConceptContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly decision: ChapterConceptDecision | null;
+}
+
+/** POST decision 的成功响应（服务端只返回决定与版本）。 */
+export interface ChapterConceptDecisionResult {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly revisionNo: number;
+  readonly decision: ChapterConceptDecisionValue;
+  readonly status: ChapterConceptStatus;
+  readonly decidedAt: string;
+  readonly runVersion: number;
+  readonly deduplicated: boolean;
+}
+
+/**
+ * 内容边界与 A1 Schema 对齐：标题 1..3（≤80）、卖点 3..6（≤120）、
+ * 主题 1..5（≤60）、开放问题 0..5（≤200），其余单段 ≤120 / ≤300。
+ */
+const CONCEPT_LIMITS = {
+  titles: { min: 1, max: 3, chars: 80 },
+  logline: 300,
+  coreConflict: 300,
+  targetAudience: 120,
+  tone: 120,
+  sellingPoints: { min: 3, max: 6, chars: 120 },
+  themes: { min: 1, max: 5, chars: 60 },
+  storyPromise: 300,
+  openQuestions: { min: 0, max: 5, chars: 200 },
+} as const;
+
+class ConceptPayloadError extends Error {
+  constructor() {
+    super('故事创意候选响应不合法');
+    this.name = 'ConceptPayloadError';
+  }
+}
+
+function conceptFail(): never {
+  throw new ConceptPayloadError();
+}
+
+function conceptObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    conceptFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      conceptFail();
+    }
+  }
+  return raw;
+}
+
+function conceptText(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > maxLength) {
+    conceptFail();
+  }
+  return value;
+}
+
+function conceptInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    conceptFail();
+  }
+  return value;
+}
+
+function conceptStringArray(
+  value: unknown,
+  limits: { readonly min: number; readonly max: number; readonly chars: number },
+): readonly string[] {
+  if (!Array.isArray(value) || value.length < limits.min || value.length > limits.max) {
+    conceptFail();
+  }
+  return value.map((item) => conceptText(item, limits.chars));
+}
+
+function isConceptStatus(value: unknown): value is ChapterConceptStatus {
+  return (
+    typeof value === 'string' && (CHAPTER_CONCEPT_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+function isDecisionValue(value: unknown): value is ChapterConceptDecisionValue {
+  return value === 'approved' || value === 'rejected';
+}
+
+/** 严格解析 Concept 内容：数量、类型、长度与非法空字段都拒绝。 */
+export function parseChapterConceptContent(value: unknown): ChapterConceptContent {
+  const raw = conceptObject(value, [
+    'titleSuggestions',
+    'logline',
+    'coreConflict',
+    'targetAudience',
+    'tone',
+    'sellingPoints',
+    'themes',
+    'storyPromise',
+    'openQuestions',
+  ]);
+  return {
+    titleSuggestions: conceptStringArray(raw['titleSuggestions'], CONCEPT_LIMITS.titles),
+    logline: conceptText(raw['logline'], CONCEPT_LIMITS.logline),
+    coreConflict: conceptText(raw['coreConflict'], CONCEPT_LIMITS.coreConflict),
+    targetAudience: conceptText(raw['targetAudience'], CONCEPT_LIMITS.targetAudience),
+    tone: conceptText(raw['tone'], CONCEPT_LIMITS.tone),
+    sellingPoints: conceptStringArray(raw['sellingPoints'], CONCEPT_LIMITS.sellingPoints),
+    themes: conceptStringArray(raw['themes'], CONCEPT_LIMITS.themes),
+    storyPromise: conceptText(raw['storyPromise'], CONCEPT_LIMITS.storyPromise),
+    openQuestions: conceptStringArray(raw['openQuestions'], CONCEPT_LIMITS.openQuestions),
+  };
+}
+
+function parseConceptDecision(value: unknown): ChapterConceptDecision | null {
+  if (value === null) {
+    return null;
+  }
+  const raw = conceptObject(value, ['value', 'decidedAt']);
+  if (!isDecisionValue(raw['value'])) {
+    conceptFail();
+  }
+  return {
+    value: raw['value'],
+    decidedAt: conceptText(raw['decidedAt'], 64),
+  };
+}
+
+/** 严格解析 GET DTO，并校验 state 与 decision 的最终一致性。 */
+export function parseChapterConceptArtifact(value: unknown): ChapterConceptArtifact {
+  const raw = conceptObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isConceptStatus(status)) {
+    conceptFail();
+  }
+  const currentRevision = conceptInteger(raw['currentRevision']);
+  const revisionNo = conceptInteger(raw['revisionNo']);
+  if (revisionNo !== currentRevision) {
+    conceptFail();
+  }
+  const decision = parseConceptDecision(raw['decision']);
+  if (status === 'approved') {
+    if (decision === null || decision.value !== 'approved') {
+      conceptFail();
+    }
+  } else if (status === 'rejected') {
+    if (decision === null || decision.value !== 'rejected') {
+      conceptFail();
+    }
+  } else if (decision !== null) {
+    conceptFail();
+  }
+
+  return {
+    artifactId: conceptText(raw['artifactId'], 64),
+    runId: conceptText(raw['runId'], 64),
+    status,
+    currentRevision,
+    revisionNo,
+    schemaVersion: conceptText(raw['schemaVersion'], 64),
+    content: parseChapterConceptContent(raw['content']),
+    sourceAgent: conceptText(raw['sourceAgent'], 64),
+    sourceAgentVersion: conceptText(raw['sourceAgentVersion'], 64),
+    decision,
+  };
+}
+
+/** 严格解析 decision 成功响应。 */
+export function parseChapterConceptDecisionResult(value: unknown): ChapterConceptDecisionResult {
+  const raw = conceptObject(value, [
+    'artifactId',
+    'runId',
+    'revisionNo',
+    'decision',
+    'status',
+    'decidedAt',
+    'runVersion',
+    'deduplicated',
+  ]);
+  if (!isDecisionValue(raw['decision']) || !isConceptStatus(raw['status'])) {
+    conceptFail();
+  }
+  if (typeof raw['deduplicated'] !== 'boolean') {
+    conceptFail();
+  }
+  return {
+    artifactId: conceptText(raw['artifactId'], 64),
+    runId: conceptText(raw['runId'], 64),
+    revisionNo: conceptInteger(raw['revisionNo']),
+    decision: raw['decision'],
+    status: raw['status'],
+    decidedAt: conceptText(raw['decidedAt'], 64),
+    runVersion: conceptInteger(raw['runVersion']),
+    deduplicated: raw['deduplicated'],
+  };
+}
+
+/** 读取当前作者的故事创意候选（404 保留 `NOVEL_ARTIFACT_NOT_FOUND`）。 */
+export async function fetchConceptArtifact(
+  runId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterConceptArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/concept`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  try {
+    return parseChapterConceptArtifact(body);
+  } catch (error) {
+    if (error instanceof ConceptPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/** 批准 / 退回当前 revision（`expectedVersion` 与 `revisionNo` 均来自服务端）。 */
+export async function decideConceptArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: ChapterConceptDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterConceptDecisionResult> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(
+      artifactId,
+    )}/decision`,
+    {
+      method: 'POST',
+      body: {
+        expectedVersion: input.expectedVersion,
+        revisionNo: input.revisionNo,
+        decision: input.decision,
+      },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  try {
+    return parseChapterConceptDecisionResult(body);
+  } catch (error) {
+    if (error instanceof ConceptPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
 }

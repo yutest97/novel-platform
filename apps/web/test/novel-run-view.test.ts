@@ -16,6 +16,7 @@ const ALL_STATUSES: readonly NovelRunStatus[] = [
   'queued',
   'running',
   'waiting_user',
+  'waiting_approval',
   'completed',
   'failed',
   'cancelled',
@@ -44,6 +45,7 @@ describe('动态问答页轮询策略（C1-A）', () => {
     expect(shouldPollNovelRun('queued')).toBe(true);
     expect(shouldPollNovelRun('running')).toBe(true);
     expect(shouldPollNovelRun('waiting_user')).toBe(false);
+    expect(shouldPollNovelRun('waiting_approval')).toBe(false);
     expect(shouldPollNovelRun('completed')).toBe(false);
     expect(shouldPollNovelRun('failed')).toBe(false);
     expect(shouldPollNovelRun('cancelled')).toBe(false);
@@ -58,6 +60,7 @@ describe('动态问答页轮询策略（C1-A）', () => {
     expect(isTerminalNovelStatus('failed')).toBe(true);
     expect(isTerminalNovelStatus('cancelled')).toBe(true);
     expect(isTerminalNovelStatus('waiting_user')).toBe(false);
+    expect(isTerminalNovelStatus('waiting_approval')).toBe(false);
   });
 
   it('每个状态都有稳定的中文标签与说明', () => {

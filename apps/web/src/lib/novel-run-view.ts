@@ -52,6 +52,8 @@ export function novelStatusLabel(status: NovelRunStatus): string {
       return '整理中';
     case 'waiting_user':
       return '等待你的回答';
+    case 'waiting_approval':
+      return '待你确认故事方向';
     case 'completed':
       return '已结束';
     case 'failed':
@@ -70,6 +72,8 @@ export function novelStatusNotice(status: NovelRunStatus): string {
       return 'Coordinator 正在整理下一步问题，请稍候。';
     case 'waiting_user':
       return '请回答问题；你的回答只用于本轮创作准备。';
+    case 'waiting_approval':
+      return '故事创意候选已生成，请确认方向或退回重做。';
     case 'completed':
       return '本轮创作准备已结束。';
     case 'failed':

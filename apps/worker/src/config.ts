@@ -7,6 +7,9 @@
  * - `WORKER_ID` 可选（缺省由 WorkerRunner 生成 `host:pid:random`）。
  */
 
+/** C1-B-A3：Mock Coordinator 行为模式（只影响 mock provider）。 */
+export type NovelCoordinatorMode = 'questions' | 'concept';
+
 /** Worker 运行参数。 */
 export interface WorkerRuntimeConfig {
   /** 可选；缺省由 WorkerRunner 生成。 */
@@ -17,6 +20,8 @@ export interface WorkerRuntimeConfig {
   readonly pollIntervalMs: number;
   readonly sweepIntervalMs: number;
   readonly port: number;
+  /** Mock Coordinator 模式；默认 `questions`（C1-A 问答）。 */
+  readonly novelCoordinatorMode: NovelCoordinatorMode;
 }
 
 /** 配置错误（安全文案：字段 + 范围）。 */
@@ -81,6 +86,30 @@ function parseWorkerId(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
+ * C1-B-A3：Mock Coordinator 模式。
+ *
+ * 只接受两个显式值，避免用调用次数 / 随机值切换行为；
+ * 未配置时保持 C1-A 的 `mock-questions`。
+ */
+function parseNovelCoordinatorMode(env: NodeJS.ProcessEnv): NovelCoordinatorMode {
+  const raw = env['NOVEL_COORDINATOR_MODE'];
+  if (raw === undefined || raw.trim() === '') {
+    return 'questions';
+  }
+  const trimmed = raw.trim();
+  if (trimmed === 'mock-questions') {
+    return 'questions';
+  }
+  if (trimmed === 'mock-concept') {
+    return 'concept';
+  }
+  throw new WorkerConfigError(
+    'NOVEL_COORDINATOR_MODE',
+    'NOVEL_COORDINATOR_MODE 只允许 mock-questions 或 mock-concept',
+  );
+}
+
+/**
  * 读取并校验 Worker 运行配置。
  *
  * @throws WorkerConfigError 字段非法（消息不含任何密钥）
@@ -136,5 +165,6 @@ export function readWorkerRuntimeConfig(env: NodeJS.ProcessEnv = process.env): W
     pollIntervalMs,
     sweepIntervalMs,
     port,
+    novelCoordinatorMode: parseNovelCoordinatorMode(env),
   };
 }

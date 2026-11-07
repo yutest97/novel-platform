@@ -1,14 +1,18 @@
 'use client';
 
 /**
- * 动态问答页（C1-A）。
+ * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）。
  *
  * 行为边界：
  * - 轮询节奏 1s → 2s → 5s；页面隐藏时暂停，重新可见时立即刷新并重置退避；
- * - 单调序号 + AbortController：旧响应晚返回不得覆盖新状态；
- * - 回答提交使用 `version` 乐观并发：409 只提示并重新拉取，不用本地输入覆盖服务端状态；
- * - 问题 / 选项 / 说明全部按纯文本渲染，不使用 `dangerouslySetInnerHTML`；
- * - 不把目标、回答、runId 之外的内部字段写入 URL / localStorage。
+ * - run 与 artifact 使用**各自独立的单调序号 + AbortController**：
+ *   旧响应晚返回不得覆盖新 run / 新 revision；
+ * - 回答 / 决策提交使用服务端 `version` 与 `revisionNo` 乐观并发：
+ *   冲突只提示并重新拉取，不用本地输入覆盖服务端状态；
+ * - 决策按钮只在 run `waiting_approval` + 候选 `pending_approval` 时出现；
+ *   同一候选的批准 / 退回复用一个 in-flight ref，双击只发一个请求；
+ * - 问题 / 选项 / 候选内容全部按纯文本渲染，不使用 `dangerouslySetInnerHTML`；
+ * - 不把目标、回答、候选、runId 之外的内部字段写入 URL / localStorage。
  */
 
 import Link from 'next/link';
@@ -18,12 +22,26 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   cancelNovelRun,
+  decideConceptArtifact,
+  fetchConceptArtifact,
   fetchNovelRun,
   formatDateTime,
   messageOf,
   submitNovelRunAnswer,
+  type ChapterConceptArtifact,
+  type ChapterConceptDecisionValue,
   type NovelRunView,
 } from '@/lib/api';
+import {
+  canDecideConceptArtifact,
+  conceptDecisionNotice,
+  conceptStatusLabel,
+  conceptStatusNotice,
+  conceptVersionText,
+  isConceptDecisionConflict,
+  isConceptMissingError,
+  isStaleResponse,
+} from '@/lib/novel-concept-view';
 import {
   canCancelNovelRun,
   isPageHidden,
@@ -37,6 +55,11 @@ import { handleSessionError } from '@/lib/session-errors';
 import { useRequireSession } from '@/lib/use-session';
 
 const MAX_ANSWER_LENGTH = 2000;
+/** 候选 / 问题统一按纯文本渲染：保留换行，长串在窄屏允许断行。 */
+const PLAIN_TEXT_STYLE: React.CSSProperties = {
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+};
 
 export default function NovelRunPage(): React.ReactElement {
   const router = useRouter();
@@ -46,8 +69,17 @@ export default function NovelRunPage(): React.ReactElement {
 
   const [run, setRun] = useState<NovelRunView | null>(null);
   const [loadError, setLoadError] = useState('');
-  /** 回答提交成功后自增：重启轮询循环（等待 Worker 接手）。 */
+  /** 回答 / 决策 / 冲突后自增：重启轮询循环并立即重读 run + artifact。 */
   const [pollNonce, setPollNonce] = useState(0);
+
+  const [concept, setConcept] = useState<ChapterConceptArtifact | null>(null);
+  const [conceptLoading, setConceptLoading] = useState(true);
+  const [conceptError, setConceptError] = useState('');
+  const conceptLoadedRef = useRef(false);
+
+  const [deciding, setDeciding] = useState<ChapterConceptDecisionValue | null>(null);
+  const [decisionError, setDecisionError] = useState('');
+  const decisionInFlightRef = useRef(false);
 
   const [answer, setAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -65,9 +97,13 @@ export default function NovelRunPage(): React.ReactElement {
     }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let controller: AbortController | null = null;
+    let runController: AbortController | null = null;
+    let artifactController: AbortController | null = null;
     let attempt = 0;
+    /** run 请求序号。 */
     let seq = 0;
+    /** artifact 请求序号：与 run 独立，旧 artifact 响应不能覆盖新 run。 */
+    let artifactSeq = 0;
 
     const clearTimer = (): void => {
       if (timer !== null) {
@@ -87,27 +123,80 @@ export default function NovelRunPage(): React.ReactElement {
       }, nextNovelPollDelay(attempt));
     };
 
+    const readArtifact = async (runSeq: number): Promise<void> => {
+      artifactController?.abort();
+      const currentArtifact = ++artifactSeq;
+      artifactController = new AbortController();
+      if (!conceptLoadedRef.current) {
+        setConceptLoading(true);
+      }
+      try {
+        const artifact = await fetchConceptArtifact(runId, {
+          signal: artifactController.signal,
+        });
+        // 双重序号判定：artifact 序号换了、或 run 已经进入下一轮，都整体丢弃。
+        if (
+          disposed ||
+          isStaleResponse(currentArtifact, artifactSeq) ||
+          isStaleResponse(runSeq, seq)
+        ) {
+          return;
+        }
+        setConcept(artifact);
+        setConceptError('');
+        conceptLoadedRef.current = true;
+        setConceptLoading(false);
+      } catch (error) {
+        if (disposed || isStaleResponse(currentArtifact, artifactSeq)) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        conceptLoadedRef.current = true;
+        setConceptLoading(false);
+        if (isConceptMissingError(error)) {
+          setConcept(null);
+          setConceptError('');
+          return;
+        }
+        // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
+        setConceptError(messageOf(error));
+      }
+    };
+
     const tick = async (): Promise<void> => {
       clearTimer();
       // 初始 tick 与每次 timer 触发前都检查可见性；隐藏时不发起请求。
       if (isPageHidden()) {
         return;
       }
-      controller?.abort();
+      runController?.abort();
+      artifactController?.abort();
       const current = ++seq;
-      controller = new AbortController();
+      // 新一轮 run 读取开始即作废旧 artifact 在途请求。
+      artifactSeq += 1;
+      runController = new AbortController();
       try {
-        const view = await fetchNovelRun(runId, { signal: controller.signal });
-        if (disposed || current !== seq) {
+        const view = await fetchNovelRun(runId, { signal: runController.signal });
+        if (disposed || isStaleResponse(current, seq)) {
           return;
         }
         setRun(view);
         setLoadError('');
+        // 在途 run 返回时页面已隐藏：不发 artifact 请求、不排下一次 timer。
+        if (isPageHidden()) {
+          return;
+        }
+        void readArtifact(current);
         if (shouldPollNovelRun(view.status)) {
           scheduleNext();
         }
       } catch (error) {
-        if (disposed || current !== seq) {
+        if (disposed || isStaleResponse(current, seq)) {
           return;
         }
         if (error instanceof Error && error.name === 'AbortError') {
@@ -126,7 +215,7 @@ export default function NovelRunPage(): React.ReactElement {
         clearTimer();
         return;
       }
-      // 恢复可见：立即拉取一次，并重置 1s → 2s → 5s 退避。
+      // 恢复可见：立即拉取一次（run + artifact），并重置 1s → 2s → 5s 退避。
       attempt = 0;
       void tick();
     };
@@ -136,7 +225,9 @@ export default function NovelRunPage(): React.ReactElement {
     return () => {
       disposed = true;
       seq += 1;
-      controller?.abort();
+      artifactSeq += 1;
+      runController?.abort();
+      artifactController?.abort();
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -190,6 +281,51 @@ export default function NovelRunPage(): React.ReactElement {
     }
   };
 
+  const handleDecision = async (decision: ChapterConceptDecisionValue): Promise<void> => {
+    if (run === null || concept === null || deciding !== null || decisionInFlightRef.current) {
+      return;
+    }
+    if (!canDecideConceptArtifact(run.status, concept)) {
+      return;
+    }
+
+    decisionInFlightRef.current = true;
+    setDeciding(decision);
+    setDecisionError('');
+    setNotice('');
+    try {
+      const result = await decideConceptArtifact(runId, concept.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: concept.revisionNo,
+        decision,
+      });
+      // 只更新状态 / 决定字段，不覆盖其它候选内容；随后由轮询重读服务端事实。
+      setConcept((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(conceptDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setDecisionError(messageOf(error));
+      if (isConceptDecisionConflict(error)) {
+        // 409 / stale：提示后重新读取 run + artifact，由服务端版本重新决定。
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      decisionInFlightRef.current = false;
+      setDeciding(null);
+    }
+  };
+
   const handleCancel = async (): Promise<void> => {
     if (run === null || cancelling || cancelInFlightRef.current) {
       return;
@@ -226,6 +362,8 @@ export default function NovelRunPage(): React.ReactElement {
   const waiting = run !== null && run.status === 'waiting_user';
   const terminal = run !== null && isTerminalNovelStatus(run.status);
   const canCancel = run !== null && canCancelNovelRun(run.status);
+  const canDecide =
+    run !== null && concept !== null && canDecideConceptArtifact(run.status, concept);
 
   return (
     <main className="page">
@@ -286,10 +424,174 @@ export default function NovelRunPage(): React.ReactElement {
             <p className="hint">{novelStatusNotice(run.status)}</p>
           </div>
 
+          <section className="card" data-testid="novel-concept-card">
+            <h2>故事创意候选</h2>
+            {conceptLoading ? (
+              <p className="hint" role="status" data-testid="novel-concept-loading">
+                正在读取故事创意候选…
+              </p>
+            ) : null}
+
+            {conceptError === '' ? null : (
+              <>
+                <p className="error" role="alert" data-testid="novel-concept-error">
+                  {conceptError}
+                </p>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setPollNonce((value) => value + 1);
+                  }}
+                  data-testid="novel-concept-retry"
+                >
+                  重新读取
+                </button>
+              </>
+            )}
+
+            {concept === null ? (
+              conceptLoading || conceptError !== '' ? null : (
+                <p className="hint" data-testid="novel-concept-empty">
+                  还没有故事创意候选
+                </p>
+              )
+            ) : (
+              <div data-testid="novel-concept-detail">
+                <p data-testid="novel-concept-status">{conceptStatusLabel(concept.status)}</p>
+                <p className="hint" data-testid="novel-concept-status-notice">
+                  {conceptStatusNotice(concept.status)}
+                </p>
+
+                <div data-testid="novel-concept-titles">
+                  <h3>标题建议</h3>
+                  <ul>
+                    {concept.content.titleSuggestions.map((title, index) => (
+                      <li key={`${index}-${title}`} style={PLAIN_TEXT_STYLE}>
+                        {title}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <p>
+                  <strong>一句话 hook：</strong>
+                  <span data-testid="novel-concept-logline" style={PLAIN_TEXT_STYLE}>
+                    {concept.content.logline}
+                  </span>
+                </p>
+                <p>
+                  <strong>核心冲突：</strong>
+                  <span data-testid="novel-concept-core-conflict" style={PLAIN_TEXT_STYLE}>
+                    {concept.content.coreConflict}
+                  </span>
+                </p>
+                <p>
+                  <strong>目标读者：</strong>
+                  <span data-testid="novel-concept-target-audience" style={PLAIN_TEXT_STYLE}>
+                    {concept.content.targetAudience}
+                  </span>
+                </p>
+                <p>
+                  <strong>叙事基调：</strong>
+                  <span data-testid="novel-concept-tone" style={PLAIN_TEXT_STYLE}>
+                    {concept.content.tone}
+                  </span>
+                </p>
+
+                <div data-testid="novel-concept-selling-points">
+                  <h3>卖点</h3>
+                  <ul>
+                    {concept.content.sellingPoints.map((point, index) => (
+                      <li key={`${index}-${point}`} style={PLAIN_TEXT_STYLE}>
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div data-testid="novel-concept-themes">
+                  <h3>主题</h3>
+                  <ul>
+                    {concept.content.themes.map((theme, index) => (
+                      <li key={`${index}-${theme}`} style={PLAIN_TEXT_STYLE}>
+                        {theme}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <p>
+                  <strong>阅读承诺：</strong>
+                  <span data-testid="novel-concept-story-promise" style={PLAIN_TEXT_STYLE}>
+                    {concept.content.storyPromise}
+                  </span>
+                </p>
+
+                <div data-testid="novel-concept-open-questions">
+                  <h3>开放问题</h3>
+                  {concept.content.openQuestions.length === 0 ? (
+                    <p className="hint">这一版没有待决定的问题。</p>
+                  ) : (
+                    <ul>
+                      {concept.content.openQuestions.map((question, index) => (
+                        <li key={`${index}-${question}`} style={PLAIN_TEXT_STYLE}>
+                          {question}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <p className="hint" data-testid="novel-concept-version">
+                  {conceptVersionText(concept)}
+                </p>
+                {concept.decision === null ? null : (
+                  <p className="hint" data-testid="novel-concept-decided-at">
+                    决定于 {formatDateTime(concept.decision.decidedAt)}
+                  </p>
+                )}
+
+                {canDecide ? (
+                  <div className="toolbar">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        void handleDecision('approved');
+                      }}
+                      disabled={deciding !== null}
+                      data-testid="novel-concept-approve"
+                    >
+                      {deciding === 'approved' ? '提交中…' : '批准这个方向'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        void handleDecision('rejected');
+                      }}
+                      disabled={deciding !== null}
+                      data-testid="novel-concept-reject"
+                    >
+                      {deciding === 'rejected' ? '提交中…' : '退回重做'}
+                    </button>
+                  </div>
+                ) : null}
+
+                {decisionError === '' ? null : (
+                  <p className="error" role="alert" data-testid="novel-concept-decision-error">
+                    {decisionError}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
           {waiting ? (
             <div className="card" data-testid="novel-question-card">
               <h2>需要你的回答</h2>
-              <p data-testid="novel-question" style={{ whiteSpace: 'pre-wrap' }}>
+              <p data-testid="novel-question" style={PLAIN_TEXT_STYLE}>
                 {run.question ?? ''}
               </p>
               {run.options.length === 0 ? null : (
@@ -347,6 +649,12 @@ export default function NovelRunPage(): React.ReactElement {
 
           {run.status === 'queued' || run.status === 'running' ? (
             <p className="hint" role="status" data-testid="novel-progress">
+              {novelStatusNotice(run.status)}
+            </p>
+          ) : null}
+
+          {run.status === 'waiting_approval' ? (
+            <p className="hint" role="status" data-testid="novel-approval-progress">
               {novelStatusNotice(run.status)}
             </p>
           ) : null}

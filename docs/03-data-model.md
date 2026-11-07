@@ -774,6 +774,13 @@ draft → pending_approval → approved（终态）
 - API 与状态机语义（动态 allowedTools、approval 决策）完全由服务层 / Runtime
   与既有数据库约束组合表达。
 
+**C1-B-A3（Concept 候选 UI 与浏览器 E2E）：不改表**
+
+- 无新增 migration；空库仍为 16 migrations / 29 表 / 27 触发器 / 86 CHECK；
+- 前端只消费 A2 已有的 GET / decision DTO，不新增表、列、约束或状态值；
+- `waiting_approval` 已在 C1-B-A1 的 `novel_runs` 状态迁移中放行，本卡不存在
+  数据库变更；候选内容、revision、decision 仍以服务端为唯一事实源。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）
