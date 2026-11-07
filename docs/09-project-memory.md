@@ -5,9 +5,8 @@
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
-  C1-B-B1-B1 Worldbuilding Coordinator 与确认 API 首次复审不通过，
-  C1-B-B1-B1-REV-01 本地完成、待复审；
-  下一步通过复审后进入 C1-B-B1-B2 Worldbuilding 候选 UI 与 E2E；
+  C1-B-B1-B1-REV-01 本地复审通过；下一步 C1-B-B1-B2 Worldbuilding 候选 UI
+  与 E2E；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -287,7 +286,7 @@
   全量单测 1314、format / lint / typecheck / build 与 whitespace check 均通过；
   交叉约束没有放宽现有依赖、append-only、decision 一致性与 revision 单调性。
 
-### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（首次复审不通过，REV-01 修复完成待复审）
+### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（REV-01 本地复审通过）
 
 - Coordinator 升至 `novel.coordinator@1.2.0`：四个 action 不变，工具集合扩展为
   `ask_user → ask_user`、`call_tool → concept.generate | world.generate`、
@@ -318,7 +317,7 @@
   1.1 Schema 也会接受它。`AgentRunner` 直接运行 1.1 已复现
   `call_tool + world.generate` 被 Schema 接受；语义 validator 能拒绝，但不能代替
   独立 Schema 边界。创建 `C1-B-B1-B1-REV-01` 冻结 1.1 工具集合。
-- **C1-B-B1-B1-REV-01 修复（本地完成，待复审）**：
+- **C1-B-B1-B1-REV-01 修复（本地复审通过）**：
   `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1` 的 `tool` 枚举改用
   `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`，Schema 层只接受
   `ask_user / concept.generate / artifact.request_approval / finish`；
@@ -326,6 +325,10 @@
   新增 4 条独立边界用例（1.1 枚举断言、`AgentRunner` 1.1 拒绝 world、
   1.1 接受 concept、1.2 接受 world）；全量单测 **1347**（workflow 533），
   E2E 170，空库 17 / 29 / 27 / 87 不变。
+- **Codex REV-01 复审通过（2026-11-08）**：1.1 输出 Schema 只含
+  `ask_user / concept.generate / artifact.request_approval / finish`，1.2 才含
+  `world.generate`；`AgentRunner` 正反用例有效。workflow 533、全量 1347、
+  静态检查、build 与 whitespace check 均通过。
 
 ---
 
@@ -396,8 +399,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
 | C1-B-A3 | Concept 候选 UI | 本地复审通过：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
 | C1-B-B1-A | Worldbuilding artifact 与 Agent | REV-01 本地复审通过：revision guard 已绑定 artifact_type ↔ schema_version；全量 1314 / E2E 170 |
-| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 首次复审不通过；REV-01 已修复 1.1 Schema 冻结并补齐独立边界用例 |
-| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 待 B1-B1-REV-01 复审：World 候选展示、批准退回、轮询隔离与浏览器用例 |
+| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | REV-01 本地复审通过：1.1 Schema 冻结、1.2 支持 world、后端闭环完整 |
+| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 下一阶段：World 候选展示、批准退回、轮询隔离与浏览器闭环 |
 | C1-B-B2 | Character Agent | 待 C1-B-B1-B2 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -450,10 +453,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   全量单测 1314，E2E 回归 170；
 - `C1-B-B1-B1` 首次复审不通过：1.1 输出 Schema 的 tool 枚举被全局集合扩宽，
   `AgentRunner` 直接运行 1.1 会接受 `world.generate`；
-- `C1-B-B1-B1-REV-01` 本地完成、待复审：1.1 Schema 冻结为旧工具集合，
+- `C1-B-B1-B1-REV-01` 本地复审通过：1.1 Schema 冻结为旧工具集合，
   新增 4 条独立 Schema 边界用例；全量单测 1347（workflow 533），
   E2E 回归 170，空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK 不变；
-- 当前下一步：REV-01 通过复审后进入 `C1-B-B1-B2` World 候选 UI / E2E；
+- 当前下一步：`C1-B-B1-B2` World 候选 UI / E2E；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -496,7 +499,9 @@ C1-B-B1-A-REV-01 卡：
 C1-B-B1-B1 卡：
 `docs/tasks/C1-B-B1-B1-worldbuilding-runtime-api.md`（首次复审不通过）。
 C1-B-B1-B1-REV-01 卡：
-`docs/tasks/C1-B-B1-B1-REV-01-freeze-coordinator-v1-1-schema.md`（待实现）。
+`docs/tasks/C1-B-B1-B1-REV-01-freeze-coordinator-v1-1-schema.md`（本地复审通过）。
+C1-B-B1-B2 卡：
+`docs/tasks/C1-B-B1-B2-worldbuilding-ui-e2e.md`（下一阶段）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -931,7 +936,7 @@ C1-B-B1-B1-REV-01 的灵敏度验证：
 61. ~~（C1-B-B1-B1 复审失败）历史 Coordinator 1.1 的输出 Schema 使用全局
     `NOVEL_ALLOWED_TOOLS`，增加 `world.generate` 后 1.1 Schema 也被扩宽；
     `AgentRunner` 可接受 1.1 `call_tool + world.generate`。~~
-    已由 `C1-B-B1-B1-REV-01` 修复：1.1 枚举冻结为
+    已由 `C1-B-B1-B1-REV-01` 修复并复审通过：1.1 枚举冻结为
     `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`，Schema 层与 `AgentRunner` 独立拒绝
     `world.generate`；灵敏度验证捕获 2 条失败用例。新增工具时仍禁止把全局集合
     复用到历史 Schema。
