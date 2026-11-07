@@ -66,9 +66,11 @@
 | **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B1-A** | Worldbuilding artifact 与 Agent | world artifact / schema、`novel.world`、approved concept 依赖、Mock、服务层；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B1-B1** | Worldbuilding Coordinator 与确认 API | Coordinator 1.2、`world.generate`、通用 artifact approval、World GET / decision API；不含 UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B1-B2** | Worldbuilding 候选 UI 与 E2E | World 候选展示、批准 / 拒绝、轮询与请求隔离、浏览器 E2E | 本地完成（未推送 / 待复审） |
-| **C1-B-B2** | Character Agent | 人物、关系、秘密、动机与成长弧候选 | 下一步 |
-| **C1-B-B3** | Plot Agent | 主线、转折、高潮、结局与伏笔意图候选 | 待 C1-B-B2 |
+| **C1-B-B1-B2** | Worldbuilding 候选 UI 与 E2E | World 候选展示、批准 / 拒绝、轮询与请求隔离、浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
+| **C1-B-B2-A** | Characters artifact 与 Agent | 角色候选域、`novel.characters`、approved World 依赖、Mock、服务层；不接 API/UI | 下一阶段 |
+| **C1-B-B2-B** | Characters Coordinator 与 API | `characters.generate`、运行时门禁、GET / decision API | 待 B2-A |
+| **C1-B-B2-C** | Characters 候选 UI 与 E2E | 角色候选展示、批准 / 退回、请求隔离与浏览器 E2E | 待 B2-B |
+| **C1-B-B3** | Plot Agent | 主线、转折、高潮、结局与伏笔意图候选 | 待 C1-B-B2-C |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3 |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
@@ -190,3 +192,4 @@
 | 2026-11-08 | C1-B-B1-B1-REV-01 本地完成（未推送 / 待复审）：`NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1` 的 tool 枚举改用 `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`（不含 `world.generate`），1.2 继续使用含 World 的新集合；新增 4 条独立边界用例（1.1 枚举、`AgentRunner` 1.1 拒绝 world / 接受 concept、1.2 接受 world）；workflow 533、全量 1347、E2E 170；空库 17 / 29 / 27 / 87 不变；灵敏度（恢复全局枚举）捕获 2 条失败用例 |
 | 2026-11-08 | C1-B-B1-B1-REV-01 本地复审通过：1.1 输出 Schema 冻结为旧四工具集合，1.2 独立包含 `world.generate`；`AgentRunner` 正反用例、workflow 533、全量 1347、静态检查与 build 均通过。下一步 C1-B-B1-B2 World 候选 UI + E2E |
 | 2026-11-08 | C1-B-B1-B2 本地完成（未推送 / 待复审）：World 严格 DTO / parser / fetch / decision、`novel-world-view` 纯展示策略、`/novel-runs/[runId]` World 卡、run / Concept / World 三路独立序号 + abort、隐藏暂停 / 可见刷新、409 / stale 重读、读取失败局部重试与 12 条 `@world` E2E；全量单测 **1374**（web 523）、三段 E2E **182**；空库 **17 / 29 / 27 / 87** 不变；两次灵敏度（去掉 run 门禁 → 按钮门禁用例失败；移除 World 序号 / abort 及 run / Concept 序号 → 迟到 World 用例失败）已捕获；下一步 C1-B-B2 Character Agent |
+| 2026-11-08 | C1-B-B1-B2 本地复审通过：World 严格 DTO、候选卡、三路请求隔离、冲突重读、404 / 局部错误、XSS 与 12 条 `@world` E2E 均成立；全量 1374、E2E 182、空库计数、静态检查与 build 通过。Character 拆为 B2-A（artifact + Agent）、B2-B（Coordinator + API）、B2-C（UI + E2E），先发 B2-A |
