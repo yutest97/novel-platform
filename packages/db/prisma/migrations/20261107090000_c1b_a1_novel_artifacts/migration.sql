@@ -6,6 +6,12 @@
 -- 3. novel_agent_calls 允许 call_kind = 'tool'（Concept Agent 实际调用遥测）；
 -- 4. 扩展 novel_runs 状态机，允许 queued / waiting_user 进入 waiting_approval
 --    （C1-B-A1 内部服务在未接 Runtime 时也要能完成作者确认闭环）。
+--
+-- C1-B-A1-REV-01（原地修订，未新增 migration）：
+-- 5. novel_artifacts_guard 比较当前 revision 的 decision 值，而不是只判 EXISTS；
+-- 6. 新增延迟约束触发器 novel_artifact_decision_consistency，在事务提交时校验
+--    artifact 状态与当前 revision decision 值完全一致，覆盖「decision 插入后不更新
+--    artifact 状态」的反向漏洞。
 
 -- ---------------------------------------------------------------------------
 -- 1. novel_runs：(id, author_id) 复合唯一
@@ -257,7 +263,7 @@ CREATE TRIGGER "novel_artifacts_insert_guard_trigger"
 
 CREATE OR REPLACE FUNCTION "novel_artifacts_guard"() RETURNS trigger AS $$
 DECLARE
-  has_decision boolean;
+  current_decision text;
   has_revision boolean;
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -323,19 +329,31 @@ BEGIN
       USING ERRCODE = 'restrict_violation';
   END IF;
 
-  -- status 与 decision 必须自洽
-  SELECT EXISTS (
-    SELECT 1 FROM "novel_artifact_decisions" d
+  -- status 与 decision 必须自洽：不仅要求存在，值也必须完全相同
+  SELECT d."decision" INTO current_decision
+    FROM "novel_artifact_decisions" d
     WHERE d."artifact_id" = NEW."id"
-      AND d."revision_no" = NEW."current_revision"
-  ) INTO has_decision;
+      AND d."revision_no" = NEW."current_revision";
 
-  IF NEW."status" IN ('approved', 'rejected') THEN
-    IF NOT has_decision THEN
-      RAISE EXCEPTION '% novel_artifact 必须有当前 revision 的 decision', NEW."status"
+  IF NEW."status" = 'approved' THEN
+    IF current_decision IS NULL THEN
+      RAISE EXCEPTION 'approved novel_artifact 必须有当前 revision 的 decision'
         USING ERRCODE = 'restrict_violation';
     END IF;
-  ELSIF has_decision THEN
+    IF current_decision <> 'approved' THEN
+      RAISE EXCEPTION 'approved novel_artifact 的当前 decision 必须为 approved（实际 %）', current_decision
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  ELSIF NEW."status" = 'rejected' THEN
+    IF current_decision IS NULL THEN
+      RAISE EXCEPTION 'rejected novel_artifact 必须有当前 revision 的 decision'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF current_decision <> 'rejected' THEN
+      RAISE EXCEPTION 'rejected novel_artifact 的当前 decision 必须为 rejected（实际 %）', current_decision
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  ELSIF current_decision IS NOT NULL THEN
     RAISE EXCEPTION 'draft / pending_approval novel_artifact 不允许已有 decision'
       USING ERRCODE = 'restrict_violation';
   END IF;
@@ -476,3 +494,69 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER "novel_artifact_decisions_guard_trigger"
   BEFORE INSERT OR UPDATE OR DELETE ON "novel_artifact_decisions"
   FOR EACH ROW EXECUTE FUNCTION "novel_artifact_decisions_guard"();
+
+-- ---------------------------------------------------------------------------
+-- 10. 提交时最终一致性：artifact 状态 ⇔ 当前 revision decision 值
+-- ---------------------------------------------------------------------------
+-- 即时 guard 只能看到「语句执行那一刻」的行；以下反向路径必须靠延迟检查：
+--   pending_approval + 插入 decision，但事务不更新 artifact 状态；
+--   artifact 与 decision 在同一事务里被不同顺序更新到不匹配的终态。
+-- 服务层固定顺序是「先插 decision（此时 artifact 仍 pending_approval），
+-- 再更新 artifact 状态」，因此两处都使用 DEFERRABLE INITIALLY DEFERRED，
+-- 只在提交时读取最终行状态。
+CREATE OR REPLACE FUNCTION "novel_artifact_decision_consistency"() RETURNS trigger AS $$
+DECLARE
+  target_artifact uuid;
+  artifact_status text;
+  artifact_current integer;
+  current_decision text;
+BEGIN
+  IF TG_TABLE_NAME = 'novel_artifact_decisions' THEN
+    target_artifact := NEW."artifact_id";
+  ELSE
+    target_artifact := NEW."id";
+  END IF;
+
+  SELECT a."status", a."current_revision"
+    INTO artifact_status, artifact_current
+    FROM "novel_artifacts" a
+    WHERE a."id" = target_artifact;
+
+  IF NOT FOUND THEN
+    -- artifact 不存在时交给复合外键 / 即时 guard 报错
+    RETURN NULL;
+  END IF;
+
+  SELECT d."decision" INTO current_decision
+    FROM "novel_artifact_decisions" d
+    WHERE d."artifact_id" = target_artifact
+      AND d."revision_no" = artifact_current;
+
+  IF artifact_status IN ('approved', 'rejected') THEN
+    IF current_decision IS NULL THEN
+      RAISE EXCEPTION '% novel_artifact 在提交时必须具有当前 revision 的 decision', artifact_status
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF current_decision <> artifact_status THEN
+      RAISE EXCEPTION 'novel_artifact 状态 (%) 与当前 revision decision (%) 不一致',
+        artifact_status, current_decision
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  ELSIF current_decision IS NOT NULL THEN
+    RAISE EXCEPTION 'draft / pending_approval novel_artifact 在提交时不允许已有当前 revision decision'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER "novel_artifact_decisions_consistency_trigger"
+  AFTER INSERT ON "novel_artifact_decisions"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "novel_artifact_decision_consistency"();
+
+CREATE CONSTRAINT TRIGGER "novel_artifacts_decision_consistency_trigger"
+  AFTER INSERT OR UPDATE ON "novel_artifacts"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "novel_artifact_decision_consistency"();

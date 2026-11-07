@@ -3,8 +3,8 @@
 - 更新日期：2026-11-07
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
-- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02 本地复审通过；C1-B-A1
-  首次复审不通过（均未推送、未过远端 CI）；下一步为 C1-B-A1-REV-01；
+- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02 本地复审通过；C1-B-A1-REV-01
+  修复完成、本地待复审（均未推送、未过远端 CI）；下一步为 C1-B-A1-REV-01 复审；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -169,12 +169,17 @@
 - C1-A 只产生 `waiting_user` / `completed` / `failed` / `cancelled`，
   **不产生 `waiting_approval`**；不创建 Work、章节或正文。
 
-### C1-B-A1 故事候选域与 Concept Agent（首次复审不通过，待 REV-01）
+### C1-B-A1 故事候选域与 Concept Agent（REV-01 修复完成，本地待复审）
 
-- 迁移 `20261107090000_c1b_a1_novel_artifacts`：三张 append-only 候选表
-  `novel_artifacts` / `novel_artifact_revisions` / `novel_artifact_decisions`；
-  复合外键把 revision / decision 钉到同一 run + author，`current_revision` 与
-  revision 最大编号用**延迟约束触发器**在提交时校验；
+- 迁移 `20261107090000_c1b_a1_novel_artifacts`（同一份未推送迁移内修订，无新增 migration）：
+  三张 append-only 候选表 `novel_artifacts` / `novel_artifact_revisions` /
+  `novel_artifact_decisions`；复合外键把 revision / decision 钉到同一 run + author；
+- 状态与 decision 最终一致性：`approved ⇔ 当前 revision decision = approved`，
+  `rejected ⇔ rejected`，`draft / pending_approval ⇒ 当前 revision 无 decision`；
+  由 `novel_artifacts_guard` 即时比较 decision 值，并由延迟约束触发器
+  `novel_artifact_decision_consistency`（decision AFTER INSERT + artifact
+  AFTER INSERT/UPDATE）在提交时再次校验；
+- `current_revision` 与 revision 最大编号用**延迟约束触发器**在提交时校验；
 - artifact 状态机：`draft → pending_approval → approved | rejected`，
   `rejected → draft`（仅随新 revision），approved 终态且禁止新 revision；
 - `novel.concept@1.0.0`：输入只允许 `requestText` / `knownFacts[]` / `authorFocus`，
@@ -259,7 +264,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | A2-E | 事实候选只读审阅 UI | 已验收（CI #25）：提取、六类筛选、total / truncated、空态与纯文本展示 |
 | A2-F | 事实候选决策 | A2-F-A/B/C 已验收（CI #25）：决策记录/API、状态读取、决策 UI；不写回实体 |
 | C1-A | Coordinator Runtime + 工作流 + 动态问答壳 | REV-02 本地复审通过：失败调用 usage 保留、数据库时钟 lease fence、隐藏轮询与 options 已验收；未推送 / 未过远端 CI |
-| C1-B-A1 | 故事候选域与 Concept Agent | 首次复审不通过：状态与 decision 最终一致性缺口，待 C1-B-A1-REV-01 |
+| C1-B-A1 | 故事候选域与 Concept Agent | REV-01 修复完成、本地待复审：artifact 状态与当前 revision decision 值双向一致（即时 guard + deferred 触发器） |
 | C1-B-A2 | Coordinator 创意工具与确认 UI | 待 C1-B-A1-REV-01 复审通过：Coordinator 1.1、`concept.generate` / approval tool、API、UI、E2E |
 | C1-B-B | 世界观、人物与剧情 Agent | 待 C1-B-A2：扩展世界规则、人物关系与主线候选 |
 | C1-B-C | 三级大纲 | 待 C1-B-B：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -297,11 +302,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   但尚未接入 Runtime）；
 - C1-A-REV-02 已本地复审通过：全量单测 1189、E2E 160、15 migrations /
   26 表 / 19 触发器；尚未推送，也未经过远端 CI；
-- C1-B-A1 已本地完成待复审：artifact 三表、Concept Agent / Mock / 服务层；
-  全量单测 1227、E2E 160、16 migrations / 29 表 / 25 触发器；
-- C1-B-A1 复审发现 P2：数据库允许 `approved` 搭配 `rejected` decision，
-  decision 插入后不更新 artifact 也可提交；
-- 当前下一步：`C1-B-A1-REV-01`，原地修改未推送 migration 并补最终一致性触发器；
+- C1-B-A1 已本地完成：artifact 三表、Concept Agent / Mock / 服务层；
+  REV-01 已在同一份未推送 migration 内修复状态与 decision 最终一致性；
+- C1-B-A1-REV-01 修复完成、本地待复审：即时 guard 比较 decision 值，
+  新增延迟约束触发器 `novel_artifact_decision_consistency`，覆盖
+  `approved + rejected decision` 与「只插 decision 不更新 artifact」两条漏洞；
+- 当前下一步：`C1-B-A1-REV-01` 复审；通过后再进入 C1-B-A2；
 - REV-01 通过前不进入 C1-B-A2；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -470,22 +476,37 @@ REV-02 新增 10 个 workflow 用例（`novel-runtime.test.ts`）：
 5 个失败调用 usage 保留 / token 预算累计，5 个数据库时钟租约 fence
 （应用时钟偏快 / 偏慢、fence 后 UPDATE 前过期、心跳 locked_by / state_version）。
 
-C1-B-A1 完成后的当前数字：
+C1-B-A1 + REV-01 完成后的当前数字：
 
 | 项目 | 数量 |
 | --- | --- |
-| 全量单测 | **1227**（web 458 / workflow 454 / works 132 / auth 95 / worker 63 / shared 15 / db 10） |
-| 浏览器 E2E | **160**（本卡无新增 E2E） |
+| 全量单测 | **1230**（web 458 / workflow 457 / works 132 / auth 95 / worker 63 / shared 15 / db 10） |
+| 浏览器 E2E | **160**（本卡与 REV-01 均无新增 E2E） |
 | migrations | **16** |
 | 数据表 | **29**（不含 `_prisma_migrations`） |
-| 数据库触发器 | **25**（distinct trigger） |
+| 数据库触发器 | **27**（distinct trigger） |
 
 C1-B-A1 新增 38 个 workflow 用例：15 个 Concept Agent / Mock 纯单测
 （`novel-concept-agent.test.ts`）与 23 个真实 PostgreSQL 用例
 （`novel-concept-service.test.ts`，覆盖三表约束、append-only、状态机、
 approved 终态、内容长度、revision / decision 一致性、幂等、双 fence、
-跨作者 404、失败调用脱敏遥测）。空库 migration 与 E2E 都在全新库上重跑：
-29 表 / 16 migrations / 25 触发器 / 86 CHECK。
+跨作者 404、失败调用脱敏遥测）。REV-01 在 `novel-concept-service.test.ts`
+新增 3 个真实 PostgreSQL 用例（decision 值错配、只插 decision 不更新 artifact、
+正确 rejected + 新 revision 不误报），该文件共 26 个用例。
+空库 migration 与 E2E 都在全新库上重跑：
+29 表 / 16 migrations / 27 触发器 / 86 CHECK。
+
+C1-B-A1-REV-01 的灵敏度验证：
+
+1. 仅删除两个 `novel_artifact_decision_consistency` 延迟约束触发器 →
+   「提交时一致性：只插入 decision 不更新 artifact 时提交失败」失败
+   （1 failed / 457），证明 deferred 触发器是拦截该反向路径的唯一防线；
+2. 同时把 `novel_artifacts_guard` 回退为只判 `EXISTS` 并删除 deferred 触发器 →
+   「终态比较：decision 值必须与 approved / rejected 完全一致」与
+   「提交时一致性：只插入 decision 不更新 artifact 时提交失败」双双失败
+   （2 failed / 457），证明 decision 值比较是拦截值错配的必要条件；
+   仅回退 guard 而保留 deferred 时，值错配仍由 deferred 拦截，说明两层互补；
+   两处改动均已还原，空库重迁移后 workflow 恢复 457 全绿。
 
 C1-B-A1 的三处灵敏度验证：
 

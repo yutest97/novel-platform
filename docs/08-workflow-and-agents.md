@@ -2674,8 +2674,10 @@ Coordinator。
   `NOVEL_ARTIFACT_VERSION_CONFLICT`、`NOVEL_ARTIFACT_DECISION_STALE`、
   `NOVEL_ARTIFACT_ALREADY_DECIDED`、`NOVEL_ARTIFACT_ALREADY_APPROVED`；
 - 数据域：`novel_artifacts` / `novel_artifact_revisions` / `novel_artifact_decisions`
-  三张表；revision / decision append-only；artifact 与 decision 状态自洽；
-  `current_revision` 与 revision 最大编号一致；
+  三张表；revision / decision append-only；artifact 与 decision 状态自洽
+  （`approved` / `rejected` 与当前 revision decision 值必须完全相同，由即时 guard
+  与延迟约束触发器 `novel_artifact_decision_consistency` 双重保证；只插 decision
+  不更新 artifact 的事务在提交时失败）；`current_revision` 与 revision 最大编号一致；
 - `novel_agent_calls` 自本卡起允许 `call_kind = 'tool'`，`step_id` 允许为空（
   A2 接 Runtime 后关联 step）；
 - `novel_runs` 状态机扩展：`queued / waiting_user → waiting_approval`，

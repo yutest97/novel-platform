@@ -198,15 +198,28 @@ async function createArtifactDirect(
   return artifactId;
 }
 
-async function createDecisionDirect(artifactId: string, revisionNo: number, owner = authorId) {
-  return db.novelArtifactDecision.create({
-    data: {
-      artifactId,
-      revisionNo,
-      authorId: owner,
-      decision: 'approved',
-    },
-    select: { id: true },
+/** 直接写 decision 并在同一事务同步 artifact 终态（满足提交时一致性约束）。 */
+async function createDecisionDirect(
+  artifactId: string,
+  revisionNo: number,
+  owner = authorId,
+  decision: 'approved' | 'rejected' = 'approved',
+) {
+  return db.$transaction(async (tx) => {
+    const row = await tx.novelArtifactDecision.create({
+      data: {
+        artifactId,
+        revisionNo,
+        authorId: owner,
+        decision,
+      },
+      select: { id: true },
+    });
+    await tx.novelArtifact.update({
+      where: { id: artifactId },
+      data: { status: decision },
+    });
+    return row;
   });
 }
 
@@ -433,6 +446,113 @@ describe('故事候选数据域', () => {
     // 同一 revision 只能一条 decision
     await createDecisionDirect(artifactId, 1);
     await expect(createDecisionDirect(artifactId, 1)).rejects.toThrow();
+  });
+
+  it('终态比较：decision 值必须与 approved / rejected 完全一致', async () => {
+    const run = await startRun();
+    const artifactId = await createArtifactDirect(run.runId);
+    await db.novelArtifact.update({
+      where: { id: artifactId },
+      data: { status: 'pending_approval' },
+    });
+
+    // rejected decision + approved 状态 → 拒绝
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.novelArtifactDecision.create({
+          data: { artifactId, revisionNo: 1, authorId, decision: 'rejected' },
+        });
+        await tx.novelArtifact.update({ where: { id: artifactId }, data: { status: 'approved' } });
+      }),
+    ).rejects.toThrow();
+    expect((await artifactRow(run.runId))?.status).toBe('pending_approval');
+    expect(await decisionRows(artifactId)).toHaveLength(0);
+
+    // approved decision + rejected 状态 → 拒绝
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.novelArtifactDecision.create({
+          data: { artifactId, revisionNo: 1, authorId, decision: 'approved' },
+        });
+        await tx.novelArtifact.update({ where: { id: artifactId }, data: { status: 'rejected' } });
+      }),
+    ).rejects.toThrow();
+    expect((await artifactRow(run.runId))?.status).toBe('pending_approval');
+    expect(await decisionRows(artifactId)).toHaveLength(0);
+
+    // 正确匹配：approved decision + approved 状态 → 成功
+    await db.$transaction(async (tx) => {
+      await tx.novelArtifactDecision.create({
+        data: { artifactId, revisionNo: 1, authorId, decision: 'approved' },
+      });
+      await tx.novelArtifact.update({ where: { id: artifactId }, data: { status: 'approved' } });
+    });
+    expect((await artifactRow(run.runId))?.status).toBe('approved');
+    expect((await decisionRows(artifactId))[0]?.decision).toBe('approved');
+  });
+
+  it('提交时一致性：只插入 decision 不更新 artifact 时提交失败', async () => {
+    const run = await startRun();
+    const artifactId = await createArtifactDirect(run.runId);
+    await db.novelArtifact.update({
+      where: { id: artifactId },
+      data: { status: 'pending_approval' },
+    });
+
+    // 即时 guard 允许插入（artifact 仍 pending），但提交时的延迟触发器必须拒绝
+    await expect(
+      db.$transaction(async (tx) => {
+        await tx.novelArtifactDecision.create({
+          data: { artifactId, revisionNo: 1, authorId, decision: 'approved' },
+        });
+      }),
+    ).rejects.toThrow();
+
+    expect((await artifactRow(run.runId))?.status).toBe('pending_approval');
+    expect(await decisionRows(artifactId)).toHaveLength(0);
+  });
+
+  it('正确 rejected 事务成功；旧 revision 的 decision 不阻断新 revision', async () => {
+    const run = await startRun();
+    const artifactId = await createArtifactDirect(run.runId);
+    await db.novelArtifact.update({
+      where: { id: artifactId },
+      data: { status: 'pending_approval' },
+    });
+
+    // 正确匹配：rejected decision + rejected 状态 → 成功
+    await db.$transaction(async (tx) => {
+      await tx.novelArtifactDecision.create({
+        data: { artifactId, revisionNo: 1, authorId, decision: 'rejected' },
+      });
+      await tx.novelArtifact.update({ where: { id: artifactId }, data: { status: 'rejected' } });
+    });
+    expect((await artifactRow(run.runId))?.status).toBe('rejected');
+    expect((await decisionRows(artifactId))[0]?.decision).toBe('rejected');
+
+    // rejected → revision 2 draft：当前 revision 无 decision，旧 revision 的 decision 保留
+    await db.$transaction(async (tx) => {
+      await tx.novelArtifactRevision.create({
+        data: {
+          artifactId,
+          runId: run.runId,
+          authorId,
+          revisionNo: 2,
+          schemaVersion: NOVEL_CONCEPT_SCHEMA_VERSION,
+          content: NOVEL_CONCEPT_MOCK_OUTPUT as unknown as never,
+          sourceAgent: NOVEL_CONCEPT_AGENT.name,
+          sourceAgentVersion: NOVEL_CONCEPT_AGENT.promptVersion,
+          sourceStepId: null,
+        },
+      });
+      await tx.novelArtifact.update({
+        where: { id: artifactId },
+        data: { currentRevision: 2, status: 'draft' },
+      });
+    });
+    expect((await artifactRow(run.runId))?.status).toBe('draft');
+    expect((await artifactRow(run.runId))?.currentRevision).toBe(2);
+    expect((await decisionRows(artifactId)).map((row) => row.revisionNo)).toEqual([1]);
   });
 });
 

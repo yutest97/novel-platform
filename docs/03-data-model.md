@@ -699,7 +699,11 @@ draft → pending_approval → approved（终态）
   `rejected → draft`；只有 draft / rejected 才能推进 `current_revision + 1`，
   且 rejected → draft 必须同时生成新 revision；
 - 状态与 decision 自洽：`approved` / `rejected` 必须有当前 revision 的 decision，
-  `draft` / `pending_approval` 不允许有；
+  且 **decision 值必须与状态完全相同**（`approved ⇔ approved`、`rejected ⇔ rejected`）；
+  `draft` / `pending_approval` 不允许当前 revision 已有 decision；
+- 延迟约束触发器 `novel_artifact_decision_consistency`：事务提交时再次校验
+  上述双向一致性，覆盖「decision 插入后不更新 artifact 状态」以及同一事务内
+  状态与 decision 被改成不同值；
 - 延迟约束触发器 `novel_artifact_revision_consistency`：事务提交时校验
   `current_revision = MAX(revision_no)`，允许服务层在同一事务里先插 revision、
   再推进 current_revision。
@@ -742,6 +746,8 @@ draft → pending_approval → approved（终态）
 - `(artifact_id, author_id) → novel_artifacts(id, author_id)` 复合外键：
   不允许他人替作者决定；
 - 只能在该 revision 是 artifact 当前 revision 且 artifact 为 `pending_approval` 时插入；
+- 提交时由 `novel_artifact_decision_consistency` 校验：当前 revision 的 decision
+  必须与 artifact 终态值一致；只插 decision 而不更新 artifact 的事务会被回滚；
 - UPDATE / DELETE 一律拒绝；同一 revision 最多一条决定。
 
 **服务层规则（不在数据库层表达）**
