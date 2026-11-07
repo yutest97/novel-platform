@@ -330,13 +330,15 @@ export interface NovelCoordinatorActionV1_1 {
  *
  * 所有 input 字段都 required（用 null / 空数组表达"不适用"），
  * 这样 1.1 契约不依赖字段缺省语义，避免模型悄悄省略关键字段。
+ *
+ * tool 枚举冻结为 1.1 的历史集合（不含 world.generate）；1.2 才扩宽。
  */
 export const NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1: JsonSchema = {
   type: 'object',
   properties: {
     action: { enum: [...NOVEL_COORDINATOR_ACTION_KINDS] },
     objective: { type: 'string', minLength: 1, maxLength: 200 },
-    tool: { enum: [...NOVEL_ALLOWED_TOOLS] },
+    tool: { enum: [...NOVEL_COORDINATOR_V1_1_TOOL_NAMES] },
     input: {
       type: 'object',
       properties: {

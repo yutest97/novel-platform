@@ -2887,7 +2887,10 @@ finish           → finish
 - 未知 action / tool / 字段、`input` 内额外工具名、非法字段互斥、危险文本继续拒绝；
 - `request_approval` 只接受 `artifactId` + `revisionNo`，候选类型由数据库识别，
   不接受模型自报的 `artifactType`；
-- 1.1 契约保留给历史测试；生产 Runtime 固定调用 1.2；
+- 1.1 契约保留给历史测试 / 回放：其输出 Schema 的 tool 枚举冻结为
+  `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`（不含 `world.generate`），
+  `AgentRunner` 在 Schema 层即可拒绝越界工具；1.2 才包含 `world.generate`；
+  生产 Runtime 固定调用 1.2；
 - Prompt 明确：Concept 未 approved 不得生成 World；approved 且 World 不存在 /
   rejected 才可 `world.generate`；World draft 先送审；World approved 为终态；
   World 输出只是候选，不是正式设定。

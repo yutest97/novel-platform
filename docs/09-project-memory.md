@@ -5,8 +5,9 @@
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
-  C1-B-B1-B1 Worldbuilding Coordinator 与确认 API 首次复审不通过；
-  下一步 C1-B-B1-B1-REV-01 冻结 Coordinator 1.1 的 Schema 工具集合；
+  C1-B-B1-B1 Worldbuilding Coordinator 与确认 API 首次复审不通过，
+  C1-B-B1-B1-REV-01 本地完成、待复审；
+  下一步通过复审后进入 C1-B-B1-B2 Worldbuilding 候选 UI 与 E2E；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -286,7 +287,7 @@
   全量单测 1314、format / lint / typecheck / build 与 whitespace check 均通过；
   交叉约束没有放宽现有依赖、append-only、decision 一致性与 revision 单调性。
 
-### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（首次复审不通过）
+### C1-B-B1-B1 Worldbuilding Coordinator 与确认 API（首次复审不通过，REV-01 修复完成待复审）
 
 - Coordinator 升至 `novel.coordinator@1.2.0`：四个 action 不变，工具集合扩展为
   `ask_user → ask_user`、`call_tool → concept.generate | world.generate`、
@@ -309,7 +310,7 @@
 - `NOVEL_COORDINATOR_MODE` 新增 `mock-world`；组合 Mock 按 system prompt 分派
   Coordinator / Concept / World，未知 Agent 直接失败；非法配置仍在构造 Provider 前失败；
 - 不新增 migration；空库保持 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
-- 全量单测 **1343**（workflow 529、web 496、worker 66、auth 95、works 132、
+- 全量单测 **1347**（workflow 533、web 496、worker 66、auth 95、works 132、
   shared 15、db 10）；浏览器 E2E 回归 **170**；
 - 不含 World UI / 新 E2E、Work 绑定、Character / Plot / Outline 或正式设定写回。
 - **Codex 首次复审不通过（2026-11-08）**：`NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1`
@@ -317,6 +318,14 @@
   1.1 Schema 也会接受它。`AgentRunner` 直接运行 1.1 已复现
   `call_tool + world.generate` 被 Schema 接受；语义 validator 能拒绝，但不能代替
   独立 Schema 边界。创建 `C1-B-B1-B1-REV-01` 冻结 1.1 工具集合。
+- **C1-B-B1-B1-REV-01 修复（本地完成，待复审）**：
+  `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1` 的 `tool` 枚举改用
+  `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`，Schema 层只接受
+  `ask_user / concept.generate / artifact.request_approval / finish`；
+  1.2 继续使用包含 `world.generate` 的新集合；生产 Runtime 仍固定 1.2。
+  新增 4 条独立边界用例（1.1 枚举断言、`AgentRunner` 1.1 拒绝 world、
+  1.1 接受 concept、1.2 接受 world）；全量单测 **1347**（workflow 533），
+  E2E 170，空库 17 / 29 / 27 / 87 不变。
 
 ---
 
@@ -387,8 +396,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
 | C1-B-A3 | Concept 候选 UI | 本地复审通过：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
 | C1-B-B1-A | Worldbuilding artifact 与 Agent | REV-01 本地复审通过：revision guard 已绑定 artifact_type ↔ schema_version；全量 1314 / E2E 170 |
-| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 复审不通过：1.1 输出 Schema 被世界工具集合扩宽；REV-01 待修 |
-| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 待 B1-B1-REV-01：World 候选展示、批准退回、轮询隔离与浏览器用例 |
+| C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | 首次复审不通过；REV-01 已修复 1.1 Schema 冻结并补齐独立边界用例 |
+| C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 待 B1-B1-REV-01 复审：World 候选展示、批准退回、轮询隔离与浏览器用例 |
 | C1-B-B2 | Character Agent | 待 C1-B-B1-B2 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -439,13 +448,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B1-A-REV-01` 本地复审通过：在同一份未推送 migration 内补齐
   type ↔ schema 交叉约束，新增两条错误配对回滚与一条正确配对成功用例；
   全量单测 1314，E2E 回归 170；
-- `C1-B-B1-B1` 本地完成、待复审：Coordinator 1.2 接入 `world.generate`，
-  allowedTools 由 concept / world 两个 artifact 的数据库状态共同计算；
-  `artifact.request_approval` 与 decision API 改为按数据库 `artifact_type`
-  路由的通用实现；新增 World GET API 与 `mock-world`；
-  全量单测 1343，E2E 回归 170，空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK；
-- 当前下一步：`C1-B-B1-B1-REV-01` 冻结 Coordinator 1.1 输出 Schema 的工具枚举，
-  并补 `AgentRunner` Schema 层正反用例；通过后再进入 `C1-B-B1-B2`；
+- `C1-B-B1-B1` 首次复审不通过：1.1 输出 Schema 的 tool 枚举被全局集合扩宽，
+  `AgentRunner` 直接运行 1.1 会接受 `world.generate`；
+- `C1-B-B1-B1-REV-01` 本地完成、待复审：1.1 Schema 冻结为旧工具集合，
+  新增 4 条独立 Schema 边界用例；全量单测 1347（workflow 533），
+  E2E 回归 170，空库 17 migrations / 29 表 / 27 触发器 / 87 CHECK 不变；
+- 当前下一步：REV-01 通过复审后进入 `C1-B-B1-B2` World 候选 UI / E2E；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -726,11 +734,11 @@ C1-B-B1-A 的三处灵敏度验证（历史）：
    「artifact_type / schema_version 的 CHECK 定义包含 world」失败（1 failed / 18）；
    三处改动均已还原，相关测试恢复全绿。
 
-C1-B-B1-B1 完成后的当前数字：
+C1-B-B1-B1-REV-01 完成后的当前数字：
 
 | 项目 | 数量 |
 | --- | --- |
-| 全量单测 | **1343**（web 496 / workflow 529 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 全量单测 | **1347**（web 496 / workflow 533 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
 | 浏览器 E2E | **170**（既有 160 + Concept UI 10；本卡无 UI） |
 | migrations | **17** |
 | 数据表 | **29**（不含 `_prisma_migrations`） |
@@ -745,6 +753,12 @@ C1-B-B1-B1 的两处灵敏度验证：
    「通用 decision 批准 World」「不同决定 / 旧 revision」「并发同决定」
    三条用例失败（3 failed / 5 passed）；
    两处改动均已还原，相关测试恢复全绿。
+
+C1-B-B1-B1-REV-01 的灵敏度验证：
+
+把 1.1 输出 Schema 的 `tool` 枚举临时恢复为全局 `NOVEL_ALLOWED_TOOLS` →
+「1.1 枚举不含 world」「AgentRunner 1.1 拒绝 world」两条失败
+（2 failed / 20 passed）；恢复冻结集合后全绿。
 
 最近新增质量门禁：
 
@@ -914,10 +928,13 @@ C1-B-B1-B1 的两处灵敏度验证：
     不保证真实模型一定会选择 world.generate（真实调度质量仍需样本验证）。
 60. 动态 allowedTools 当前覆盖 concept / world 两种 artifact；新增 Character / Plot /
     Outline 时必须扩展映射并补对应回归，不能复用一份宽松白名单。
-61. （C1-B-B1-B1 复审失败）历史 Coordinator 1.1 的输出 Schema 使用全局
+61. ~~（C1-B-B1-B1 复审失败）历史 Coordinator 1.1 的输出 Schema 使用全局
     `NOVEL_ALLOWED_TOOLS`，增加 `world.generate` 后 1.1 Schema 也被扩宽；
-    `AgentRunner` 可接受 1.1 `call_tool + world.generate`。REV-01 必须冻结 1.1
-    工具枚举并补 Schema 层正反用例。
+    `AgentRunner` 可接受 1.1 `call_tool + world.generate`。~~
+    已由 `C1-B-B1-B1-REV-01` 修复：1.1 枚举冻结为
+    `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`，Schema 层与 `AgentRunner` 独立拒绝
+    `world.generate`；灵敏度验证捕获 2 条失败用例。新增工具时仍禁止把全局集合
+    复用到历史 Schema。
 
 ---
 
@@ -1036,6 +1053,10 @@ D-052 artifact approval / decision 是类型无关的单一路由：类型只来
       `novel_artifacts.artifact_type`，请求体与模型输入都不携带 artifactType；
       锁顺序固定为 run → artifact，未知类型与缺失 artifact 统一
       `NOVEL_ARTIFACT_NOT_FOUND`，跨作者 / 跨 run 统一 404。
+D-053 历史 Coordinator 1.1 的输出 Schema 冻结为
+      `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`（不含 world.generate），不得复用
+      全局 `NOVEL_ALLOWED_TOOLS`；新增工具只扩展 1.2 及后续版本。Schema 层必须
+      能独立拒绝越界工具，不能只依赖语义 validator。
 ```
 
 ---

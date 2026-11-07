@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { AgentRunner } from '../src/agent.js';
+import { AgentOutputInvalidError, AgentRunner } from '../src/agent.js';
 import { validateJson } from '../src/json-schema.js';
 import {
   NOVEL_COORDINATOR_AGENT_V1_1,
+  NOVEL_COORDINATOR_AGENT_V1_2,
   NOVEL_COORDINATOR_INPUT_SCHEMA,
   NOVEL_COORDINATOR_OUTPUT_SCHEMA,
+  NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1,
+  NOVEL_COORDINATOR_V1_1_TOOL_NAMES,
   validateNovelCoordinatorAction,
   validateNovelCoordinatorActionV1_1,
   type NovelCoordinatorAction,
   type NovelCoordinatorActionV1_1,
   type NovelCoordinatorInput,
 } from '../src/novel/coordinator-agent.js';
+import type { ModelProvider } from '../src/model-types.js';
 import { createNovelCoordinatorMockProvider } from '../src/novel/coordinator-mock-provider.js';
 import { NOVEL_CONCEPT_AGENT, validateNovelConceptOutput } from '../src/novel/concept-agent.js';
 import { createNovelMockProvider } from '../src/novel/novel-mock-provider.js';
@@ -196,6 +200,77 @@ describe('Coordinator 输入 / 输出契约', () => {
       };
       expect(validateNovelCoordinatorAction(action).ok).toBe(false);
     }
+  });
+});
+
+describe('Coordinator 1.1 输出 Schema 冻结', () => {
+  const CONCEPT_CALL_V1_1: NovelCoordinatorActionV1_1 = {
+    action: 'call_tool',
+    objective: '生成故事概念候选',
+    tool: 'concept.generate',
+    input: {
+      question: null,
+      options: [],
+      finishReason: null,
+      focus: '东方玄幻',
+      artifactId: null,
+      revisionNo: null,
+    },
+    decisionSummary: '先生成概念候选。',
+  };
+
+  const WORLD_CALL: NovelCoordinatorActionV1_1 = {
+    ...CONCEPT_CALL_V1_1,
+    tool: 'world.generate',
+    decisionSummary: 'world 不属于 1.1。',
+  };
+
+  function fixedOutputProvider(json: unknown): ModelProvider {
+    return {
+      name: 'fixed-test',
+      defaultModel: 'mock-model',
+      generateJson: async () => ({
+        json,
+        provider: 'fixed-test',
+        model: 'mock-model',
+        usage: { promptTokens: 1, completionTokens: 1 },
+        latencyMs: 1,
+      }),
+      generateText: async () => {
+        throw new Error('not used');
+      },
+    };
+  }
+
+  it('1.1 输出 Schema 的 tool 枚举冻结为旧工具集合，不含 world.generate', () => {
+    const tool = NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1.properties?.tool;
+    expect(tool?.enum).toEqual([...NOVEL_COORDINATOR_V1_1_TOOL_NAMES]);
+    expect(tool?.enum).not.toContain('world.generate');
+  });
+
+  it('AgentRunner + 1.1 拒绝 Schema 层的 world.generate', async () => {
+    const runner = new AgentRunner(fixedOutputProvider(WORLD_CALL));
+    await expect(runner.run(NOVEL_COORDINATOR_AGENT_V1_1, BASE_INPUT)).rejects.toBeInstanceOf(
+      AgentOutputInvalidError,
+    );
+  });
+
+  it('AgentRunner + 1.1 仍接受合法的 concept.generate', async () => {
+    const runner = new AgentRunner(fixedOutputProvider(CONCEPT_CALL_V1_1));
+    const result = await runner.run<NovelCoordinatorActionV1_1>(
+      NOVEL_COORDINATOR_AGENT_V1_1,
+      BASE_INPUT,
+    );
+    expect(result.output.tool).toBe('concept.generate');
+  });
+
+  it('AgentRunner + 1.2 继续接受 world.generate', async () => {
+    const runner = new AgentRunner(fixedOutputProvider(WORLD_CALL));
+    const result = await runner.run<NovelCoordinatorActionV1_1>(NOVEL_COORDINATOR_AGENT_V1_2, {
+      ...BASE_INPUT,
+      allowedTools: ['ask_user', 'world.generate', 'finish'],
+    });
+    expect(result.output.tool).toBe('world.generate');
   });
 });
 
