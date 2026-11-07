@@ -341,7 +341,7 @@ export async function cancelNovelRun(
           openQuestions: [],
           nextAllowedTools: [],
           latestAnswer: null,
-        },
+        } as unknown as Prisma.InputJsonValue,
         lockedBy: null,
         leaseUntil: null,
         heartbeatAt: null,

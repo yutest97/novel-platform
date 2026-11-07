@@ -300,31 +300,51 @@ export {
   isNovelRunStatus,
   isNovelTerminalStatus,
   parseNovelStateSummary,
+  type NovelArtifactStatus,
   type NovelRunCreated,
   type NovelRunStateSummary,
   type NovelRunStatus,
   type NovelRunView,
+  type NovelStateArtifactRef,
   type NovelTerminalStatus,
   type NovelToolName,
 } from './novel/types.js';
 
 export {
+  NOVEL_COORDINATOR_ACTION_KINDS,
+  NOVEL_COORDINATOR_ACTION_TOOL_PAIRS,
   NOVEL_COORDINATOR_AGENT,
+  NOVEL_COORDINATOR_AGENT_V1_1,
   NOVEL_COORDINATOR_INPUT_SCHEMA,
   NOVEL_COORDINATOR_OUTPUT_SCHEMA,
+  NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_1,
+  selectNovelToolInput,
   validateNovelCoordinatorAction,
+  validateNovelCoordinatorActionV1_1,
   type NovelActionIssue,
   type NovelCoordinatorAction,
+  type NovelCoordinatorActionKind,
+  type NovelCoordinatorActionV1_1,
   type NovelCoordinatorInput,
 } from './novel/coordinator-agent.js';
 
-export { createNovelCoordinatorMockProvider } from './novel/coordinator-mock-provider.js';
+export {
+  createNovelCoordinatorMockProvider,
+  type NovelCoordinatorMockOptions,
+} from './novel/coordinator-mock-provider.js';
+
+export {
+  createNovelMockProvider,
+  type NovelMockProviderOptions,
+} from './novel/novel-mock-provider.js';
 
 export {
   NOVEL_TOOL_WORKFLOWS,
   getNovelToolWorkflow,
+  type NovelToolCommitContext,
+  type NovelToolCommitResult,
   type NovelToolContext,
-  type NovelToolResult,
+  type NovelToolPrepared,
   type NovelToolSideEffect,
   type NovelToolWorkflow,
 } from './novel/tool-workflows.js';
@@ -366,17 +386,22 @@ export {
 export {
   NOVEL_ARTIFACT_STATUSES,
   NOVEL_ARTIFACT_TYPE_CONCEPT,
+  commitConceptApproval,
+  commitConceptCandidate,
   createConceptCandidate,
   decideConceptArtifact,
+  prepareConceptCandidate,
   readConceptArtifact,
+  readConceptArtifactByRun,
   requestConceptApproval,
+  type CommitConceptCandidateInput,
   type ConceptApprovalResult,
   type ConceptDecisionResult,
   type CreateConceptCandidateInput,
   type CreateConceptCandidateResult,
   type DecideConceptArtifactInput,
   type NovelArtifactDecisionValue,
-  type NovelArtifactStatus,
   type NovelConceptArtifactView,
+  type PreparedConceptCandidate,
   type RequestConceptApprovalInput,
 } from './novel/concept-service.js';

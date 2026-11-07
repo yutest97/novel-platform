@@ -14,24 +14,39 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 
+import { AuthError } from '@novel/auth';
 import type { Prisma, PrismaClient } from '@novel/db';
 
 import { AgentInputInvalidError, AgentOutputInvalidError, AgentRunner } from '../agent.js';
-import { sanitizeTaskError } from '../errors.js';
+import { WorkflowError, sanitizeTaskError } from '../errors.js';
 import { validateJson } from '../json-schema.js';
 import { ModelProviderError, type ModelCallMetadata, type ModelProvider } from '../model-types.js';
 import { hashTaskRequest } from '../request-hash.js';
 import {
-  NOVEL_COORDINATOR_AGENT,
-  validateNovelCoordinatorAction,
-  type NovelCoordinatorAction,
+  NOVEL_COORDINATOR_AGENT_V1_1,
+  selectNovelToolInput,
+  validateNovelCoordinatorActionV1_1,
+  type NovelCoordinatorActionV1_1,
   type NovelCoordinatorInput,
 } from './coordinator-agent.js';
-import { getNovelToolWorkflow, type NovelToolResult } from './tool-workflows.js';
-import { NOVEL_ALLOWED_TOOLS, parseNovelStateSummary } from './types.js';
+import { NOVEL_ARTIFACT_TYPE_CONCEPT } from './concept-service.js';
+import {
+  getNovelToolWorkflow,
+  type NovelToolCommitResult,
+  type NovelToolContext,
+  type NovelToolPrepared,
+} from './tool-workflows.js';
+import { parseNovelStateSummary, type NovelStateArtifactRef, type NovelToolName } from './types.js';
 
 export type NovelRunOutcome =
-  'idle' | 'waiting_user' | 'completed' | 'failed' | 'cancelled' | 'lease-lost';
+  | 'idle'
+  | 'queued'
+  | 'waiting_user'
+  | 'waiting_approval'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'lease-lost';
 
 export interface NovelCoordinatorWorkerOptions {
   readonly provider: ModelProvider;
@@ -48,6 +63,7 @@ export interface NovelCoordinatorWorkerOptions {
 
 interface ClaimedNovelRun {
   readonly id: string;
+  readonly author_id: string;
   readonly request_text: string;
   readonly state_version: number;
   readonly state_summary: unknown;
@@ -57,6 +73,7 @@ interface ClaimedNovelRun {
 
 interface RunExecutionState {
   readonly id: string;
+  readonly author_id: string;
   readonly status: string;
   readonly state_version: number;
   readonly state_summary: unknown;
@@ -84,7 +101,7 @@ interface CallTelemetry {
 }
 
 type AttemptOutcome =
-  | { readonly kind: 'success'; readonly action: NovelCoordinatorAction }
+  | { readonly kind: 'success'; readonly action: NovelCoordinatorActionV1_1 }
   | { readonly kind: 'retry'; readonly errorCode: string }
   | { readonly kind: 'stop'; readonly errorCode: string };
 
@@ -99,6 +116,31 @@ const MAX_REPEAT_ACTIONS = 3;
 const DEFAULT_TOKEN_BUDGET = 100_000;
 /** 单次模型调用硬超时（生产默认 60 秒；测试通过构造参数注入更短值）。 */
 const DEFAULT_MODEL_CALL_TIMEOUT_MS = 60_000;
+
+/**
+ * 动态 allowedTools：完全由数据库里的 concept 候选状态计算。
+ *
+ * - 无候选 / rejected：允许重新生成；
+ * - draft：只允许送审；
+ * - approved：终态，只能继续问答或结束；
+ * - pending_approval：run 本应处于 waiting_approval，Worker 不应运行；
+ *   万一被抢先领取，也不开放生成或再次送审。
+ */
+function allowedToolsForArtifact(artifact: NovelStateArtifactRef | null): NovelToolName[] {
+  if (artifact === null) {
+    return ['ask_user', 'concept.generate', 'finish'];
+  }
+  switch (artifact.status) {
+    case 'draft':
+      return ['ask_user', 'artifact.request_approval', 'finish'];
+    case 'rejected':
+      return ['ask_user', 'concept.generate', 'finish'];
+    case 'approved':
+      return ['ask_user', 'finish'];
+    case 'pending_approval':
+      return ['ask_user', 'finish'];
+  }
+}
 
 /**
  * 单进程内的 Coordinator Worker。
@@ -221,6 +263,7 @@ export class NovelCoordinatorWorker {
       WHERE r."id" = candidate."id"
       RETURNING
         r."id",
+        r."author_id",
         r."request_text",
         r."state_version",
         r."state_summary",
@@ -234,6 +277,7 @@ export class NovelCoordinatorWorker {
     const rows = await this.db.$queryRaw<RunExecutionState[]>`
       SELECT
         "id",
+        "author_id",
         "status",
         "state_version",
         "state_summary",
@@ -307,11 +351,16 @@ export class NovelCoordinatorWorker {
       return 'failed';
     }
 
+    // 动态工具白名单由数据库状态计算，模型只能在其中选择，不能自行扩大。
+    const artifact = await this.loadConceptArtifact(run.id);
+    const effectiveSummary = { ...summary, conceptArtifact: artifact };
+    const allowedTools = allowedToolsForArtifact(artifact);
+
     const input: NovelCoordinatorInput = {
       requestText: fresh.request_text,
       latestAnswer: summary.latestAnswer,
-      stateSummary: summary,
-      allowedTools: [...NOVEL_ALLOWED_TOOLS],
+      stateSummary: effectiveSummary,
+      allowedTools,
       remainingSteps,
     };
 
@@ -333,8 +382,10 @@ export class NovelCoordinatorWorker {
         });
     }, this.heartbeatIntervalMs);
 
-    let validated: NovelCoordinatorAction | null = null;
+    let validated: NovelCoordinatorActionV1_1 | null = null;
     let lastErrorCode = 'WORKFLOW_INTERNAL_ERROR';
+    let prepared: NovelToolPrepared | null = null;
+    let toolContext: NovelToolContext | null = null;
 
     try {
       for (let attempt = 0; attempt < this.maxAttempts; attempt += 1) {
@@ -355,6 +406,61 @@ export class NovelCoordinatorWorker {
           break;
         }
       }
+
+      if (validated === null) {
+        await this.commitFailure(run, fresh, lastErrorCode, 'none', true);
+        return 'failed';
+      }
+
+      // 动态白名单 → 状态可进入性 → 工具输入 Schema：全部由 Runtime 校验。
+      const workflow = getNovelToolWorkflow(validated.tool);
+      if (workflow === null || !allowedTools.includes(validated.tool)) {
+        await this.commitFailure(run, fresh, 'NOVEL_RUN_TOOL_NOT_ALLOWED', validated.tool, true);
+        return 'failed';
+      }
+      if (!workflow.allowedFromStatus.includes('running')) {
+        await this.commitFailure(run, fresh, 'NOVEL_RUN_INVALID_STATE', validated.tool, true);
+        return 'failed';
+      }
+      const toolInput = selectNovelToolInput(validated);
+      if (validateJson(workflow.inputSchema, toolInput).length > 0) {
+        await this.commitFailure(run, fresh, 'AGENT_OUTPUT_INVALID', validated.tool, true);
+        return 'failed';
+      }
+
+      const signature = this.actionSignature(validated);
+      const repeatCount = summary.lastActionSignature === signature ? summary.repeatCount + 1 : 0;
+      if (repeatCount >= MAX_REPEAT_ACTIONS - 1) {
+        await this.commitFailure(run, fresh, 'COORDINATOR_LOOP_DETECTED', validated.tool, true);
+        return 'failed';
+      }
+
+      toolContext = {
+        action: validated,
+        summary: effectiveSummary,
+        stepNo: fresh.step_count + 1,
+        signature,
+        repeatCount,
+        runId: run.id,
+        authorId: fresh.author_id,
+        runStateVersion: fresh.state_version,
+        db: this.db,
+        provider: this.provider,
+        modelCallTimeoutMs: this.modelCallTimeoutMs,
+      };
+
+      // 模型调用必须在事务外完成；prepare 只写脱敏调用遥测。
+      if (workflow.prepare !== undefined) {
+        try {
+          prepared = await workflow.prepare(toolContext);
+        } catch (error) {
+          if (leaseLost || leaseAbort.signal.aborted) {
+            return 'lease-lost';
+          }
+          await this.commitFailure(run, fresh, this.toolErrorCode(error), validated.tool, true);
+          return 'failed';
+        }
+      }
     } finally {
       clearInterval(heartbeatTimer);
       leaseAbort.abort();
@@ -363,44 +469,45 @@ export class NovelCoordinatorWorker {
     if (leaseLost || !(await this.checkFence(run.id, fresh.state_version))) {
       return 'lease-lost';
     }
-
-    if (validated === null) {
-      await this.commitFailure(run, fresh, lastErrorCode, 'none', true);
+    if (validated === null || toolContext === null) {
+      await this.commitFailure(run, fresh, 'WORKFLOW_INTERNAL_ERROR', 'none', true);
       return 'failed';
     }
 
-    // 工具白名单 → 状态可进入性 → 工具输入 Schema：全部由 Runtime 校验。
-    const workflow = getNovelToolWorkflow(validated.action);
-    if (workflow === null || !NOVEL_ALLOWED_TOOLS.includes(validated.action)) {
-      await this.commitFailure(run, fresh, 'NOVEL_RUN_TOOL_NOT_ALLOWED', validated.action, true);
+    // 单步事务：run 行锁 + 数据库时钟 fence → artifact / revision 写入 →
+    // run 状态 + step 一起提交。事务外的旧 Worker 结果只能留下调用遥测。
+    try {
+      const committed = await this.db.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id"
+          FROM "novel_runs"
+          WHERE "id" = ${run.id}::uuid
+            AND "status" = 'running'
+            AND "locked_by" = ${this.workerId}
+            AND "state_version" = ${fresh.state_version}
+            AND "cancel_requested_at" IS NULL
+            AND "lease_until" > clock_timestamp()
+          FOR UPDATE
+        `;
+        if (locked.length === 0) {
+          throw new CommitAborted('lease-lost');
+        }
+        const result = await getNovelToolWorkflow(validated.tool)!.commit({
+          ...toolContext,
+          tx,
+          prepared,
+        });
+        await this.updateRunAndStep(tx, run, fresh, validated, result);
+        return result;
+      });
+      return this.outcomeOfStatus(committed.status);
+    } catch (error) {
+      if (error instanceof CommitAborted) {
+        throw error;
+      }
+      await this.commitFailure(run, fresh, this.toolErrorCode(error), validated.tool, true);
       return 'failed';
     }
-    if (!workflow.allowedFromStatus.includes('running')) {
-      await this.commitFailure(run, fresh, 'NOVEL_RUN_INVALID_STATE', validated.action, true);
-      return 'failed';
-    }
-    if (validateJson(workflow.inputSchema, validated.input).length > 0) {
-      await this.commitFailure(run, fresh, 'AGENT_OUTPUT_INVALID', validated.action, true);
-      return 'failed';
-    }
-
-    const signature = this.actionSignature(validated);
-    const repeatCount = summary.lastActionSignature === signature ? summary.repeatCount + 1 : 0;
-    if (repeatCount >= MAX_REPEAT_ACTIONS - 1) {
-      await this.commitFailure(run, fresh, 'COORDINATOR_LOOP_DETECTED', validated.action, true);
-      return 'failed';
-    }
-
-    // 确定性工具工作流：只产出安全摘要，不写数据库、不创建 Work。
-    const toolResult = workflow.execute({
-      action: validated,
-      summary,
-      stepNo: fresh.step_count + 1,
-      signature,
-      repeatCount,
-    });
-    await this.commitSuccess(run, fresh, validated, toolResult);
-    return toolResult.status === 'completed' ? 'completed' : 'waiting_user';
   }
 
   /**
@@ -442,7 +549,7 @@ export class NovelCoordinatorWorker {
 
       const signal = AbortSignal.any([attemptAbort.signal, leaseSignal]);
       const result = await Promise.race([
-        this.runner.run<unknown>(NOVEL_COORDINATOR_AGENT, input, {
+        this.runner.run<unknown>(NOVEL_COORDINATOR_AGENT_V1_1, input, {
           signal,
           temperature: 0,
         }),
@@ -450,7 +557,7 @@ export class NovelCoordinatorWorker {
         leaseFailure,
       ]);
 
-      const semantic = validateNovelCoordinatorAction(result.output);
+      const semantic = validateNovelCoordinatorActionV1_1(result.output);
       if (!semantic.ok) {
         await this.appendCall({
           callId,
@@ -493,10 +600,10 @@ export class NovelCoordinatorWorker {
       await this.appendCall({
         callId,
         runId,
-        agentName: NOVEL_COORDINATOR_AGENT.name,
-        agentVersion: NOVEL_COORDINATOR_AGENT.promptVersion,
+        agentName: NOVEL_COORDINATOR_AGENT_V1_1.name,
+        agentVersion: NOVEL_COORDINATOR_AGENT_V1_1.promptVersion,
         provider: metadata?.provider ?? this.provider.name,
-        model: metadata?.model ?? this.runner.resolveModel(NOVEL_COORDINATOR_AGENT),
+        model: metadata?.model ?? this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_1),
         promptTokens: metadata?.usage.promptTokens ?? 0,
         completionTokens: metadata?.usage.completionTokens ?? 0,
         latencyMs: metadata?.latencyMs ?? Math.max(0, Math.round(performance.now() - startedAt)),
@@ -564,23 +671,27 @@ export class NovelCoordinatorWorker {
     return (tokens._sum.promptTokens ?? 0) + (tokens._sum.completionTokens ?? 0);
   }
 
-  private actionSignature(action: NovelCoordinatorAction): string {
+  private actionSignature(action: NovelCoordinatorActionV1_1): string {
     return hashTaskRequest({
       chapterId: null,
       taskType: 'novel.coordinator.action',
       inputSnapshot: {
         action: action.action,
+        tool: action.tool,
         question: action.input.question,
         options: action.input.options,
         finishReason: action.input.finishReason,
+        focus: action.input.focus,
+        artifactId: action.input.artifactId,
+        revisionNo: action.input.revisionNo,
       },
       provider: this.provider.name,
-      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT),
+      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_1),
       maxAttempts: this.maxAttempts,
     });
   }
 
-  private stepInputHash(action: NovelCoordinatorAction | null, errorCode: string): string {
+  private stepInputHash(action: NovelCoordinatorActionV1_1 | null, errorCode: string): string {
     return hashTaskRequest({
       chapterId: null,
       taskType: 'novel.coordinator.step',
@@ -589,66 +700,123 @@ export class NovelCoordinatorWorker {
           ? { errorCode }
           : {
               action: action.action,
+              tool: action.tool,
               question: action.input.question,
               options: action.input.options,
               finishReason: action.input.finishReason,
+              focus: action.input.focus,
+              artifactId: action.input.artifactId,
+              revisionNo: action.input.revisionNo,
             },
       provider: this.provider.name,
-      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT),
+      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_1),
       maxAttempts: this.maxAttempts,
     });
   }
 
-  private async commitSuccess(
+  /**
+   * 唯一成功提交路径：工具已在同一事务写入 artifact，这里只更新 run 与 step。
+   *
+   * 条件 UPDATE 再校验一次数据库时钟租约与状态版本，防止事务外的抢锁
+   * 造成 step / run 覆盖。
+   */
+  private async updateRunAndStep(
+    tx: Prisma.TransactionClient,
     run: ClaimedNovelRun,
     fresh: RunExecutionState,
-    action: NovelCoordinatorAction,
-    result: NovelToolResult,
+    action: NovelCoordinatorActionV1_1,
+    result: NovelToolCommitResult,
   ): Promise<void> {
     const nextStatus = result.status;
     const stepNo = fresh.step_count + 1;
 
-    await this.db.$transaction(async (tx) => {
-      const updated = await tx.$queryRaw<{ id: string }[]>`
-        UPDATE "novel_runs"
-        SET "status" = ${nextStatus},
-            "state_summary" = ${JSON.stringify(result.stateSummary)}::jsonb,
-            "state_version" = "state_version" + 1,
-            "current_goal" = ${action.objective},
-            "last_decision_summary" = ${action.decisionSummary},
-            "step_count" = "step_count" + 1,
-            "locked_by" = NULL,
-            "lease_until" = NULL,
-            "heartbeat_at" = NULL,
-            "completed_at" = CASE
-              WHEN ${nextStatus} IN ('completed', 'failed', 'cancelled') THEN clock_timestamp()
-              ELSE NULL
-            END,
-            "updated_at" = clock_timestamp()
-        WHERE "id" = ${run.id}::uuid
-          AND "status" = 'running'
-          AND "locked_by" = ${this.workerId}
-          AND "state_version" = ${fresh.state_version}
-          AND "cancel_requested_at" IS NULL
-          AND "lease_until" > clock_timestamp()
-        RETURNING "id"
-      `;
-      if (updated.length === 0) {
-        throw new CommitAborted('lease-lost');
-      }
-      await tx.novelRunStep.create({
-        data: {
-          runId: run.id,
-          stepNo,
-          decision: action as unknown as Prisma.InputJsonValue,
-          toolName: action.action,
-          inputHash: this.stepInputHash(action, ''),
-          outputSummary: result.outputSummary as unknown as Prisma.InputJsonValue,
-          status: 'succeeded',
-          errorCode: null,
-        },
-      });
+    const updated = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE "novel_runs"
+      SET "status" = ${nextStatus},
+          "state_summary" = ${JSON.stringify(result.stateSummary)}::jsonb,
+          "state_version" = "state_version" + 1,
+          "current_goal" = ${action.objective},
+          "last_decision_summary" = ${action.decisionSummary},
+          "step_count" = "step_count" + 1,
+          "locked_by" = NULL,
+          "lease_until" = NULL,
+          "heartbeat_at" = NULL,
+          "completed_at" = CASE
+            WHEN ${nextStatus} IN ('completed', 'failed', 'cancelled') THEN clock_timestamp()
+            ELSE NULL
+          END,
+          "updated_at" = clock_timestamp()
+      WHERE "id" = ${run.id}::uuid
+        AND "status" = 'running'
+        AND "locked_by" = ${this.workerId}
+        AND "state_version" = ${fresh.state_version}
+        AND "cancel_requested_at" IS NULL
+        AND "lease_until" > clock_timestamp()
+      RETURNING "id"
+    `;
+    if (updated.length === 0) {
+      throw new CommitAborted('lease-lost');
+    }
+    await tx.novelRunStep.create({
+      data: {
+        runId: run.id,
+        stepNo,
+        decision: action as unknown as Prisma.InputJsonValue,
+        toolName: action.tool,
+        inputHash: this.stepInputHash(action, ''),
+        outputSummary: result.outputSummary as unknown as Prisma.InputJsonValue,
+        status: 'succeeded',
+        errorCode: null,
+      },
     });
+  }
+
+  /** 读取 run 当前 concept 候选的最小状态（不存在返回 null）。 */
+  private async loadConceptArtifact(runId: string): Promise<NovelStateArtifactRef | null> {
+    const artifact = await this.db.novelArtifact.findUnique({
+      where: {
+        runId_artifactType: { runId, artifactType: NOVEL_ARTIFACT_TYPE_CONCEPT },
+      },
+      select: { id: true, status: true, currentRevision: true },
+    });
+    if (artifact === null) {
+      return null;
+    }
+    return {
+      artifactId: artifact.id,
+      status: artifact.status as NovelStateArtifactRef['status'],
+      revisionNo: artifact.currentRevision,
+    };
+  }
+
+  private outcomeOfStatus(status: NovelToolCommitResult['status']): NovelRunOutcome {
+    switch (status) {
+      case 'queued':
+        return 'queued';
+      case 'waiting_user':
+        return 'waiting_user';
+      case 'waiting_approval':
+        return 'waiting_approval';
+      case 'completed':
+        return 'completed';
+      case 'failed':
+        return 'failed';
+      case 'cancelled':
+        return 'cancelled';
+      default:
+        return 'failed';
+    }
+  }
+
+  /** 工具边界错误码：AuthError / WorkflowError 保留稳定码，其余一律内部错误。 */
+  private toolErrorCode(error: unknown): string {
+    if (error instanceof AuthError) {
+      return error.code;
+    }
+    if (error instanceof WorkflowError) {
+      return error.code;
+    }
+    return 'WORKFLOW_INTERNAL_ERROR';
   }
 
   private async commitFailure(

@@ -19,7 +19,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { AuthError } from '@novel/auth';
 import type { Prisma, PrismaClient } from '@novel/db';
-import { normalizeUuid } from '@novel/works';
+import { isUuid, normalizeUuid } from '@novel/works';
 
 import { AgentInputInvalidError, AgentOutputInvalidError, AgentRunner } from '../agent.js';
 import { WorkflowError } from '../errors.js';
@@ -71,8 +71,33 @@ export interface CreateConceptCandidateInput {
   readonly runId: unknown;
   readonly sourceStepId?: unknown;
   readonly provider: ModelProvider;
+  /** 可选的本轮作者重点；缺省沿用最近一次回答。 */
+  readonly focus?: string | null;
   /** 仅测试注入；生产默认 60 秒硬超时。 */
   readonly modelCallTimeoutMs?: number;
+}
+
+/**
+ * 模型调用前快照 + 已通过校验的候选内容。
+ *
+ * 这是"模型调用"与"业务提交"之间的唯一交接物：它只含安全摘要、
+ * 内容哈希与调用前观察到的版本号，不携带 prompt / 原始响应 / Key。
+ */
+export interface PreparedConceptCandidate {
+  readonly runId: string;
+  readonly runStateVersion: number;
+  readonly artifactIdSnapshot: string | null;
+  readonly artifactStatusSnapshot: NovelArtifactStatus | null;
+  readonly artifactRevisionSnapshot: number | null;
+  readonly sourceStepId: string | null;
+  readonly content: NovelConceptOutput;
+  readonly contentHash: string;
+}
+
+export interface CommitConceptCandidateInput {
+  readonly authorId: string;
+  readonly runId: unknown;
+  readonly prepared: PreparedConceptCandidate;
 }
 
 export interface CreateConceptCandidateResult {
@@ -127,6 +152,17 @@ interface LockedArtifactRow {
   readonly id: string;
   readonly status: string;
   readonly current_revision: number;
+}
+
+/**
+ * 公开读取 / 决策接口把畸形 id 与"不存在 / 他人资源"统一成 404，
+ * 避免通过错误码探测资源是否存在（与 C1-A 读取 run 一致）。
+ */
+function normalizeLookupUuid(value: unknown): string {
+  if (!isUuid(value)) {
+    throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+  }
+  return value.toLowerCase();
 }
 
 function normalizeRevisionNo(value: unknown): number {
@@ -304,15 +340,15 @@ async function callConceptAgent(
 }
 
 /**
- * 生成新的 Concept 候选 revision。
+ * 模型调用阶段：只读快照 + 实际模型调用 + 立即写脱敏调用遥测。
  *
- * 幂等：与当前 draft revision 内容一致时不新增 revision，返回 `deduplicated: true`。
- * Fence：模型调用前后各校验一次 run / artifact 状态；旧 Worker 晚返回不会覆盖新 revision。
+ * 不开启长事务；返回的 `PreparedConceptCandidate` 不携带 prompt / 原始响应 / Key，
+ * 供 Runtime 在单步事务里提交，或由 `createConceptCandidate` 直接复用。
  */
-export async function createConceptCandidate(
+export async function prepareConceptCandidate(
   db: PrismaClient,
   input: CreateConceptCandidateInput,
-): Promise<CreateConceptCandidateResult> {
+): Promise<PreparedConceptCandidate> {
   const runId = normalizeUuid(input.runId, 'runId');
   const sourceStepId =
     input.sourceStepId === undefined || input.sourceStepId === null
@@ -331,6 +367,12 @@ export async function createConceptCandidate(
     input.modelCallTimeoutMs > 0
       ? input.modelCallTimeoutMs
       : DEFAULT_CONCEPT_CALL_TIMEOUT_MS;
+
+  const focus =
+    typeof input.focus === 'string' && input.focus.trim() !== '' ? input.focus.trim() : null;
+  if (focus !== null && focus.length > 2000) {
+    throw new AuthError('VALIDATION_FAILED', 'focus 最多 2000 字');
+  }
 
   // 1) 调用前快照：只读，不持有长事务。
   const run = await db.novelRun.findFirst({
@@ -378,7 +420,7 @@ export async function createConceptCandidate(
   const modelInput: NovelConceptInput = {
     requestText: run.requestText,
     knownFacts: summary.knownFacts,
-    authorFocus: summary.latestAnswer,
+    authorFocus: focus ?? summary.latestAnswer,
   };
 
   const callId = randomUUID();
@@ -427,138 +469,180 @@ export async function createConceptCandidate(
     throw error;
   }
 
-  const contentHash = contentHashOf(content);
+  return {
+    runId,
+    runStateVersion: run.stateVersion,
+    artifactIdSnapshot: snapshot?.id ?? null,
+    artifactStatusSnapshot: snapshot === null ? null : (snapshot.status as NovelArtifactStatus),
+    artifactRevisionSnapshot: snapshot?.currentRevision ?? null,
+    sourceStepId,
+    content,
+    contentHash: contentHashOf(content),
+  };
+}
 
-  // 3) 业务提交：run + artifact 双锁，重新校验快照后写 revision。
-  return db.$transaction(async (tx) => {
-    const lockedRun = await lockRun(tx, runId, input.authorId);
-    if (lockedRun === null) {
-      throw new AuthError('NOVEL_RUN_NOT_FOUND');
-    }
-    if (isNovelTerminalStatus(lockedRun.status) || !isConceptActiveRunStatus(lockedRun.status)) {
-      throw new AuthError('NOVEL_RUN_INVALID_STATE');
-    }
+/**
+ * 业务提交阶段：run + artifact 双锁，重新校验调用前快照后写 revision。
+ *
+ * 必须由调用方在**包含 step / run 更新的同一事务**里执行；
+ * Runtime 在此前已用数据库时钟完成 worker 租约 fence。
+ */
+export async function commitConceptCandidate(
+  tx: Prisma.TransactionClient,
+  input: CommitConceptCandidateInput,
+): Promise<CreateConceptCandidateResult> {
+  const runId = normalizeUuid(input.runId, 'runId');
+  const prepared = input.prepared;
+  if (prepared.runId !== runId) {
+    throw new AuthError('VALIDATION_FAILED', 'prepared 与 runId 不一致');
+  }
 
-    const existing = await lockConceptArtifact(tx, runId);
-    if (existing?.status === 'approved') {
-      throw new AuthError('NOVEL_ARTIFACT_ALREADY_APPROVED');
-    }
-    if (existing?.status === 'pending_approval') {
-      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-    }
+  const lockedRun = await lockRun(tx, runId, input.authorId);
+  if (lockedRun === null) {
+    throw new AuthError('NOVEL_RUN_NOT_FOUND');
+  }
+  if (isNovelTerminalStatus(lockedRun.status) || !isConceptActiveRunStatus(lockedRun.status)) {
+    throw new AuthError('NOVEL_RUN_INVALID_STATE');
+  }
 
-    if (lockedRun.state_version !== run.stateVersion && existing?.status !== 'approved') {
-      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-    }
+  const existing = await lockConceptArtifact(tx, runId);
+  if (existing?.status === 'approved') {
+    throw new AuthError('NOVEL_ARTIFACT_ALREADY_APPROVED');
+  }
+  if (existing?.status === 'pending_approval') {
+    throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+  }
+  if (lockedRun.state_version !== prepared.runStateVersion) {
+    throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+  }
 
-    if (existing !== null) {
-      const currentRevision = await tx.novelArtifactRevision.findUnique({
-        where: {
-          artifactId_revisionNo: {
-            artifactId: existing.id,
-            revisionNo: existing.current_revision,
-          },
-        },
-        select: { content: true },
-      });
-
-      // 同内容幂等：旧 Worker 晚返回相同内容时返回现有 revision，不覆盖状态。
-      if (
-        existing.status === 'draft' &&
-        currentRevision !== null &&
-        contentHashOf(currentRevision.content) === contentHash
-      ) {
-        return {
+  if (existing !== null) {
+    const currentRevision = await tx.novelArtifactRevision.findUnique({
+      where: {
+        artifactId_revisionNo: {
           artifactId: existing.id,
-          runId,
-          status: statusOf(existing.status),
-          currentRevision: existing.current_revision,
           revisionNo: existing.current_revision,
-          deduplicated: true,
-        };
-      }
-
-      if (
-        snapshot === null ||
-        snapshot.id !== existing.id ||
-        snapshot.status !== existing.status ||
-        snapshot.currentRevision !== existing.current_revision
-      ) {
-        throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-      }
-    } else if (snapshot !== null) {
-      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-    }
-
-    const jsonContent = content as unknown as Prisma.InputJsonValue;
-    if (existing === null) {
-      const artifactId = randomUUID();
-      await tx.novelArtifact.create({
-        data: {
-          id: artifactId,
-          runId,
-          authorId: input.authorId,
-          workId: null,
-          artifactType: NOVEL_ARTIFACT_TYPE_CONCEPT,
-          status: 'draft',
-          currentRevision: 1,
         },
-      });
-      await tx.novelArtifactRevision.create({
-        data: {
-          artifactId,
-          runId,
-          authorId: input.authorId,
-          revisionNo: 1,
-          schemaVersion: NOVEL_CONCEPT_SCHEMA_VERSION,
-          content: jsonContent,
-          sourceAgent: NOVEL_CONCEPT_AGENT.name,
-          sourceAgentVersion: NOVEL_CONCEPT_AGENT.promptVersion,
-          sourceStepId,
-        },
-      });
+      },
+      select: { content: true },
+    });
+
+    // 同内容幂等：旧 Worker 晚返回相同内容时返回现有 revision，不覆盖状态。
+    if (
+      existing.status === 'draft' &&
+      currentRevision !== null &&
+      contentHashOf(currentRevision.content) === prepared.contentHash
+    ) {
       return {
-        artifactId,
+        artifactId: existing.id,
         runId,
-        status: 'draft' as const,
-        currentRevision: 1,
-        revisionNo: 1,
-        deduplicated: false,
+        status: statusOf(existing.status),
+        currentRevision: existing.current_revision,
+        revisionNo: existing.current_revision,
+        deduplicated: true,
       };
     }
 
-    const nextRevision = existing.current_revision + 1;
-    await tx.novelArtifactRevision.create({
+    if (
+      prepared.artifactIdSnapshot === null ||
+      prepared.artifactIdSnapshot !== existing.id ||
+      prepared.artifactStatusSnapshot !== existing.status ||
+      prepared.artifactRevisionSnapshot !== existing.current_revision
+    ) {
+      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+    }
+  } else if (prepared.artifactIdSnapshot !== null) {
+    throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+  }
+
+  const jsonContent = prepared.content as unknown as Prisma.InputJsonValue;
+  if (existing === null) {
+    const artifactId = randomUUID();
+    await tx.novelArtifact.create({
       data: {
-        artifactId: existing.id,
+        id: artifactId,
         runId,
         authorId: input.authorId,
-        revisionNo: nextRevision,
+        workId: null,
+        artifactType: NOVEL_ARTIFACT_TYPE_CONCEPT,
+        status: 'draft',
+        currentRevision: 1,
+      },
+    });
+    await tx.novelArtifactRevision.create({
+      data: {
+        artifactId,
+        runId,
+        authorId: input.authorId,
+        revisionNo: 1,
         schemaVersion: NOVEL_CONCEPT_SCHEMA_VERSION,
         content: jsonContent,
         sourceAgent: NOVEL_CONCEPT_AGENT.name,
         sourceAgentVersion: NOVEL_CONCEPT_AGENT.promptVersion,
-        sourceStepId,
+        sourceStepId: prepared.sourceStepId,
       },
     });
-    await tx.novelArtifact.update({
-      where: { id: existing.id },
-      data: { currentRevision: nextRevision, status: 'draft' },
-    });
     return {
-      artifactId: existing.id,
+      artifactId,
       runId,
       status: 'draft' as const,
-      currentRevision: nextRevision,
-      revisionNo: nextRevision,
+      currentRevision: 1,
+      revisionNo: 1,
       deduplicated: false,
     };
+  }
+
+  const nextRevision = existing.current_revision + 1;
+  await tx.novelArtifactRevision.create({
+    data: {
+      artifactId: existing.id,
+      runId,
+      authorId: input.authorId,
+      revisionNo: nextRevision,
+      schemaVersion: NOVEL_CONCEPT_SCHEMA_VERSION,
+      content: jsonContent,
+      sourceAgent: NOVEL_CONCEPT_AGENT.name,
+      sourceAgentVersion: NOVEL_CONCEPT_AGENT.promptVersion,
+      sourceStepId: prepared.sourceStepId,
+    },
   });
+  await tx.novelArtifact.update({
+    where: { id: existing.id },
+    data: { currentRevision: nextRevision, status: 'draft' },
+  });
+  return {
+    artifactId: existing.id,
+    runId,
+    status: 'draft' as const,
+    currentRevision: nextRevision,
+    revisionNo: nextRevision,
+    deduplicated: false,
+  };
 }
 
-/** 申请作者确认：draft → pending_approval，run → waiting_approval。 */
-export async function requestConceptApproval(
+/**
+ * 生成新的 Concept 候选 revision。
+ *
+ * 幂等：与当前 draft revision 内容一致时不新增 revision，返回 `deduplicated: true`。
+ * Fence：模型调用前后各校验一次 run / artifact 状态；旧 Worker 晚返回不会覆盖新 revision。
+ */
+export async function createConceptCandidate(
   db: PrismaClient,
+  input: CreateConceptCandidateInput,
+): Promise<CreateConceptCandidateResult> {
+  const prepared = await prepareConceptCandidate(db, input);
+  return db.$transaction((tx) => commitConceptCandidate(tx, { ...input, prepared }));
+}
+
+/**
+ * 申请确认的业务提交：draft → pending_approval。
+ *
+ * 不在此处更新 run 状态：Runtime 会在包含 step 的同一事务里把 run
+ * 置为 `waiting_approval`，避免 Runtime 与 API 出现两套状态迁移。
+ * 独立调用方（`requestConceptApproval`）负责把自己的 run 更新补齐。
+ */
+export async function commitConceptApproval(
+  tx: Prisma.TransactionClient,
   input: RequestConceptApprovalInput,
 ): Promise<ConceptApprovalResult> {
   const runId = normalizeUuid(input.runId, 'runId');
@@ -566,64 +650,72 @@ export async function requestConceptApproval(
   const revisionNo = normalizeRevisionNo(input.revisionNo);
   const expectedRunVersion = normalizeExpectedVersion(input.expectedRunVersion);
 
+  const lockedRun = await lockRun(tx, runId, input.authorId);
+  if (lockedRun === null) {
+    throw new AuthError('NOVEL_RUN_NOT_FOUND');
+  }
+  if (isNovelTerminalStatus(lockedRun.status) || !isConceptActiveRunStatus(lockedRun.status)) {
+    throw new AuthError('NOVEL_RUN_INVALID_STATE');
+  }
+
+  const artifact = await lockConceptArtifact(tx, runId);
+  if (artifact === null || artifact.id !== artifactId) {
+    throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+  }
+  if (artifact.status === 'approved') {
+    throw new AuthError('NOVEL_ARTIFACT_ALREADY_APPROVED');
+  }
+  if (artifact.status !== 'draft') {
+    throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+  }
+  if (artifact.current_revision !== revisionNo) {
+    throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+  }
+  if (lockedRun.state_version !== expectedRunVersion) {
+    throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
+  }
+
+  const revision = await tx.novelArtifactRevision.findUnique({
+    where: {
+      artifactId_revisionNo: { artifactId, revisionNo },
+    },
+    select: { id: true },
+  });
+  if (revision === null) {
+    throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+  }
+
+  await tx.novelArtifact.update({
+    where: { id: artifactId },
+    data: { status: 'pending_approval' },
+  });
+  return {
+    artifactId,
+    runId,
+    revisionNo,
+    status: 'pending_approval' as const,
+    runVersion: lockedRun.state_version + 1,
+  };
+}
+
+/** 申请作者确认：draft → pending_approval，run → waiting_approval。 */
+export async function requestConceptApproval(
+  db: PrismaClient,
+  input: RequestConceptApprovalInput,
+): Promise<ConceptApprovalResult> {
   return db.$transaction(async (tx) => {
-    const lockedRun = await lockRun(tx, runId, input.authorId);
-    if (lockedRun === null) {
-      throw new AuthError('NOVEL_RUN_NOT_FOUND');
-    }
-    if (isNovelTerminalStatus(lockedRun.status) || !isConceptActiveRunStatus(lockedRun.status)) {
-      throw new AuthError('NOVEL_RUN_INVALID_STATE');
-    }
-
-    const artifact = await lockConceptArtifact(tx, runId);
-    if (artifact === null || artifact.id !== artifactId) {
-      throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
-    }
-    if (artifact.status === 'approved') {
-      throw new AuthError('NOVEL_ARTIFACT_ALREADY_APPROVED');
-    }
-    if (artifact.status !== 'draft') {
-      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-    }
-    if (artifact.current_revision !== revisionNo) {
-      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-    }
-    if (lockedRun.state_version !== expectedRunVersion) {
-      throw new AuthError('NOVEL_ARTIFACT_VERSION_CONFLICT');
-    }
-
-    const revision = await tx.novelArtifactRevision.findUnique({
-      where: {
-        artifactId_revisionNo: { artifactId, revisionNo },
-      },
-      select: { id: true },
-    });
-    if (revision === null) {
-      throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
-    }
-
-    const runVersion = lockedRun.state_version + 1;
-    await tx.novelArtifact.update({
-      where: { id: artifactId },
-      data: { status: 'pending_approval' },
-    });
+    const result = await commitConceptApproval(tx, input);
     await tx.novelRun.update({
-      where: { id: runId },
+      where: { id: result.runId },
       data: {
         status: 'waiting_approval',
-        stateVersion: runVersion,
+        stateVersion: result.runVersion,
         lockedBy: null,
         leaseUntil: null,
         heartbeatAt: null,
       },
     });
-    return {
-      artifactId,
-      runId,
-      revisionNo,
-      status: 'pending_approval' as const,
-      runVersion,
-    };
+    return result;
   });
 }
 
@@ -638,8 +730,8 @@ export async function decideConceptArtifact(
   db: PrismaClient,
   input: DecideConceptArtifactInput,
 ): Promise<ConceptDecisionResult> {
-  const runId = normalizeUuid(input.runId, 'runId');
-  const artifactId = normalizeUuid(input.artifactId, 'artifactId');
+  const runId = normalizeLookupUuid(input.runId);
+  const artifactId = normalizeLookupUuid(input.artifactId);
   const revisionNo = normalizeRevisionNo(input.revisionNo);
   const expectedRunVersion = normalizeExpectedVersion(input.expectedRunVersion);
   const decision = normalizeDecision(input.decision);
@@ -742,6 +834,89 @@ export async function readConceptArtifact(
     async (tx) => {
       const artifact = await tx.novelArtifact.findFirst({
         where: { id: artifactId, runId, authorId: input.authorId },
+        select: {
+          id: true,
+          runId: true,
+          status: true,
+          currentRevision: true,
+        },
+      });
+      if (artifact === null) {
+        throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+      }
+
+      const revision = await tx.novelArtifactRevision.findUnique({
+        where: {
+          artifactId_revisionNo: {
+            artifactId: artifact.id,
+            revisionNo: artifact.currentRevision,
+          },
+        },
+        select: {
+          revisionNo: true,
+          schemaVersion: true,
+          content: true,
+          sourceAgent: true,
+          sourceAgentVersion: true,
+        },
+      });
+      if (revision === null) {
+        throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+      }
+
+      const decision = await tx.novelArtifactDecision.findUnique({
+        where: {
+          artifactId_revisionNo: {
+            artifactId: artifact.id,
+            revisionNo: artifact.currentRevision,
+          },
+        },
+        select: { decision: true, decidedAt: true },
+      });
+
+      return {
+        artifactId: artifact.id,
+        runId: artifact.runId,
+        status: statusOf(artifact.status),
+        currentRevision: artifact.currentRevision,
+        revisionNo: revision.revisionNo,
+        schemaVersion: revision.schemaVersion,
+        content: revision.content as unknown as NovelConceptOutput,
+        sourceAgent: revision.sourceAgent,
+        sourceAgentVersion: revision.sourceAgentVersion,
+        decision:
+          decision === null
+            ? null
+            : {
+                value: decision.decision as NovelArtifactDecisionValue,
+                decidedAt: decision.decidedAt.toISOString(),
+              },
+      };
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
+}
+
+/**
+ * 按 run 读取当前作者的 concept 候选。
+ *
+ * 与 `readConceptArtifact` 使用同一快照隔离；跨作者与不存在统一 404，
+ * 返回视图仍只含卡片允许的字段，不含 stateSummary / prompt / 租约 / step。
+ */
+export async function readConceptArtifactByRun(
+  db: PrismaClient,
+  input: { readonly authorId: string; readonly runId: unknown },
+): Promise<NovelConceptArtifactView> {
+  const runId = normalizeLookupUuid(input.runId);
+
+  return db.$transaction(
+    async (tx) => {
+      const artifact = await tx.novelArtifact.findFirst({
+        where: {
+          runId,
+          authorId: input.authorId,
+          artifactType: NOVEL_ARTIFACT_TYPE_CONCEPT,
+        },
         select: {
           id: true,
           runId: true,

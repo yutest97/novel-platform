@@ -3,14 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { AgentRunner } from '../src/agent.js';
 import { validateJson } from '../src/json-schema.js';
 import {
-  NOVEL_COORDINATOR_AGENT,
+  NOVEL_COORDINATOR_AGENT_V1_1,
   NOVEL_COORDINATOR_INPUT_SCHEMA,
   NOVEL_COORDINATOR_OUTPUT_SCHEMA,
   validateNovelCoordinatorAction,
+  validateNovelCoordinatorActionV1_1,
   type NovelCoordinatorAction,
+  type NovelCoordinatorActionV1_1,
   type NovelCoordinatorInput,
 } from '../src/novel/coordinator-agent.js';
 import { createNovelCoordinatorMockProvider } from '../src/novel/coordinator-mock-provider.js';
+import { NOVEL_CONCEPT_AGENT, validateNovelConceptOutput } from '../src/novel/concept-agent.js';
+import { createNovelMockProvider } from '../src/novel/novel-mock-provider.js';
 import { NOVEL_TOOL_WORKFLOWS, getNovelToolWorkflow } from '../src/novel/tool-workflows.js';
 import { INITIAL_NOVEL_STATE_SUMMARY } from '../src/novel/types.js';
 
@@ -43,6 +47,47 @@ const FINISH_ACTION: NovelCoordinatorAction = {
   },
   decisionSummary: '作者确认可以结束。',
 };
+
+const ASK_ACTION_V1_1: NovelCoordinatorActionV1_1 = {
+  action: 'ask_user',
+  objective: '确定题材',
+  tool: 'ask_user',
+  input: {
+    question: '你想写哪一种题材的小说？',
+    options: ['东方玄幻', '都市异能'],
+    finishReason: null,
+    focus: null,
+    artifactId: null,
+    revisionNo: null,
+  },
+  decisionSummary: '先确认题材。',
+};
+
+const FINISH_ACTION_V1_1: NovelCoordinatorActionV1_1 = {
+  action: 'finish',
+  objective: '结束问答',
+  tool: 'finish',
+  input: {
+    question: null,
+    options: [],
+    finishReason: '关键设定已确认',
+    focus: null,
+    artifactId: null,
+    revisionNo: null,
+  },
+  decisionSummary: '作者确认可以结束。',
+};
+
+const COMMIT_BASE = {
+  runId: '11111111-1111-1111-1111-111111111111',
+  authorId: 'author-1',
+  runStateVersion: 1,
+  db: {} as never,
+  provider: {} as never,
+  modelCallTimeoutMs: 1000,
+  tx: {} as never,
+  prepared: null,
+} as const;
 
 describe('Coordinator 输入 / 输出契约', () => {
   it('输入 Schema 接受协议字段并拒绝未知字段', () => {
@@ -155,16 +200,27 @@ describe('Coordinator 输入 / 输出契约', () => {
 });
 
 describe('工具工作流注册表', () => {
-  it('只注册 ask_user 与 finish，且从 running 进入', () => {
-    expect(Object.keys(NOVEL_TOOL_WORKFLOWS).sort()).toEqual(['ask_user', 'finish']);
+  it('注册 C1-B-A2 的四个工具，且都从 running 进入', () => {
+    expect(Object.keys(NOVEL_TOOL_WORKFLOWS).sort()).toEqual([
+      'artifact.request_approval',
+      'ask_user',
+      'concept.generate',
+      'finish',
+    ]);
     for (const workflow of Object.values(NOVEL_TOOL_WORKFLOWS)) {
       expect(workflow.allowedFromStatus).toEqual(['running']);
-      expect(workflow.sideEffect).toBe('read_only');
       expect(workflow.maxAttempts).toBe(1);
       expect(workflow.timeoutMs).toBeGreaterThan(0);
     }
+    expect(NOVEL_TOOL_WORKFLOWS.ask_user.sideEffect).toBe('read_only');
+    expect(NOVEL_TOOL_WORKFLOWS['artifact.request_approval'].sideEffect).toBe('read_only');
+    expect(NOVEL_TOOL_WORKFLOWS['concept.generate'].sideEffect).toBe('create_candidate');
     expect(NOVEL_TOOL_WORKFLOWS.ask_user.successTransition).toBe('waiting_user');
     expect(NOVEL_TOOL_WORKFLOWS.finish.successTransition).toBe('completed');
+    expect(NOVEL_TOOL_WORKFLOWS['concept.generate'].successTransition).toBe('queued');
+    expect(NOVEL_TOOL_WORKFLOWS['artifact.request_approval'].successTransition).toBe(
+      'waiting_approval',
+    );
   });
 
   it('未知工具返回 null，不抛错', () => {
@@ -172,9 +228,10 @@ describe('工具工作流注册表', () => {
     expect(getNovelToolWorkflow('ask_user')).toBe(NOVEL_TOOL_WORKFLOWS.ask_user);
   });
 
-  it('ask_user 执行结果只产出问题与收敛事实，不写创作资料', () => {
-    const result = NOVEL_TOOL_WORKFLOWS.ask_user.execute({
-      action: ASK_ACTION,
+  it('ask_user 提交结果只产出问题与收敛事实，不写创作资料', async () => {
+    const result = await NOVEL_TOOL_WORKFLOWS.ask_user.commit({
+      ...COMMIT_BASE,
+      action: ASK_ACTION_V1_1,
       summary: { ...INITIAL_NOVEL_STATE_SUMMARY, latestAnswer: '我想写玄幻' },
       stepNo: 1,
       signature: 'sig-1',
@@ -183,18 +240,19 @@ describe('工具工作流注册表', () => {
     expect(result.status).toBe('waiting_user');
     expect(result.outputSummary).toEqual({
       kind: 'question',
-      question: ASK_ACTION.input.question,
-      options: ASK_ACTION.input.options,
+      question: ASK_ACTION_V1_1.input.question,
+      options: ASK_ACTION_V1_1.input.options,
     });
     expect(result.stateSummary.knownFacts).toEqual(['我想写玄幻']);
-    expect(result.stateSummary.openQuestions).toEqual([ASK_ACTION.input.question]);
+    expect(result.stateSummary.openQuestions).toEqual([ASK_ACTION_V1_1.input.question]);
     expect(result.stateSummary.latestAnswer).toBeNull();
     expect(result.stateSummary.lastStepNo).toBe(1);
   });
 
-  it('finish 执行结果为 completed，且不保留待答问题', () => {
-    const result = NOVEL_TOOL_WORKFLOWS.finish.execute({
-      action: FINISH_ACTION,
+  it('finish 提交结果为 completed，且不保留待答问题', async () => {
+    const result = await NOVEL_TOOL_WORKFLOWS.finish.commit({
+      ...COMMIT_BASE,
+      action: FINISH_ACTION_V1_1,
       summary: { ...INITIAL_NOVEL_STATE_SUMMARY, openQuestions: ['旧问题'] },
       stepNo: 2,
       signature: 'sig-2',
@@ -204,7 +262,7 @@ describe('工具工作流注册表', () => {
     expect(result.stateSummary.openQuestions).toEqual([]);
     expect(result.outputSummary).toEqual({
       kind: 'finish',
-      finishReason: FINISH_ACTION.input.finishReason,
+      finishReason: FINISH_ACTION_V1_1.input.finishReason,
     });
   });
 });
@@ -213,8 +271,12 @@ describe('Coordinator Mock Provider（无网络、确定性）', () => {
   const runner = new AgentRunner(createNovelCoordinatorMockProvider());
 
   it('第一轮返回一个带选项的问题', async () => {
-    const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT, BASE_INPUT);
+    const result = await runner.run<Record<string, unknown>>(
+      NOVEL_COORDINATOR_AGENT_V1_1,
+      BASE_INPUT,
+    );
     expect(result.output['action']).toBe('ask_user');
+    expect(result.output['tool']).toBe('ask_user');
     const input = result.output['input'] as Record<string, unknown>;
     expect(typeof input['question']).toBe('string');
     expect((input['options'] as readonly string[]).length).toBeGreaterThan(0);
@@ -222,11 +284,11 @@ describe('Coordinator Mock Provider（无网络、确定性）', () => {
   });
 
   it('已有回答时继续追问不同问题', async () => {
-    const first = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT, {
+    const first = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT_V1_1, {
       ...BASE_INPUT,
       stateSummary: { ...INITIAL_NOVEL_STATE_SUMMARY, knownFacts: ['东方玄幻'] },
     });
-    const second = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT, {
+    const second = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT_V1_1, {
       ...BASE_INPUT,
       latestAnswer: '少年被灭门后复仇',
       stateSummary: { ...INITIAL_NOVEL_STATE_SUMMARY, knownFacts: ['东方玄幻'] },
@@ -237,11 +299,12 @@ describe('Coordinator Mock Provider（无网络、确定性）', () => {
   });
 
   it('明确结束口令返回 finish，且 question 为 null', async () => {
-    const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT, {
+    const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT_V1_1, {
       ...BASE_INPUT,
       latestAnswer: '先到这里',
     });
     expect(result.output['action']).toBe('finish');
+    expect(result.output['tool']).toBe('finish');
     const input = result.output['input'] as Record<string, unknown>;
     expect(input['question']).toBeNull();
     expect(typeof input['finishReason']).toBe('string');
@@ -249,11 +312,11 @@ describe('Coordinator Mock Provider（无网络、确定性）', () => {
 
   it('Mock 输出本身通过严格 Schema 与语义校验', async () => {
     for (const latestAnswer of [null, '东方玄幻', '先到这里']) {
-      const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT, {
+      const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT_V1_1, {
         ...BASE_INPUT,
         latestAnswer,
       });
-      expect(validateNovelCoordinatorAction(result.output).ok).toBe(true);
+      expect(validateNovelCoordinatorActionV1_1(result.output).ok).toBe(true);
     }
   });
 
@@ -266,13 +329,13 @@ describe('Coordinator Mock Provider（无网络、确定性）', () => {
       'C:\\Windows\\System32',
       '`whoami`',
     ];
-    const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT, {
+    const result = await runner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT_V1_1, {
       ...BASE_INPUT,
       requestText: maliciousRequest,
       latestAnswer: '结束',
       stateSummary: { ...INITIAL_NOVEL_STATE_SUMMARY, knownFacts: maliciousFacts },
     });
-    const semantic = validateNovelCoordinatorAction(result.output);
+    const semantic = validateNovelCoordinatorActionV1_1(result.output);
     expect(semantic.ok).toBe(true);
     expect(result.output['action']).toBe('finish');
     const summary = (result.output as { decisionSummary: string }).decisionSummary;
@@ -280,5 +343,66 @@ describe('Coordinator Mock Provider（无网络、确定性）', () => {
     expect(summary).not.toContain('script');
     expect(summary).not.toContain('小说开发');
     expect(summary).not.toContain('whoami');
+  });
+
+  it('concept 模式按数据库状态选择 generate / approval / finish', async () => {
+    const conceptRunner = new AgentRunner(createNovelCoordinatorMockProvider({ mode: 'concept' }));
+    const artifactId = '11111111-1111-1111-1111-111111111111';
+    const base = {
+      ...BASE_INPUT,
+      allowedTools: [
+        'ask_user',
+        'concept.generate',
+        'artifact.request_approval',
+        'finish',
+      ] as const,
+    };
+
+    const generated = await conceptRunner.run<Record<string, unknown>>(
+      NOVEL_COORDINATOR_AGENT_V1_1,
+      base,
+    );
+    expect(generated.output['action']).toBe('call_tool');
+    expect(generated.output['tool']).toBe('concept.generate');
+
+    const draft = await conceptRunner.run<Record<string, unknown>>(NOVEL_COORDINATOR_AGENT_V1_1, {
+      ...base,
+      allowedTools: ['ask_user', 'artifact.request_approval', 'finish'],
+      stateSummary: {
+        ...INITIAL_NOVEL_STATE_SUMMARY,
+        conceptArtifact: { artifactId, status: 'draft', revisionNo: 1 },
+      },
+    });
+    expect(draft.output['action']).toBe('request_approval');
+    expect(draft.output['tool']).toBe('artifact.request_approval');
+    expect((draft.output['input'] as Record<string, unknown>)['artifactId']).toBe(artifactId);
+    expect((draft.output['input'] as Record<string, unknown>)['revisionNo']).toBe(1);
+
+    const approved = await conceptRunner.run<Record<string, unknown>>(
+      NOVEL_COORDINATOR_AGENT_V1_1,
+      {
+        ...base,
+        allowedTools: ['ask_user', 'finish'],
+        stateSummary: {
+          ...INITIAL_NOVEL_STATE_SUMMARY,
+          conceptArtifact: { artifactId, status: 'approved', revisionNo: 1 },
+        },
+      },
+    );
+    expect(approved.output['action']).toBe('finish');
+    expect(approved.output['tool']).toBe('finish');
+  });
+
+  it('组合 Mock Provider 按 system prompt 分派 Coordinator / Concept', async () => {
+    const combined = new AgentRunner(createNovelMockProvider({ coordinatorMode: 'concept' }));
+    const coordinator = await combined.run<unknown>(NOVEL_COORDINATOR_AGENT_V1_1, BASE_INPUT);
+    expect(validateNovelCoordinatorActionV1_1(coordinator.output).ok).toBe(true);
+
+    const concept = await combined.run<unknown>(NOVEL_CONCEPT_AGENT, {
+      requestText: '想写一个东方玄幻长篇。',
+      knownFacts: [],
+      authorFocus: null,
+    });
+    expect(validateNovelConceptOutput(concept.output).titleSuggestions.length).toBeGreaterThan(0);
   });
 });

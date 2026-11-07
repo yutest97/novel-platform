@@ -15,7 +15,7 @@ import {
   createChapterReviewWorkflow,
   createChapterSummaryWorkflow,
   createModelProvider,
-  createNovelCoordinatorMockProvider,
+  createNovelMockProvider,
   NovelCoordinatorWorker,
   readProviderConfig,
   WorkflowKernel,
@@ -65,13 +65,13 @@ export function createWorkerRuntime(
         ? createChapterMockProvider()
         : createModelProvider(providerConfig);
 
-  // C1-A：Coordinator 只做语义决策，Mock 输出必须符合 Coordinator Schema，
-  // 因此与章节流水线的 Mock 分开构造；真实 Provider 复用同一配置。
+  // C1-B-A2：小说侧 Mock 需要同时承载 Coordinator 与 Concept；
+  // 组合 Provider 按 Agent system prompt 身份分派，不依赖调用顺序或全局计数。
   const novelProvider =
     deps.createNovelProvider !== undefined
       ? deps.createNovelProvider(providerConfig)
       : providerConfig.kind === 'mock'
-        ? createNovelCoordinatorMockProvider()
+        ? createNovelMockProvider()
         : createModelProvider(providerConfig);
 
   const registry = new WorkflowRegistry();

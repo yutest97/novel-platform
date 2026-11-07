@@ -1,32 +1,70 @@
 /**
- * C1-A：Coordinator 可用工具的最小确定性工作流描述。
+ * C1-B-A2：Coordinator 受控工具工作流。
  *
- * 工具不是任意函数：
- * - 每个工具声明可从哪些状态进入、输入 Schema、成功迁移、副作用等级与超时；
- * - `execute` 只把通过校验的 action 换算成「安全输出摘要 + 下一状态摘要」；
- * - Runtime 负责状态迁移、预算、租约、熔断与落库，工具本身不碰数据库。
+ * 每个工具声明：
+ * - 允许进入的 run 状态、输入 Schema、成功迁移、副作用等级与超时；
+ * - `prepare`：在**事务外**完成必要模型调用（只有 concept.generate）；
+ * - `commit`：在 Runtime 打开的**单步事务**里写 artifact / 版本，并与 step / run
+ *   状态更新一起提交。
  *
- * C1-A 只注册 `ask_user` / `finish`；`waiting_approval` 留给后续阶段。
+ * 边界：
+ * - 工具不决定下一步，只执行 Coordinator 已选择、Runtime 已校验的动作；
+ * - 工具提交必须经过 Runtime 的 run 行锁、数据库时钟租约 fence 与版本校验；
+ * - approved 是终态，Concept 不允许继续生成；rejected 允许新 revision；
+ * - 任何路径都不创建 Work、章节或正文。
  */
 
-import type { JsonSchema } from '../json-schema.js';
-import type { NovelCoordinatorAction } from './coordinator-agent.js';
-import type { NovelRunStateSummary, NovelRunStatus, NovelToolName } from './types.js';
+import type { Prisma, PrismaClient } from '@novel/db';
 
-/** 工具副作用等级（C1-A 两个工具都不产生创作资料）。 */
+import { WorkflowError } from '../errors.js';
+import type { JsonSchema } from '../json-schema.js';
+import type { ModelProvider } from '../model-types.js';
+import type { NovelCoordinatorActionV1_1 } from './coordinator-agent.js';
+import {
+  commitConceptApproval,
+  commitConceptCandidate,
+  prepareConceptCandidate,
+  type PreparedConceptCandidate,
+} from './concept-service.js';
+import type {
+  NovelRunStateSummary,
+  NovelRunStatus,
+  NovelStateArtifactRef,
+  NovelToolName,
+} from './types.js';
+
+/** 工具副作用等级。 */
 export type NovelToolSideEffect = 'read_only' | 'create_candidate' | 'external_cost';
 
-/** 工具执行上下文：只含已校验的 action 与运行时摘要。 */
+/** 工具执行上下文：已校验的 action + 运行时摘要 + 受控依赖。 */
 export interface NovelToolContext {
-  readonly action: NovelCoordinatorAction;
+  readonly action: NovelCoordinatorActionV1_1;
   readonly summary: NovelRunStateSummary;
   readonly stepNo: number;
   readonly signature: string;
   readonly repeatCount: number;
+  readonly runId: string;
+  readonly authorId: string;
+  readonly runStateVersion: number;
+  readonly db: PrismaClient;
+  readonly provider: ModelProvider;
+  readonly modelCallTimeoutMs: number;
 }
 
-/** 工具执行结果：下一状态、安全输出摘要与下一轮调度摘要。 */
-export interface NovelToolResult {
+/** 事务外准备结果：安全输出摘要 + 提交所需的不透明数据。 */
+export interface NovelToolPrepared {
+  readonly outputSummary: Record<string, unknown>;
+  readonly data: unknown;
+}
+
+/** 事务内提交上下文。 */
+export interface NovelToolCommitContext extends NovelToolContext {
+  readonly tx: Prisma.TransactionClient;
+  readonly prepared: NovelToolPrepared | null;
+}
+
+/** 工具提交结果：下一状态、安全输出摘要与下一轮调度摘要。 */
+export interface NovelToolCommitResult {
   readonly status: NovelRunStatus;
   readonly outputSummary: Record<string, unknown>;
   readonly stateSummary: NovelRunStateSummary;
@@ -41,12 +79,18 @@ export interface NovelToolWorkflow {
   readonly sideEffect: NovelToolSideEffect;
   readonly maxAttempts: number;
   readonly timeoutMs: number;
-  readonly execute: (context: NovelToolContext) => NovelToolResult;
+  readonly prepare?: (context: NovelToolContext) => Promise<NovelToolPrepared>;
+  readonly commit: (
+    context: NovelToolCommitContext,
+  ) => Promise<NovelToolCommitResult> | NovelToolCommitResult;
 }
 
 const MAX_KNOWN_FACTS = 6;
 
-function baseNextSummary(context: NovelToolContext): NovelRunStateSummary {
+function nextSummary(
+  context: NovelToolContext,
+  patch: Partial<NovelRunStateSummary> = {},
+): NovelRunStateSummary {
   return {
     ...context.summary,
     openQuestions: [],
@@ -55,13 +99,12 @@ function baseNextSummary(context: NovelToolContext): NovelRunStateSummary {
     lastActionSignature: context.signature,
     repeatCount: context.repeatCount,
     lastStepNo: context.stepNo,
+    ...patch,
   };
 }
 
 /**
  * `ask_user`：只写待答问题，不写任何人物 / 世界观 / 大纲资料。
- *
- * 作者此前的回答在这里收敛成短事实，供下一轮 Coordinator 决策。
  */
 const ASK_USER_WORKFLOW: NovelToolWorkflow = {
   name: 'ask_user',
@@ -84,13 +127,12 @@ const ASK_USER_WORKFLOW: NovelToolWorkflow = {
   sideEffect: 'read_only',
   maxAttempts: 1,
   timeoutMs: 60_000,
-  execute: (context) => {
+  commit: (context) => {
     const question = context.action.input.question ?? '';
     const knownFacts =
       context.summary.latestAnswer === null
         ? context.summary.knownFacts
         : [...context.summary.knownFacts, context.summary.latestAnswer].slice(-MAX_KNOWN_FACTS);
-    const next = baseNextSummary(context);
     return {
       status: 'waiting_user',
       outputSummary: {
@@ -98,11 +140,10 @@ const ASK_USER_WORKFLOW: NovelToolWorkflow = {
         question,
         options: [...context.action.input.options],
       },
-      stateSummary: {
-        ...next,
+      stateSummary: nextSummary(context, {
         knownFacts,
         openQuestions: question === '' ? [] : [question],
-      },
+      }),
     };
   },
 };
@@ -125,22 +166,157 @@ const FINISH_WORKFLOW: NovelToolWorkflow = {
   sideEffect: 'read_only',
   maxAttempts: 1,
   timeoutMs: 60_000,
-  execute: (context) => {
-    const next = baseNextSummary(context);
+  commit: (context) => ({
+    status: 'completed',
+    outputSummary: {
+      kind: 'finish',
+      finishReason: context.action.input.finishReason ?? '',
+    },
+    stateSummary: nextSummary(context),
+  }),
+};
+
+function conceptArtifactRef(
+  artifactId: string,
+  status: NovelStateArtifactRef['status'],
+  revisionNo: number,
+): NovelStateArtifactRef {
+  return { artifactId, status, revisionNo };
+}
+
+function isPreparedConcept(data: unknown): data is PreparedConceptCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedConceptCandidate).runId === 'string' &&
+    typeof (data as PreparedConceptCandidate).contentHash === 'string'
+  );
+}
+
+/**
+ * `concept.generate`：事务外调用 Concept Agent，事务内写 artifact / revision。
+ *
+ * 模型调用失败时不产生任何 artifact 或 revision；同一内容重复提交时幂等返回当前 revision。
+ */
+const CONCEPT_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'concept.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await prepareConceptCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
     return {
-      status: 'completed',
       outputSummary: {
-        kind: 'finish',
-        finishReason: context.action.input.finishReason ?? '',
+        kind: 'concept_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
       },
-      stateSummary: next,
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedConcept(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Concept 候选缺少已准备好的内容');
+    }
+    const result = await commitConceptCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'concept_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        conceptArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          concept: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
     };
   },
 };
 
-/** C1-A 工具白名单（顺序稳定，便于测试与文档引用）。 */
+/**
+ * `artifact.request_approval`：把当前 draft revision 送入作者确认。
+ *
+ * 不调用模型；run 状态由 Runtime 在同一事务中改为 waiting_approval。
+ */
+const REQUEST_APPROVAL_WORKFLOW: NovelToolWorkflow = {
+  name: 'artifact.request_approval',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      artifactId: { type: 'string', minLength: 1, maxLength: 64 },
+      revisionNo: { type: 'integer', minimum: 1, maximum: 100000 },
+    },
+    required: ['artifactId', 'revisionNo'],
+    additionalProperties: false,
+  },
+  successTransition: 'waiting_approval',
+  sideEffect: 'read_only',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  commit: async (context) => {
+    const artifactId = context.action.input.artifactId;
+    const revisionNo = context.action.input.revisionNo;
+    if (artifactId === null || revisionNo === null) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', '审批请求缺少 artifactId / revisionNo');
+    }
+    const result = await commitConceptApproval(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      artifactId,
+      revisionNo,
+      expectedRunVersion: context.runStateVersion,
+    });
+    return {
+      status: 'waiting_approval',
+      outputSummary: {
+        kind: 'approval_requested',
+        artifactId: result.artifactId,
+        revisionNo: result.revisionNo,
+      },
+      stateSummary: nextSummary(context, {
+        conceptArtifact: conceptArtifactRef(
+          result.artifactId,
+          'pending_approval',
+          result.revisionNo,
+        ),
+      }),
+    };
+  },
+};
+
+/** C1-B-A2 工具白名单（顺序稳定，便于测试与文档引用）。 */
 export const NOVEL_TOOL_WORKFLOWS: Readonly<Record<NovelToolName, NovelToolWorkflow>> = {
   ask_user: ASK_USER_WORKFLOW,
+  'concept.generate': CONCEPT_GENERATE_WORKFLOW,
+  'artifact.request_approval': REQUEST_APPROVAL_WORKFLOW,
   finish: FINISH_WORKFLOW,
 };
 

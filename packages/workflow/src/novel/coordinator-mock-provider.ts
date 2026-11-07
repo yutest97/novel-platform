@@ -1,19 +1,21 @@
 /**
- * C1-A 的确定性 Coordinator Mock Provider。
+ * 确定性 Coordinator Mock Provider。
  *
  * 用途：无网络环境下的 Runtime / Worker / API / 页面联调与测试。
  *
  * 行为：
- * - 只读取结构化 input（requestText / latestAnswer / stateSummary）；
- * - 没有回答时先问题材；
- * - 有回答且未明确要求结束时，按已补充数量追问人物 / 目标 / 目标读者；
- * - 作者明确说"结束 / 先到这里"等固定口令时返回 finish；
- * - 不读系统时钟、不访问数据库、不发网络请求。
+ * - 只读取结构化 input（requestText / latestAnswer / stateSummary / allowedTools）；
+ * - 默认 `questions` 模式：没有回答时先问题材，随后按已补充数量追问，
+ *   作者明确说"结束"等固定口令时返回 finish；
+ * - 可选 `concept` 模式：无候选 → concept.generate；draft → request_approval；
+ *   approved → finish；rejected → 重新生成；
+ * - 不读系统时钟、不访问数据库、不发网络请求，也不回显作者原文。
  */
 
 import type { ModelJsonInput } from '../model-types.js';
 import { MockProvider, type MockJsonValue } from '../providers/mock.js';
-import type { NovelCoordinatorAction, NovelCoordinatorInput } from './coordinator-agent.js';
+import type { NovelCoordinatorActionV1_1 } from './coordinator-agent.js';
+import type { NovelCoordinatorInput } from './coordinator-agent.js';
 
 const FINISH_COMMANDS = new Set([
   '结束',
@@ -61,6 +63,13 @@ const QUESTION_BY_COUNT = [
   },
 ] as const;
 
+export interface NovelCoordinatorMockOptions {
+  /** 固定延迟（毫秒），默认 0。 */
+  readonly latencyMs?: number;
+  /** `questions`（默认）保持 C1-A 问答流程；`concept` 驱动 C1-B-A2 创意闭环。 */
+  readonly mode?: 'questions' | 'concept';
+}
+
 function normalizeCommand(text: string): string {
   return text.replace(/[\s，。！？!?、,.：:；;]/g, '');
 }
@@ -81,7 +90,39 @@ function parseInput(input: ModelJsonInput): NovelCoordinatorInput | null {
   }
 }
 
-function actionFor(input: NovelCoordinatorInput | null): NovelCoordinatorAction {
+function withInput(
+  action: NovelCoordinatorActionV1_1['action'],
+  tool: NovelCoordinatorActionV1_1['tool'],
+  objective: string,
+  input: NovelCoordinatorActionV1_1['input'],
+  decisionSummary: string,
+): NovelCoordinatorActionV1_1 {
+  return { action, tool, objective, input, decisionSummary };
+}
+
+function askUser(action: {
+  readonly question: string;
+  readonly options: readonly string[];
+  readonly objective: string;
+  readonly decisionSummary: string;
+}): NovelCoordinatorActionV1_1 {
+  return withInput(
+    'ask_user',
+    'ask_user',
+    action.objective,
+    {
+      question: action.question,
+      options: [...action.options],
+      finishReason: null,
+      focus: null,
+      artifactId: null,
+      revisionNo: null,
+    },
+    action.decisionSummary,
+  );
+}
+
+function questionsActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_1 {
   const latestAnswer =
     input !== null && typeof input.latestAnswer === 'string' && input.latestAnswer.trim() !== ''
       ? input.latestAnswer
@@ -92,16 +133,23 @@ function actionFor(input: NovelCoordinatorInput | null): NovelCoordinatorAction 
       : [];
 
   if (latestAnswer !== null && FINISH_COMMANDS.has(normalizeCommand(latestAnswer))) {
-    return {
-      action: 'finish',
-      objective: '结束本轮创作问答',
-      input: { question: null, options: [], finishReason: 'author_requested_finish' },
+    return withInput(
+      'finish',
+      'finish',
+      '结束本轮创作问答',
+      {
+        question: null,
+        options: [],
+        finishReason: 'author_requested_finish',
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
       // 只使用固定安全文案与结构化计数，绝不回显作者原文。
-      decisionSummary:
-        knownFacts.length === 0
-          ? '作者明确要求结束问答。'
-          : `作者明确要求结束问答。已有 ${knownFacts.length} 条补充事实。`,
-    };
+      knownFacts.length === 0
+        ? '作者明确要求结束问答。'
+        : `作者明确要求结束问答。已有 ${knownFacts.length} 条补充事实。`,
+    );
   }
 
   const answeredCount = knownFacts.length + (latestAnswer === null ? 0 : 1);
@@ -109,28 +157,111 @@ function actionFor(input: NovelCoordinatorInput | null): NovelCoordinatorAction 
     QUESTION_BY_COUNT[Math.min(answeredCount, QUESTION_BY_COUNT.length - 1)] ??
     QUESTION_BY_COUNT[0];
 
-  return {
-    action: 'ask_user',
-    objective: selected.objective,
-    input: {
-      question: selected.question,
-      options: [...selected.options],
-      finishReason: null,
-    },
+  return askUser({
+    ...selected,
     decisionSummary:
       latestAnswer === null
         ? '作者刚描述创作目标，先确认题材方向。'
         : `已收到 ${answeredCount} 条作者补充，继续确认下一步关键信息。`,
-  };
+  });
+}
+
+function conceptActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_1 {
+  const artifact = input?.stateSummary?.conceptArtifact ?? null;
+  const allowedTools = input?.allowedTools ?? [];
+
+  if (artifact === null) {
+    if (allowedTools.includes('concept.generate')) {
+      return withInput(
+        'call_tool',
+        'concept.generate',
+        '生成故事创意候选',
+        {
+          question: null,
+          options: [],
+          finishReason: null,
+          focus: null,
+          artifactId: null,
+          revisionNo: null,
+        },
+        '基础创作信息已足够，先生成创意候选。',
+      );
+    }
+    return askUser({
+      question: '你希望先补充哪一类创作信息？',
+      options: ['主角目标', '世界观规则', '目标读者', '先到这里结束'],
+      objective: '补充基础创作信息',
+      decisionSummary: '当前还不能生成候选，先确认创作重点。',
+    });
+  }
+
+  if (artifact.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+    return withInput(
+      'request_approval',
+      'artifact.request_approval',
+      '确认故事创意候选',
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: artifact.artifactId,
+        revisionNo: artifact.revisionNo,
+      },
+      '创意候选已生成，进入作者确认。',
+    );
+  }
+
+  if (artifact.status === 'approved') {
+    return withInput(
+      'finish',
+      'finish',
+      '结束创意准备',
+      {
+        question: null,
+        options: [],
+        finishReason: 'concept_approved',
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      '作者已确认创意候选，本轮创意准备完成。',
+    );
+  }
+
+  if (allowedTools.includes('concept.generate')) {
+    return withInput(
+      'call_tool',
+      'concept.generate',
+      '重做故事创意候选',
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      '作者未采纳上一版候选，重新生成一版。',
+    );
+  }
+
+  return askUser({
+    question: '当前候选还需要调整哪一部分？',
+    options: ['核心冲突', '人物目标', '故事卖点', '先到这里结束'],
+    objective: '确认候选调整方向',
+    decisionSummary: '候选已记录，等待作者进一步说明。',
+  });
 }
 
 /** 创建完全确定性的 Coordinator Mock Provider。 */
 export function createNovelCoordinatorMockProvider(
-  options: { latencyMs?: number } = {},
+  options: NovelCoordinatorMockOptions = {},
 ): MockProvider {
+  const respond = options.mode === 'concept' ? conceptActionFor : questionsActionFor;
   return new MockProvider({
     model: 'mock-coordinator',
-    ...(options.latencyMs === undefined ? {} : { latencyMs: options.latencyMs }),
-    json: (input) => actionFor(parseInput(input)) as unknown as MockJsonValue,
+    latencyMs: options.latencyMs ?? 0,
+    json: (input) => respond(parseInput(input)) as unknown as MockJsonValue,
   });
 }

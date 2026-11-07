@@ -73,10 +73,14 @@ afterAll(async () => {
 const ASK_ACTION = {
   action: 'ask_user',
   objective: '确定题材',
+  tool: 'ask_user',
   input: {
     question: '你想写哪一种题材的小说？',
     options: ['东方玄幻', '都市异能'],
     finishReason: null,
+    focus: null,
+    artifactId: null,
+    revisionNo: null,
   },
   decisionSummary: '先确认题材。',
 } as const;

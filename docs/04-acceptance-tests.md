@@ -844,3 +844,24 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-200 | 列表快照 | 列表用**单条 SQL**（`COUNT(*) OVER()` + JOIN 成功 run + LIMIT 200）返回 total 与集合；并发提交新候选期间连续读取 40 次，每次 `total >= facts.length` 且 `truncated === total > facts.length`；205 条时 total 仍在 LIMIT 之前计算为 205 | 同上 |
 | AT-WF-201 | 回归 | 201/200 幂等、四种 409、400/401/403/404、六类过滤、跨章节跨作品 404、脱敏、GET 只读、200 条硬上限全部不变 | 同上（既有 13 个用例） |
 | AT-WF-202 | 测试数 | 全量单测 **868**（865 + 3）；浏览器 E2E 仍 **118**（本轮无 UI） | 全量 `pnpm test` |
+
+## 29. Coordinator 创意工具与确认 API 验收（C1-B-A2）
+
+> 对应 `docs/07` C1-B-A2、`docs/08` 第 36.10 节、任务卡
+> `docs/tasks/C1-B-A2-coordinator-concept-tools.md`。
+> 本轮只做后端闭环：Coordinator 1.1、`concept.generate` /
+> `artifact.request_approval`、GET concept API 与 decision API；**不含 UI**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-203 | Coordinator 1.1 契约 | 四 action 与四 tool 严格配对；顶层 / `input` 未知字段拒绝；`focus` 1..2000 或 null；`artifactId` UUID、`revisionNo` 正整数；非本 action 字段必须为空；不安全文本拒绝；1.0.0 保持可用 | `packages/workflow/test/novel-coordinator.test.ts` |
+| AT-WF-204 | 动态 allowedTools | 无 artifact / rejected → `ask_user` + `concept.generate` + `finish`；draft → `ask_user` + `artifact.request_approval` + `finish`；approved / pending_approval → `ask_user` + `finish`；waiting_approval 不运行 | `packages/workflow/test/novel-concept-runtime.test.ts` |
+| AT-WF-205 | concept.generate 同事务 | 模型调用在事务外，完成后立即写 `call_kind='tool'` 遥测；artifact / revision 1 / step / run 同事务提交；下次读取 allowedTools 变为 approval 视图 | 同上 |
+| AT-WF-206 | request approval | draft → `pending_approval`、run → `waiting_approval`；不调用模型；重复请求幂等，不新增 step 之外的副作用 | 同上 |
+| AT-WF-207 | approved / rejected | approved 后 allowedTools 不含 `concept.generate`，继续生成被拒；rejected 后允许 revision N+1 并回到 draft；approved 为终态 | `packages/workflow/test/novel-concept-service.test.ts`、`novel-concept-runtime.test.ts` |
+| AT-WF-208 | 回滚与旧请求隔离 | 模型失败不写 artifact / revision / step / 状态；旧 Worker 晚返回只保留遥测，不覆盖 artifact / step / run；跨作者无法生成 | `novel-concept-runtime.test.ts` |
+| AT-WF-209 | GET concept API | 作者会话返回 artifact / 当前 revision / decision；不含 prompt / provider / 租约 / stateSummary；`no-store`；未登录 401、管理员 403、跨作者 / 不存在 / 畸形 id 404 | `apps/web/test/novel-concept-api.test.ts` |
+| AT-WF-210 | decision API | 白名单 `{expectedVersion, revisionNo, decision}`；首次 201 且 run → queued 同事务；同决定重试 200 `deduplicated=true`；不同决定 409；未知字段 400；缺 Origin 403；401 / 403 / 404 | 同上 |
+| AT-WF-211 | 版本 / 并发 | 旧 `expectedVersion` → 409 `NOVEL_ARTIFACT_VERSION_CONFLICT`；非当前 revision → 409 `NOVEL_ARTIFACT_DECISION_STALE`；并发同决定只产生 1 条 decision，返回 [200, 201] | `novel-concept-service.test.ts`、`novel-concept-api.test.ts` |
+| AT-WF-212 | 幂等重试 | 同内容同步重试不新增 artifact revision / step；决策重复提交不重复更新 run 版本 | `novel-concept-runtime.test.ts`、`novel-concept-api.test.ts` |
+| AT-WF-213 | 迁移与测试数 | **不新增 migration**：空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；全量单测 **1246**；浏览器 E2E **160**（本轮无 UI） | 全量 `pnpm test` + 空库迁移检查 |

@@ -2641,14 +2641,15 @@ Plot Agent、三级大纲、正式故事圣经投影、创建 Work、正文生�
 RAG、图数据库与任何自动采纳。
 
 C1-B-A1 只完成「故事候选」数据域 + Concept Agent + 内部服务；
-Coordinator 1.1、`concept.generate` 工具、HTTP API、UI 与浏览器 E2E 留给 C1-B-A2。
-`waiting_approval` 状态与作者确认闭环已在 C1-B-A1 的服务 / 数据层打通，但尚未接
-Coordinator。
+C1-B-A2 已把 Coordinator 1.1、`concept.generate` / `artifact.request_approval`
+工具、GET / decision API 接入 Runtime（见 36.10）；UI 与浏览器 E2E 留给 C1-B-A3。
+`waiting_approval` 状态与作者确认闭环已在 C1-B-A1 的服务 / 数据层打通，
+C1-B-A2 起由 Coordinator 实际产生。
 
 ### 36.9 C1-B-A1：Concept Agent 与故事候选域
 
-- Agent：`novel.concept@1.0.0`，工具名 `concept.generate`（尚未注册到 Runtime
-  的白名单，C1-B-A2 再接）；
+- Agent：`novel.concept@1.0.0`，工具名 `concept.generate`（C1-B-A2 已注册到
+  Runtime 白名单）；
 - 输入只允许 `requestText`、`knownFacts[]`、`authorFocus`（nullable）；不包含
   prompt、密钥、数据库行或任意工具；
 - 输出严格 JSON：`titleSuggestions`（1–3）、`logline`、`coreConflict`、
@@ -2684,3 +2685,68 @@ Coordinator。
   使未接 Runtime 的内部服务也能完成作者确认闭环；`waiting_approval → queued`
   已存在。C1-B-A2 的实际路径仍是 `running → waiting_approval`。
 - 本卡没有 HTTP API / UI / 浏览器 E2E，也没有 Work 创建 / 绑定。
+
+### 36.10 C1-B-A2：Coordinator 1.1 与 Concept Tools/API
+
+**Coordinator 1.1 契约**
+
+- `novel.coordinator@1.1.0`（保留 1.0.0 供历史测试）；action 为
+  `ask_user | call_tool | request_approval | finish`，tool 与 action 严格配对：
+  `ask_user→ask_user`、`call_tool→concept.generate`、
+  `request_approval→artifact.request_approval`、`finish→finish`；
+- 顶层与 `input` 都拒绝未知字段；`input` 固定六字段
+  `question / options / finishReason / focus / artifactId / revisionNo`，
+  非本 action 字段必须为 `null` / 空数组；
+- `focus` 为 1..2000 字文本或 null；`artifactId` 必须是 UUID；`revisionNo` 正整数；
+  文本继续拒绝 SQL / Prisma / 路径 / shell / HTML 与工具或写库意图；
+- Coordinator 不直接访问数据库、不写 artifact / Work / entity，每次只输出一个 action。
+
+**动态 allowedTools（数据库计算，不信任模型）**
+
+| concept artifact 状态 | 可用工具 |
+| --- | --- |
+| 无 / `draft` / `rejected`（无 artifact 或可重生成） | `ask_user` / `concept.generate` / `finish` |
+| `draft`（已有候选） | `ask_user` / `artifact.request_approval` / `finish` |
+| `approved` / `pending_approval` | `ask_user` / `finish` |
+| `waiting_approval` | Worker 不运行 |
+
+`concept.generate` / `artifact.request_approval` 在 `waiting_approval` 一律拒绝；
+Runtime 对模型返回的 tool 再做白名单、状态迁移与预算校验。
+
+**ToolWorkflow 与 Runtime 事务边界**
+
+- 四个工具：`ask_user`、`concept.generate`、`artifact.request_approval`、`finish`；
+- 模型调用必须发生在长事务外：先只读快照 → 调用 Concept Agent →
+  立即写脱敏 `novel_agent_calls`（`call_kind='tool'`，`step_id` 可空）→
+  再进入单步事务；
+- 单步事务顺序：`novel_runs` 行锁 → fence（`state_version`、`locked_by`、
+  `lease_until > clock_timestamp()`、取消优先）→ 工具 `commit` →
+  run 条件 UPDATE + step INSERT 同事务提交；
+- `concept.generate` 的 artifact / revision / step / run 必须同一事务：
+  任一失败整体回滚，不残留半个候选、step 或状态迁移；
+- `artifact.request_approval` 只把 artifact 置 `pending_approval`、run 置
+  `waiting_approval`，不调用模型；`finish` 置 `completed`；
+- 旧 Worker 晚返回：run / artifact 双 fence 失败后只保留真实发生的调用遥测，
+  不写 artifact、step 或 run state。
+
+**HTTP API**
+
+- `GET /api/novel-runs/:runId/artifacts/concept`：作者会话必需；
+  返回 artifact / 当前 revision 内容 / decision；跨作者 / 不存在 / 畸形 id
+  统一 404 `NOVEL_ARTIFACT_NOT_FOUND`；`Cache-Control: no-store`；
+- `POST /api/novel-runs/:runId/artifacts/:artifactId/decision`：
+  请求白名单 `{ expectedVersion, revisionNo, decision }`；
+  首次决策 201，同决定重试 200（`deduplicated=true`），不同决定 409；
+  旧 `expectedVersion` / 非当前 revision 409；未登录 401、管理员 403、
+  缺 Origin 403、未知字段 400；
+- approved / rejected 与 run → `queued` 同事务提交；作者是唯一签发者；
+- 决策后再由 Coordinator 决定下一步（本卡不自动生成下一候选）。
+
+**Mock 与测试**
+
+- `createNovelMockProvider()` 按 system prompt 身份分派
+  `novel.concept` / Coordinator；未知 Agent 直接
+  `MODEL_INVALID_RESPONSE`，不静默回落；
+- 真实 PostgreSQL 覆盖：契约、动态白名单、同事务、幂等、并发决策、
+  旧 version / revision、旧 Worker 隔离、模型失败回滚、跨作者 404；
+- 本卡无 UI；浏览器 E2E 仅回归，C1-B-A3 必须新增 Concept 候选 UI E2E。

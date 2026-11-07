@@ -3,9 +3,9 @@
 - 更新日期：2026-11-07
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
-- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01 本地复审通过
-  （均未推送、未过远端 CI）；下一步为 C1-B-A2 Coordinator 工具与 API；
-  事实写回与高级审阅门禁后移
+- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01 本地复审通过，
+  C1-B-A2 本地完成等待复审（均未推送、未过远端 CI）；下一步为 C1-B-A3
+  Concept 候选 UI 与浏览器 E2E；事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
 “ahead / clean”等会随提交立即失效的信息。
@@ -199,6 +199,28 @@
   与 `waiting_approval → completed / failed / cancelled`；
 - **不接** Coordinator / HTTP API / UI / E2E，不创建 Work，不生成其它 Agent。
 
+### C1-B-A2 Coordinator 1.1 与 Concept Tools/API（本地完成，未推送）
+
+- `novel.coordinator@1.1.0`：四 action（`ask_user` / `call_tool` /
+  `request_approval` / `finish`）与四 tool 严格配对；顶层与 `input` 都拒绝未知字段；
+  `focus` / `artifactId` / `revisionNo` 的互斥、格式与长度校验；保留 1.0.0；
+- Runtime 从数据库推导 allowedTools（无 artifact / draft / rejected、draft、
+  approved / pending_approval、waiting_approval 四种视图），不信任模型；
+  `concept.generate` 与 `artifact.request_approval` 在 `waiting_approval` 一律拒绝；
+- `concept.generate` / `artifact.request_approval` 注册为 ToolWorkflow：
+  模型调用在长事务外，完成后立即写 `call_kind='tool'` 脱敏遥测；
+  单步事务内 run 行锁 + `state_version` / `locked_by` / 数据库时钟 lease /
+  取消优先 fence，artifact / revision / step / run 同事务提交，任一失败整体回滚；
+- 旧 Worker 晚返回只保留真实调用遥测，不覆盖 artifact / step / run；
+- GET `/api/novel-runs/:runId/artifacts/concept` 只读 DTO（无 prompt / provider /
+  租约）；decision API 白名单 `{expectedVersion, revisionNo, decision}`，
+  201/200/409/404/401/403/Origin；畸形 id 与跨作者统一 404；
+- `createNovelMockProvider()` 按 system prompt 身份分派 Coordinator / Concept，
+  未知 Agent 直接 `MODEL_INVALID_RESPONSE`，不静默回落；
+- 全量单测 **1246**（新增 16）；E2E 160；空库 16 migrations / 29 表 /
+  27 触发器 / 86 CHECK；**不改表**；
+- 不含 Concept UI / World / Character / Plot / Outline / Work 绑定。
+
 ---
 
 ## 2. 当前冻结决策
@@ -265,8 +287,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | A2-F | 事实候选决策 | A2-F-A/B/C 已验收（CI #25）：决策记录/API、状态读取、决策 UI；不写回实体 |
 | C1-A | Coordinator Runtime + 工作流 + 动态问答壳 | REV-02 本地复审通过：失败调用 usage 保留、数据库时钟 lease fence、隐藏轮询与 options 已验收；未推送 / 未过远端 CI |
 | C1-B-A1 | 故事候选域与 Concept Agent | REV-01 本地复审通过：artifact 状态与当前 revision decision 值双向一致，全量 1230 / E2E 160 |
-| C1-B-A2 | Coordinator 创意工具与确认 API | 下一步：Coordinator 1.1、`concept.generate` / approval tool、事务化 Runtime、GET / decision API；不含 UI |
-| C1-B-A3 | Concept 候选 UI | 待 C1-B-A2：候选展示、批准 / 拒绝、冲突重读与浏览器 E2E |
+| C1-B-A2 | Coordinator 创意工具与确认 API | 本地完成（未推送）：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
+| C1-B-A3 | Concept 候选 UI | 下一步：候选展示、批准 / 拒绝、冲突重读与浏览器 E2E |
 | C1-B-B | 世界观、人物与剧情 Agent | 待 C1-B-A3：扩展世界规则、人物关系与主线候选 |
 | C1-B-C | 三级大纲 | 待 C1-B-B：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
@@ -299,8 +321,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-A-REV-02` 已修复三个 P2：Schema-invalid / invalid-JSON 失败调用保留已发生的
   usage；lease fence 与最终条件 UPDATE 改由数据库 `clock_timestamp()` 判断；
   `docs/07` / `docs/08` / `docs/09` 状态、测试数和已修复风险已同步；
-- 当前 Runtime 不产生 `waiting_approval`（C1-B-A1 已扩展 run 状态机白名单，
-  但尚未接入 Runtime）；
+- 当前 Runtime 从 C1-B-A2 起实际产生 `waiting_approval`：
+  Coordinator 先 `concept.generate`，下一轮 `artifact.request_approval` 后进入确认态；
 - C1-A-REV-02 已本地复审通过：全量单测 1189、E2E 160、15 migrations /
   26 表 / 19 触发器；尚未推送，也未经过远端 CI；
 - C1-B-A1 已本地完成：artifact 三表、Concept Agent / Mock / 服务层；
@@ -308,8 +330,9 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - C1-B-A1-REV-01 本地复审通过：即时 guard 比较 decision 值，
   新增延迟约束触发器 `novel_artifact_decision_consistency`，覆盖
   `approved + rejected decision` 与「只插 decision 不更新 artifact」两条漏洞；
-- 当前下一步：`C1-B-A2` Coordinator 1.1、Concept ToolWorkflow 与只读 / decision API；
-- A2 不含 UI；候选展示与批准拒绝交互放在 C1-B-A3；
+- 当前下一步：`C1-B-A3` Concept 候选 UI（展示、批准 / 拒绝、冲突重读）
+  与浏览器 E2E；A2 已打通后端闭环，但作者目前只能直接调用 decision API；
+- A3 必须补作者确认 UI 与 E2E；A2 本身不含 UI；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
   `NULL → work_id` 单次迁移），校验作品属于同一作者且只能绑定一次；
@@ -343,8 +366,8 @@ C1-A-REV-02 卡：`docs/tasks/C1-A-REV-02-coordinator-runtime.md`（本地复审
 C1-B-A1 卡：`docs/tasks/C1-B-A1-story-artifact-concept.md`（首次复审不通过）。
 C1-B-A1-REV-01 卡：
 `docs/tasks/C1-B-A1-REV-01-artifact-decision-consistency.md`（本地复审通过）。
-C1-B-A2 卡：`docs/tasks/C1-B-A2-coordinator-concept-tools.md`（下一步）。
-C1-B-A3 卡：待 A2 完成。
+C1-B-A2 卡：`docs/tasks/C1-B-A2-coordinator-concept-tools.md`（本地完成，等待复审）。
+C1-B-A3 卡：待 A2 复审通过。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -652,12 +675,18 @@ A2-F-C 附带把 A2-E E2E 的「事实区没有任何接受 / 拒绝 / 写回入
     C1-B 开工前必须设计一次性受控绑定，不允许直接放开任意更新。
 46. Concept 候选目前只有服务层：approved 候选还不能被后续 Agent 读取为正式输入；
     C1-B-A2 接入时必须只读已批准 revision，禁止把 draft / rejected 当成设定。
-47. `novel_runs` 白名单已开放 `waiting_approval`，但 Runtime 尚未产生该状态；
-    C1-B-A2 若忘接，run 会停在 `waiting_approval` 或绕过作者确认；A2 必须补运行时，
-    A3 必须补作者确认 UI 与 E2E。
+47. （已修复，C1-B-A2）Runtime 已实际产生 `waiting_approval`：
+    `artifact.request_approval` 提交后 run 进入确认态；作者确认仍由 A3 的 UI 或
+    decision API 签发。
 48. artifact 的 `work_id` 固定为 NULL，尚无 Work 绑定方案；绑定前候选不能视为作品级设定。
 49. Concept 的“不安全文本”校验是启发式正则，真实模型可能用同义表达绕过；
     它只用于档住明显越权输出，不能替代 Runtime 的工具白名单与作者确认。
+50. approved Concept 尚未被任何后续 Agent 读取为正式输入：C1-B-B 接入时必须只读
+    approved revision，禁止把 draft / rejected / pending_approval 当成设定。
+51. decision API 已可用但**没有 UI**：A2 阶段作者只能直接调用 API 签发；
+    真实可用性与误操作代价要到 C1-B-A3 才能验证。
+52. 动态 allowedTools 目前只覆盖 concept artifact；新增 World / Character / Plot /
+    Outline 类型时必须扩展映射并补对应回归，不能复用一份宽松白名单。
 
 ---
 
@@ -758,6 +787,17 @@ D-045 故事候选域按 artifact → revision → decision 三段 append-only�
       钉在同一 run + author，`current_revision` 与最大 revision 编号用延迟约束触发器
       在提交时校验；候选生成与决策同时受 run `state_version` 和 artifact
       `current_revision` 双 fence 保护。
+D-046 Coordinator 1.1 的 action 与 tool 必须严格一一配对；Runtime 只执行
+      allowedTools 中的配对，模型不能借 call_tool 调任意工具；1.0.0 仅保留供历史测试。
+D-047 allowedTools 由数据库 artifact 状态计算：approved / pending_approval 后
+      不再暴露 concept.generate；模型输出仍要过白名单、状态迁移与预算校验。
+D-048 模型调用永远在长事务外：先只读快照与调用，完成后立即落脱敏遥测；
+      artifact / revision / step / run 在单步事务内提交，失败整体回滚，不产生半成品。
+D-049 decision API 用 expectedVersion + revisionNo 双 fence：同决定幂等 200、
+      不同决定 409；畸形 id 与跨作者统一 404，不泄露存在性；
+      approved / rejected 与 run → queued 同事务。
+D-050 A2 只做后端闭环：作者仍是唯一签发者；approved 后下一步仍由 Coordinator 决定，
+      A2 不自动生成下一候选、不接 UI；候选展示与批准拒绝交互属于 C1-B-A3。
 ```
 
 ---

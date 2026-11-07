@@ -764,6 +764,16 @@ draft → pending_approval → approved（终态）
   `NOVEL_ARTIFACT_VERSION_CONFLICT`、`NOVEL_ARTIFACT_DECISION_STALE`、
   `NOVEL_ARTIFACT_ALREADY_DECIDED`、`NOVEL_ARTIFACT_ALREADY_APPROVED`。
 
+**C1-B-A2（Coordinator 1.1 与工具/API）：不改表**
+
+- 无新增 migration，空库仍为 16 migrations / 29 表 / 27 触发器 / 86 CHECK；
+- 复用 `novel_artifacts` / `novel_artifact_revisions` / `novel_artifact_decisions`
+  与 `novel_runs` / `novel_run_steps` / `novel_agent_calls`；
+- `novel_agent_calls` 的 `call_kind='tool'` 由 A1 已放行，本卡把 `step_id`
+  关联到实际工具 step；不新增列或约束；
+- API 与状态机语义（动态 allowedTools、approval 决策）完全由服务层 / Runtime
+  与既有数据库约束组合表达。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

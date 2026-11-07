@@ -62,8 +62,8 @@
 | **A2-F** | 事实决策与受控写回 | 作者明确接受/拒绝事实后，按白名单更新人物、物品、关系和境界；独立审计与冲突提示 | A2-F-A/B/C 已验收（CI #25）；实体写回待产品语义确认 |
 | **C1-A** | Coordinator Runtime + 工作流 + 动态问答壳 | `novel.coordinator@1.0.0` 严格动作 Schema、ToolWorkflow guard/execute/validate/commit、run 状态机、`novel_runs` / `novel_run_steps` / `novel_agent_calls`、单 run 租约与 fence、预算/循环保护、ask_user/finish、4 个 API、可操作的“写新小说”问答页；不做专业创作 Agent | REV-02 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-A1** | 故事候选域与 Concept Agent | `novel_artifacts` / revisions / decisions、`novel.concept`、Mock、候选 / 决策服务；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-A2** | Coordinator 创意工具与确认 API | Coordinator 1.1、`concept.generate` / approval tool、事务化 Runtime、GET / decision API；不含 UI | 下一阶段（Trae） |
-| **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 待 C1-B-A2 |
+| **C1-B-A2** | Coordinator 创意工具与确认 API | Coordinator 1.1、`concept.generate` / approval tool、事务化 Runtime、GET / decision API；不含 UI | 本地完成（未推送 / 未过远端 CI），等待复审 |
+| **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 下一阶段（待 C1-B-A2 复审通过） |
 | **C1-B-B** | 世界观、人物与剧情 Agent | 世界规则、人物关系、主线与冲突候选；复用候选 / 确认域 | 待 C1-B-A3 |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
@@ -173,3 +173,4 @@
 | 2026-11-07 | C1-B-A1 首次复审不通过：数据库只检查当前 revision 是否存在 decision，未比较 decision 值，也允许 decision 插入后不更新 artifact 就提交；真实 PostgreSQL 已复现 `approved + rejected decision` 被接受。新增 C1-B-A1-REV-01，要求原地修改未推送 migration 并补 deferred 最终一致性触发器，C1-B-A2 暂缓 |
 | 2026-11-07 | C1-B-A1-REV-01 修复完成（本地，未推送）：同一份未推送 migration 内让 `novel_artifacts_guard` 比较 decision 值，并新增 `novel_artifact_decision_consistency` 延迟约束触发器（decision AFTER INSERT + artifact AFTER INSERT/UPDATE）；workflow 457、全量 1230，空库 16 migrations / 29 表 / 27 触发器；等待复审后再进入 C1-B-A2 |
 | 2026-11-07 | C1-B-A1-REV-01 本地复审通过：真实 PostgreSQL 正反一致性测试、全量单测 1230、E2E 160、静态检查与构建均通过；仍未推送 / 未过远端 CI。下一步 C1-B-A2（Coordinator / ToolWorkflow / API，不含 UI），之后 C1-B-A3 做 Concept UI/E2E |
+| 2026-11-07 | C1-B-A2 本地完成（未推送 / 未过远端 CI）：Coordinator 1.1 四 action / 四工具严格配对、数据库动态 allowedTools、`concept.generate` / `artifact.request_approval` ToolWorkflow、模型调用外置 + 单步事务 fence、GET concept 与 decision API（201/200/409/404/401/403/Origin）、Mock 按 system prompt 分派；全量单测 1246、E2E 160、空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；两次灵敏度（allowedTools 门禁、decision version fence）均被测试捕获。下一步 C1-B-A3 Concept 候选 UI/E2E |

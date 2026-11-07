@@ -31,10 +31,37 @@ export const MAX_NOVEL_ANSWER_LENGTH = 2000;
 export const DEFAULT_NOVEL_MAX_STEPS = 20;
 export const MAX_NOVEL_STEPS_LIMIT = 100;
 
-/** C1-A 只注册这两个工具；后续阶段才允许扩展。 */
-export const NOVEL_ALLOWED_TOOLS = ['ask_user', 'finish'] as const;
+/**
+ * C1-B-A2 注册的受控工具白名单。
+ *
+ * 这里只是"存在的工具"；某一次 run 真正可用哪些工具由 Runtime 按数据库状态
+ * 计算后传入 `NovelCoordinatorInput.allowedTools`，模型无权扩大。
+ */
+export const NOVEL_ALLOWED_TOOLS = [
+  'ask_user',
+  'concept.generate',
+  'artifact.request_approval',
+  'finish',
+] as const;
 
 export type NovelToolName = (typeof NOVEL_ALLOWED_TOOLS)[number];
+
+/** 故事候选状态（与 novel_artifacts.status 的 CHECK 一致）。 */
+export const NOVEL_ARTIFACT_STATUSES = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+] as const;
+
+export type NovelArtifactStatus = (typeof NOVEL_ARTIFACT_STATUSES)[number];
+
+/** 调度摘要里的当前 Concept 候选引用（只含 id / 状态 / revision 号）。 */
+export interface NovelStateArtifactRef {
+  readonly artifactId: string;
+  readonly status: NovelArtifactStatus;
+  readonly revisionNo: number;
+}
 
 /**
  * 调度摘要（落库在 novel_runs.state_summary）。
@@ -50,6 +77,7 @@ export interface NovelRunStateSummary {
   readonly openQuestions: readonly string[];
   readonly artifactVersions: Readonly<Record<string, string>>;
   readonly pendingApproval: null;
+  readonly conceptArtifact: NovelStateArtifactRef | null;
   readonly confirmedArtifacts: readonly string[];
   readonly healthWarnings: readonly string[];
   readonly nextAllowedTools: readonly string[];
@@ -66,6 +94,7 @@ export const INITIAL_NOVEL_STATE_SUMMARY: NovelRunStateSummary = {
   openQuestions: [],
   artifactVersions: {},
   pendingApproval: null,
+  conceptArtifact: null,
   confirmedArtifacts: [],
   healthWarnings: [],
   nextAllowedTools: [],
@@ -108,6 +137,32 @@ function readNullableVersion(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+function readArtifactRef(value: unknown): NovelStateArtifactRef | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const artifactId =
+    typeof record['artifactId'] === 'string' && record['artifactId'].length <= 64
+      ? record['artifactId']
+      : null;
+  const status =
+    typeof record['status'] === 'string' &&
+    (NOVEL_ARTIFACT_STATUSES as readonly string[]).includes(record['status'])
+      ? (record['status'] as NovelArtifactStatus)
+      : null;
+  const revisionNo =
+    typeof record['revisionNo'] === 'number' &&
+    Number.isInteger(record['revisionNo']) &&
+    record['revisionNo'] >= 1
+      ? record['revisionNo']
+      : null;
+  if (artifactId === null || status === null || revisionNo === null) {
+    return null;
+  }
+  return { artifactId, status, revisionNo };
+}
+
 /**
  * 把数据库 JSONB 收敛成安全摘要。
  *
@@ -138,6 +193,7 @@ export function parseNovelStateSummary(raw: unknown): NovelRunStateSummary {
     openQuestions: readStringArray(record['openQuestions'], 6),
     artifactVersions,
     pendingApproval: null,
+    conceptArtifact: readArtifactRef(record['conceptArtifact']),
     confirmedArtifacts: readStringArray(record['confirmedArtifacts'], 6),
     healthWarnings: readStringArray(record['healthWarnings'], 6),
     nextAllowedTools: readStringArray(record['nextAllowedTools'], NOVEL_ALLOWED_TOOLS.length),
