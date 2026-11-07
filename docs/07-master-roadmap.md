@@ -1,6 +1,6 @@
 # 07 总路线（个人可用版优先）
 
-- 版本：v1.9
+- 版本：v2.0
 - 日期：2026-11-07
 - 最后已验收基线：`07cb346`（A2-F-C-REV-01，CI #25 绿色）
 - 状态：执行中
@@ -64,8 +64,8 @@
 | **C1-B-A1** | 故事候选域与 Concept Agent | `novel_artifacts` / revisions / decisions、`novel.concept`、Mock、候选 / 决策服务；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-A2** | Coordinator 创意工具与确认 API | Coordinator 1.1、`concept.generate` / approval tool、事务化 Runtime、GET / decision API；不含 UI | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-A3** | Concept 候选 UI | 候选展示、批准 / 拒绝、冲突重读与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B1-A** | Worldbuilding artifact 与 Agent | world artifact / schema、`novel.world`、Mock、服务层；不接 API/UI | 下一阶段（Trae） |
-| **C1-B-B1-B** | Worldbuilding 工具与确认 UI | Coordinator / API / 世界规则候选 UI / E2E | 待 B1-A |
+| **C1-B-B1-A** | Worldbuilding artifact 与 Agent | world artifact / schema、`novel.world`、approved concept 依赖、Mock、服务层；不接 API/UI | 本地复审待定（未推送 / 未过远端 CI） |
+| **C1-B-B1-B** | Worldbuilding 工具与确认 UI | Coordinator / API / 世界规则候选 UI / E2E | 下一阶段（待 B1-A 复审） |
 | **C1-B-B2** | Character Agent | 人物、关系、秘密、动机与成长弧候选 | 待 B1-B |
 | **C1-B-B3** | Plot Agent | 主线、转折、高潮、结局与伏笔意图候选 | 待 B2 |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3 |
@@ -180,3 +180,4 @@
 | 2026-11-07 | C1-B-A2 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 ToolWorkflow、Mock 分派和两个 API 均通过真实 PostgreSQL 与全量测试；全量 1246、E2E 160、静态检查和构建通过。仍未推送 / 未过远端 CI，下一步 C1-B-A3 Concept UI/E2E |
 | 2026-11-07 | C1-B-A3 本地完成（未推送 / 待复审）：`NOVEL_COORDINATOR_MODE`（`mock-questions` 默认 / `mock-concept`）、Concept 候选卡与批准 / 退回、409 冲突重读、run + artifact 双单调序号 + abort、可见性暂停、严格 DTO（拒绝未知字段 / revision 不一致）与纯文本渲染；新增 10 条浏览器 E2E（真实闭环 + 404 / 局部重试 / XSS / 可见性 / 迟到响应 / 窄屏）；全量单测 1273、E2E 170、空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；两次灵敏度（按钮门禁、revision 一致性）均被捕获。下一步 C1-B-B |
 | 2026-11-07 | C1-B-A3 本地复审通过：Worker `mock-concept` 配置、严格候选 DTO、批准 / 退回 UI、冲突重读、请求隔离、纯文本安全与 10 条 Concept E2E 均通过；全量 1273、E2E 170、静态检查和构建通过。仍未推送 / 未过远端 CI，下一步 C1-B-B1-A Worldbuilding artifact / Agent |
+| 2026-11-07 | C1-B-B1-A 本地完成（未推送 / 待复审）：新增 migration 扩展 `artifact_type = concept \| world` 与 `schema_version = concept@1.0.0 \| world@1.0.0`，revision 增加 approved concept 依赖（自引用复合外键 + 触发器校验同 run / author / approved / current revision）；`novel.world@1.0.0` 严格 Schema / 语义校验、确定性 Mock、`createWorldCandidate` / `requestWorldApproval` / `decideWorldArtifact` / `readWorldArtifact`（依赖门禁、双 fence、内容哈希幂等、旧 Worker 不写 state、`call_kind='tool'` 脱敏遥测）；不接 Coordinator / API / UI / Work；下一步 C1-B-B1-B |

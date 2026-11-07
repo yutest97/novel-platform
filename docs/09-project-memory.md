@@ -3,9 +3,9 @@
 - 更新日期：2026-11-07
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
-- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2
-  本地复审通过（均未推送、未过远端 CI）；C1-B-A3 Concept 候选 UI 本地复审通过；
-  下一步 C1-B-B1-A Worldbuilding artifact / Agent；
+- 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
+  C1-B-A3 本地复审通过（均未推送、未过远端 CI）；C1-B-B1-A Worldbuilding
+  artifact / Agent 本地完成，待复审；下一步 C1-B-B1-B Worldbuilding 工具与确认 UI；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -247,6 +247,31 @@
 - 不含 World / Character / Plot / Outline、Work 绑定、增量编辑、撤销 / 改判、
   RAG / 图谱、新 Agent 或新 migration。
 
+### C1-B-B1-A Worldbuilding artifact 与 Agent（本地完成，待复审）
+
+- 新增 migration `20261107120000_c1b_b1a_world_artifact`（不改已验收历史迁移）：
+  `artifact_type` 扩展为 `concept | world`，revision `schema_version` 扩展为
+  `concept@1.0.0 | world@1.0.0`；空库 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_artifact_revisions` 新增 `depends_on_artifact_id` / `depends_on_revision_no`，
+  自引用复合外键指向 `(artifact_id, revision_no)`；`novel_artifact_revisions_guard`
+  要求 world revision 依赖同一 run / author、已 approved、current revision 匹配的
+  concept，concept revision 不允许携带依赖；
+- `novel.world@1.0.0`（工具名 `world.generate`，本卡未接 Runtime）：
+  输入只允许 `requestText` / `knownFacts[]` / `authorFocus` / `approvedConcept`；
+  输出 `overview` / `coreRules` 3–8 / `locations` 3–10 / `factions` 2–8 /
+  `history` / `constraints` 3–8 / `openQuestions` 0–5；
+  拒绝 HTML / Markdown / SQL / Prisma / 路径 / shell / 工具名 / 写库意图与正文类输出；
+- `createNovelWorldMockProvider()` 确定性、不联网、不读时钟 / Key、不复制作者原文；
+- `prepareWorldCandidate` / `commitWorldCandidate` / `requestWorldApproval` /
+  `decideWorldArtifact` / `readWorldArtifact` / `readWorldArtifactByRun`：
+  依赖门禁、run + artifact 双锁、`state_version` + `current_revision` 双 fence、
+  规范 JSON 哈希幂等、同决定幂等、跨作者 404；
+- 无 approved concept / draft / rejected → `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+  world `approved` 为终态，`rejected` 后允许 revision N+1；
+- 旧 Worker 晚返回只保留 `call_kind='tool'` 脱敏遥测，不写 world / step / run state；
+- 全量单测 **1311**（workflow 505 = 既有 467 + world 38）；浏览器 E2E 仍 **170**
+  （本卡无 UI）；不含 Coordinator / API / UI / Work / Character / Plot / Outline。
+
 ---
 
 ## 2. 当前冻结决策
@@ -315,8 +340,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-A1 | 故事候选域与 Concept Agent | REV-01 本地复审通过：artifact 状态与当前 revision decision 值双向一致，全量 1230 / E2E 160 |
 | C1-B-A2 | Coordinator 创意工具与确认 API | 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 concept / approval tool、GET / decision API；全量 1246 / E2E 160 |
 | C1-B-A3 | Concept 候选 UI | 本地复审通过：候选展示、批准 / 拒绝、冲突重读、请求隔离与 10 条浏览器 E2E；全量 1273 / E2E 170 |
-| C1-B-B1-A | Worldbuilding artifact 与 Agent | 下一步：world artifact / schema、`novel.world`、Mock、服务层；不接 API/UI |
-| C1-B-B1-B | Worldbuilding 工具与确认 UI | 待 B1-A：Coordinator / API / UI / E2E |
+| C1-B-B1-A | Worldbuilding artifact 与 Agent | 本地完成待复审：world artifact / schema、approved concept 依赖、`novel.world`、Mock、服务层；全量 1311 / E2E 170 |
+| C1-B-B1-B | Worldbuilding 工具与确认 UI | 待 B1-A 复审：Coordinator / API / UI / E2E |
 | C1-B-B2 | Character Agent | 待 B1-B |
 | C1-B-B3 | Plot Agent | 待 B2 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -361,9 +386,11 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   `approved + rejected decision` 与「只插 decision 不更新 artifact」两条漏洞；
 - C1-B-A2 本地复审通过：Coordinator 1.1、动态 allowedTools、事务化 ToolWorkflow、
   Mock 分派与 GET / decision API 均通过全量测试和真实 PostgreSQL 验证；
-- 当前下一步：`C1-B-B1-A` Worldbuilding artifact 与 Agent；C1-B-A3 已打通
-  Concept 候选展示、批准 / 拒绝与冲突重读，作者可以在页面上签发；
-- A3 只做 Concept UI；后续 Agent 接入时必须只读 approved revision；
+- C1-B-B1-A 本地完成：world artifact 类型、approved concept 依赖、Worldbuilding
+  Agent / Mock 与服务层已落地；全量单测 1311，E2E 回归 170；
+- 当前下一步：`C1-B-B1-B` Worldbuilding 工具与确认 UI（Coordinator 注册
+  `world.generate`、GET / decision API、世界规则候选 UI / E2E）；
+- 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
   `NULL → work_id` 单次迁移），校验作品属于同一作者且只能绑定一次；
@@ -399,7 +426,7 @@ C1-B-A1-REV-01 卡：
 `docs/tasks/C1-B-A1-REV-01-artifact-decision-consistency.md`（本地复审通过）。
 C1-B-A2 卡：`docs/tasks/C1-B-A2-coordinator-concept-tools.md`（本地复审通过）。
 C1-B-A3 卡：`docs/tasks/C1-B-A3-concept-ui.md`（本地复审通过）。
-C1-B-B1-A 卡：`docs/tasks/C1-B-B1-A-worldbuilding-artifact-agent.md`（下一步）。
+C1-B-B1-A 卡：`docs/tasks/C1-B-B1-A-worldbuilding-artifact-agent.md`（本地完成，待复审）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -604,6 +631,28 @@ C1-B-A3 的两处灵敏度验证：
 2. 前端 DTO 去掉 `revisionNo !== currentRevision` 校验 →
    「拒绝非法 status / decision / revision」失败（1 failed / 14）；
    两处改动均已还原，相关测试恢复全绿。
+
+C1-B-B1-A 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1311**（web 488 / workflow 505 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **170**（既有 160 + Concept UI 10；本卡无 UI） |
+| migrations | **17** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+| CHECK 约束 | **87** |
+
+C1-B-B1-A 的三处灵敏度验证：
+
+1. `loadApprovedConcept` 与提交阶段依赖查询去掉 `status = 'approved'` →
+   「draft concept 不能进入 world 生成」「rejected concept 不能进入 world 生成」
+   失败（2 failed / 18）；
+2. `prepareWorldCandidate` 与 `commitWorldCandidate` 去掉 approved world 门禁 →
+   「approved 后禁止继续生成」失败（1 failed / 18）；
+3. 删除数据库 `novel_artifacts_type_check` →
+   「artifact_type / schema_version 的 CHECK 定义包含 world」失败（1 failed / 18）；
+   三处改动均已还原，相关测试恢复全绿。
 
 最近新增质量门禁：
 

@@ -68,6 +68,8 @@ export type AuthErrorCode =
   | 'NOVEL_ARTIFACT_DECISION_STALE'
   | 'NOVEL_ARTIFACT_ALREADY_DECIDED'
   | 'NOVEL_ARTIFACT_ALREADY_APPROVED'
+  // 故事候选依赖（C1-B-B1-A）：缺少已批准的前置候选
+  | 'NOVEL_ARTIFACT_DEPENDENCY_REQUIRED'
   | 'CONCURRENT_MODIFICATION'
   | 'NOT_FOUND';
 
@@ -162,6 +164,8 @@ const STATUS_BY_CODE: Record<AuthErrorCode, number> = {
   NOVEL_ARTIFACT_ALREADY_DECIDED: 409,
   // 已批准的候选不允许继续生成新 revision
   NOVEL_ARTIFACT_ALREADY_APPROVED: 409,
+  // 缺少已批准的前置候选：当前类型不能生成
+  NOVEL_ARTIFACT_DEPENDENCY_REQUIRED: 409,
   // 并发修改冲突：同一作品的写操作串行化后仍发生写冲突
   CONCURRENT_MODIFICATION: 409,
   NOT_FOUND: 404,
@@ -236,6 +240,7 @@ const MESSAGE_BY_CODE: Record<AuthErrorCode, string> = {
   NOVEL_ARTIFACT_DECISION_STALE: '故事候选已不是可决策的当前版本',
   NOVEL_ARTIFACT_ALREADY_DECIDED: '该故事候选已做出不同决定',
   NOVEL_ARTIFACT_ALREADY_APPROVED: '故事候选已批准，不能继续生成新版本',
+  NOVEL_ARTIFACT_DEPENDENCY_REQUIRED: '缺少已批准的前置故事候选',
   // 并发修改冲突
   CONCURRENT_MODIFICATION: '数据已被其他操作修改，请重试',
   NOT_FOUND: '资源不存在',

@@ -659,12 +659,14 @@ C1-A 只跑单 Coordinator Agent 的问答与结束，不创建 Work、章节或
   `NOVEL_RUN_BUDGET_EXCEEDED`；
 - 连续 3 次相同 action 签名触发 `COORDINATOR_LOOP_DETECTED`。
 
-### 3.16 novel_artifacts / novel_artifact_revisions / novel_artifact_decisions（C1-B-A1 实现口径）
+### 3.16 novel_artifacts / novel_artifact_revisions / novel_artifact_decisions（C1-B-A1 / B1-A 实现口径）
 
-> 以迁移 `20261107090000_c1b_a1_novel_artifacts` 与
-> `packages/workflow/src/novel/concept-service.ts` 为准。
-> C1-B-A1 只建立「故事候选」数据域与内部服务：不接 Coordinator、不做 HTTP API / UI、
-> 不创建 Work、不生成其它 Agent。`work_id` 本卡恒为 NULL。
+> 以迁移 `20261107090000_c1b_a1_novel_artifacts`、
+> `20261107120000_c1b_b1a_world_artifact`、`packages/workflow/src/novel/concept-service.ts`
+> 与 `packages/workflow/src/novel/world-service.ts` 为准。
+> C1-B-A1 建立「故事候选」数据域与内部服务；C1-B-B1-A 在**同一套表**上增加
+> world artifact 类型与 approved concept 依赖，不新建表、不接 Coordinator / API / UI、
+> 不创建 Work。`work_id` 仍恒为 NULL。
 
 **状态机**
 
@@ -680,7 +682,7 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | run_id / author_id | uuid | 归属；author 必须等于 run 的 author |
 | work_id | uuid NULL | C1-B-A1 固定 NULL（CHECK `work_id IS NULL`） |
-| artifact_type | text | 本卡只允许 `concept` |
+| artifact_type | text | `concept` / `world`（CHECK `novel_artifacts_type_check`） |
 | status | text | `draft` / `pending_approval` / `approved` / `rejected` |
 | current_revision | integer | `>= 1`，必须等于 revision 最大编号 |
 | created_at / updated_at | timestamptz | |
@@ -715,10 +717,12 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | artifact_id / run_id / author_id | uuid | 归属三件套，冗余存列用于复合外键 |
 | revision_no | integer | `>= 1`，`UNIQUE(artifact_id, revision_no)` |
-| schema_version | text | 本卡只允许 `concept@1.0.0` |
+| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`） |
 | content | jsonb | 必须是 object，序列化长度 1–131072 |
 | source_agent / source_agent_version | text | 1–120 字符 |
 | source_step_id | uuid NULL | 若存在必须属于同一 run |
+| depends_on_artifact_id | uuid NULL | world revision 依赖的 approved concept artifact；concept revision 必须为 NULL |
+| depends_on_revision_no | integer NULL | 与 `depends_on_artifact_id` 同时存在或同时为 NULL |
 | created_at | timestamptz | |
 
 约束与触发器：
@@ -726,8 +730,15 @@ draft → pending_approval → approved（终态）
 - `(artifact_id, run_id, author_id) → novel_artifacts(id, run_id, author_id)`
   复合外键：revision 必须钉在同一 run / author 的 artifact 上；
 - `(source_step_id, run_id) → novel_run_steps(id, run_id)` 复合外键；
+- `(depends_on_artifact_id, depends_on_revision_no) →
+  novel_artifact_revisions(artifact_id, revision_no)` 自引用复合外键；
+- `novel_artifact_revisions_dependency_pair_check`：依赖两列必须同时为 NULL
+  或同时非 NULL；
 - UPDATE / DELETE 一律拒绝（append-only）；
-- INSERT 时拒绝已 approved 的 artifact，且 `revision_no <= current_revision + 1`。
+- INSERT 时拒绝已 approved 的 artifact，且 `revision_no <= current_revision + 1`；
+- `novel_artifact_revisions_guard`（B1-A 扩展）：world revision 必须记录依赖，
+  且依赖必须是**同一 run / author、已 approved、current_revision 匹配**的 concept；
+  concept revision 不允许携带依赖。
 
 **novel_artifact_decisions**（append-only）
 
@@ -762,7 +773,8 @@ draft → pending_approval → approved（终态）
   （provider / model / usage / latency / success / error_code），失败调用也保留 usage；
 - 稳定错误码：`NOVEL_ARTIFACT_NOT_FOUND`（404，跨作者统一）、
   `NOVEL_ARTIFACT_VERSION_CONFLICT`、`NOVEL_ARTIFACT_DECISION_STALE`、
-  `NOVEL_ARTIFACT_ALREADY_DECIDED`、`NOVEL_ARTIFACT_ALREADY_APPROVED`。
+  `NOVEL_ARTIFACT_ALREADY_DECIDED`、`NOVEL_ARTIFACT_ALREADY_APPROVED`、
+  `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`（B1-A：缺少已批准前置候选）。
 
 **C1-B-A2（Coordinator 1.1 与工具/API）：不改表**
 
@@ -780,6 +792,17 @@ draft → pending_approval → approved（终态）
 - 前端只消费 A2 已有的 GET / decision DTO，不新增表、列、约束或状态值；
 - `waiting_approval` 已在 C1-B-A1 的 `novel_runs` 状态迁移中放行，本卡不存在
   数据库变更；候选内容、revision、decision 仍以服务端为唯一事实源。
+
+**C1-B-B1-A（Worldbuilding artifact 与 Agent）：增量 migration**
+
+- 新增 `20261107120000_c1b_b1a_world_artifact`，不改已验收历史迁移；
+- 空库为 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_artifacts_type_check` 扩展为 `concept | world`；
+- revision schema CHECK 扩展为 `concept@1.0.0 | world@1.0.0`；
+- revision 新增 `depends_on_artifact_id` / `depends_on_revision_no` 与自引用复合外键；
+- 不放宽既有约束：`UNIQUE(run_id, artifact_type)`、append-only、decision 一致性、
+  `current_revision = MAX(revision_no)`、run / author 复合外键全部保持；
+- `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
 
 ---
 

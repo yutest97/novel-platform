@@ -405,3 +405,56 @@ export {
   type PreparedConceptCandidate,
   type RequestConceptApprovalInput,
 } from './novel/concept-service.js';
+
+export {
+  MAX_WORLD_CONSTRAINTS,
+  MAX_WORLD_CORE_RULES,
+  MAX_WORLD_FACTIONS,
+  MAX_WORLD_FOCUS_CHARS,
+  MAX_WORLD_FACT_CHARS,
+  MAX_WORLD_KNOWN_FACTS,
+  MAX_WORLD_LOCATIONS,
+  MAX_WORLD_OPEN_QUESTIONS,
+  MAX_WORLD_REQUEST_CHARS,
+  MIN_WORLD_CONSTRAINTS,
+  MIN_WORLD_CORE_RULES,
+  MIN_WORLD_FACTIONS,
+  MIN_WORLD_LOCATIONS,
+  NOVEL_WORLD_AGENT,
+  NOVEL_WORLD_INPUT_SCHEMA,
+  NOVEL_WORLD_OUTPUT_SCHEMA,
+  NOVEL_WORLD_SCHEMA_VERSION,
+  NOVEL_WORLD_TOOL_NAME,
+  runNovelWorld,
+  validateNovelWorldOutput,
+  type NovelWorldApprovedConcept,
+  type NovelWorldInput,
+  type NovelWorldOutput,
+} from './novel/world-agent.js';
+
+export {
+  NOVEL_WORLD_MOCK_OUTPUT,
+  createNovelWorldMockProvider,
+  type NovelWorldMockOptions,
+} from './novel/world-mock.js';
+
+export {
+  NOVEL_ARTIFACT_TYPE_WORLD,
+  commitWorldApproval,
+  commitWorldCandidate,
+  createWorldCandidate,
+  decideWorldArtifact,
+  prepareWorldCandidate,
+  readWorldArtifact,
+  readWorldArtifactByRun,
+  requestWorldApproval,
+  type CommitWorldCandidateInput,
+  type CreateWorldCandidateInput,
+  type CreateWorldCandidateResult,
+  type DecideWorldArtifactInput,
+  type NovelWorldArtifactView,
+  type PreparedWorldCandidate,
+  type RequestWorldApprovalInput,
+  type WorldApprovalResult,
+  type WorldDecisionResult,
+} from './novel/world-service.js';

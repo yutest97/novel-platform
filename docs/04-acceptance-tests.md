@@ -883,3 +883,21 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-218 | 冲突与信息态 | 409 / stale 提示并重新读取 run + artifact，再次批准成功；无候选 404 显示「还没有故事创意候选」；读取失败保留已有候选并显示局部「重新读取」 | 同上 |
 | AT-WF-219 | 安全 / 生命周期 / 移动端 | `<script>` / `<img onerror>` 只显示原文且不生成元素 / 不执行；hidden 暂停轮询、visible 立即刷新 run + artifact；旧 run / artifact 迟到响应不覆盖新状态；375 宽不产生横向溢出 | 同上 |
 | AT-WF-220 | 迁移与测试数 | **不新增 migration**：空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；全量单测 **1273**；浏览器 E2E **170** = 既有 160（`mock-questions`）+ 新增 10 条 Concept 用例（`mock-concept`） | 全量 `pnpm test` + 两段 Playwright + 空库迁移检查 |
+
+## 31. Worldbuilding artifact 与 Agent 验收（C1-B-B1-A）
+
+> 对应 `docs/07` C1-B-B1-A、`docs/08` 第 36.12 节、任务卡
+> `docs/tasks/C1-B-B1-A-worldbuilding-artifact-agent.md`。
+> 本轮只做 world artifact 类型、`novel.world@1.0.0`、Mock 与服务层；
+> **不接 Coordinator / API / UI / E2E**（由 C1-B-B1-B 承接）。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-221 | artifact type / schema CHECK | `artifact_type` 只允许 `concept` / `world`；`schema_version` 只允许 `concept@1.0.0` / `world@1.0.0`；未知值被数据库拒绝 | `packages/workflow/test/novel-world-service.test.ts` |
+| AT-WF-222 | 依赖约束 | world revision 必须记录 `depends_on_artifact_id` / `depends_on_revision_no`；概念 revision 不允许携带依赖；自引用复合外键与触发器拒绝缺失 / 跨 run / 未批准 / 非当前 revision 的依赖 | 同上 |
+| AT-WF-223 | World Agent 契约 | 严格输入 / 输出 Schema；`coreRules` 3..8、`locations` 3..10、`factions` 2..8、`constraints` 3..8、`openQuestions` 0..5；trim 非空、元素去重、长度受限；拒绝 HTML / Markdown 标题 / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 / 写库意图 / 正文与人物档案类输出；失败统一 `AGENT_OUTPUT_INVALID` 且不回显内容 | `packages/workflow/test/novel-world-agent.test.ts` |
+| AT-WF-224 | Mock 确定性 / 原文隔离 | `createNovelWorldMockProvider()` 不联网、不读时钟 / Key；两次输出一致；作者原文、knownFacts、focus、approvedConcept 的标记都不出现在输出中；输出通过同一严格校验 | 同上 |
+| AT-WF-225 | 依赖门禁 | 无 approved concept / draft concept / rejected concept → `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不调用模型、不写 artifact；模型输入只含 approved concept 当前 revision，rejected revision 内容不进入 | `novel-world-service.test.ts` |
+| AT-WF-226 | revision / 幂等 / 终态 | 首个 world revision 1 并记录依赖；同内容同步重试 `deduplicated=true` 且不新增 revision；rejected 后 revision 2；approved 后 `NOVEL_ARTIFACT_ALREADY_APPROVED` 且不能继续生成 | 同上 |
+| AT-WF-227 | 作者隔离 / 旧 Worker / 遥测 | 跨作者读取 / 决策统一 404；旧 Worker 晚返回只保留真实调用遥测，不写 world / step / run state；每次实际调用写 `call_kind='tool'` 脱敏遥测，成功 / 失败均保留 provider 已返回的安全元数据，不含 prompt / 原始输出 / Key | 同上 |
+| AT-WF-228 | 迁移与测试数 | 新增 1 份 migration：空库 **17 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测在既有 1273 基础上新增 world 用例；浏览器 E2E 仍 **170**（本轮无 UI） | 全量 `pnpm test` + 空库迁移检查 |

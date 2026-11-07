@@ -2814,3 +2814,55 @@ Runtime 对模型返回的 tool 再做白名单、状态迁移与预算校验。
 - 无新增 migration；空库 16 migrations / 29 表 / 27 触发器 / 86 CHECK；
 - 新增 10 条浏览器 E2E，全量 E2E **170**；全量单测 **1273**；
   两次灵敏度验证分别覆盖按钮门禁与 revision 一致性。
+
+### 36.12 C1-B-B1-A：Worldbuilding artifact 与 Agent
+
+**数据域（复用 generic artifact，不新建表）**
+
+- `artifact_type` 扩展为 `concept | world`；revision `schema_version` 扩展为
+  `concept@1.0.0 | world@1.0.0`；
+- `novel_artifact_revisions` 新增 `depends_on_artifact_id` /
+  `depends_on_revision_no`，自引用复合外键指向 `(artifact_id, revision_no)`；
+- `novel_artifact_revisions_guard` 扩展：
+  - world revision 必须记录依赖；
+  - 依赖必须是同一 run / author、已 `approved`、`current_revision` 匹配的 concept；
+  - concept revision 不允许携带依赖；
+- 既有约束全部保持：`UNIQUE(run_id, artifact_type)`、append-only、
+  approved / rejected 与 decision 值一致、`current_revision = MAX(revision_no)`、
+  run / author 复合外键。
+
+**Agent 契约**
+
+- `novel.world@1.0.0`（工具名 `world.generate`，C1-B-B1-B 才注册到 Runtime）；
+- 输入只允许 `requestText` / `knownFacts[]` / `authorFocus`（nullable）/
+  `approvedConcept`；
+- `approvedConcept` 由服务层从「同一 run / author、已 approved、当前 revision」
+  的 concept 内容装配，只含安全结构化字段；draft / rejected / 其它作者版本
+  不进入输入；
+- 输出严格 JSON：`overview`、`coreRules`（3–8）、`locations`（3–10）、
+  `factions`（2–8）、`history`、`constraints`（3–8）、`openQuestions`（0–5）；
+- 语义校验：trim 后非空、数组元素去重、长度与数量受限；拒绝 HTML / Markdown
+  标题 / 代码围栏 / SQL / Prisma / 文件路径 / shell / 工具名 / 写库意图，以及
+  正文 / 人物档案 / 章节大纲类输出；失败统一 `AGENT_OUTPUT_INVALID`，
+  错误只含路径与固定原因，不回显作者原文或模型原始输出；
+- `createNovelWorldMockProvider()`：确定性、非空、不联网、不读时钟 / Key，
+  不复制作者原文 / knownFacts / focus / approvedConcept，输出通过同一严格校验。
+
+**服务层**
+
+- `prepareWorldCandidate`：只读快照 → 依赖门禁（必须有 approved concept）→
+  调用 World Agent → 立即写 `call_kind='tool'` 脱敏遥测；
+- `commitWorldCandidate`：run + world artifact 双行锁；再次校验 concept 仍是
+  同一 approved 当前 revision；`state_version` + `current_revision` 双 fence；
+  内容哈希幂等；world revision / decision 与 concept 使用同一 author / run lock；
+- `requestWorldApproval`：draft → pending_approval，run → waiting_approval；
+- `decideWorldArtifact`：approved / rejected 后 run → queued；同决定幂等，
+  不同决定 409；
+- `readWorldArtifact` / `readWorldArtifactByRun`：只返回当前 revision 的
+  world 内容、concept 依赖 id / revision 与 decision；不含 prompt、
+  provider / model 调用日志、`stateSummary` 或租约；
+- 依赖门禁失败：`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`（409）；
+- world `approved` 为终态，不能继续生成；`rejected` 后允许 revision N+1；
+- 旧 Worker 晚返回只保留真实调用遥测，不写 world / step / run state；
+- 本卡**不接** Coordinator / HTTP API / UI / E2E，不创建 Work，
+  不生成 Character / Plot / Outline，也不写回正式 WorldSetting / Entity。
