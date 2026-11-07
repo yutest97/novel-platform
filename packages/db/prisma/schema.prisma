@@ -856,7 +856,7 @@ model NovelArtifact {
   authorId        String   @map("author_id") @db.Uuid
   /// C1-B-A1 固定为 NULL；C1-B-D 才允许绑定作品。
   workId          String?  @map("work_id") @db.Uuid
-  /// concept | world
+  /// concept | world | characters
   artifactType    String   @map("artifact_type")
   /// draft | pending_approval | approved | rejected
   status          String
@@ -883,10 +883,12 @@ model NovelArtifact {
 ///
 /// - `run_id` / `author_id` 冗余存列，仅用于复合外键与 revision 的同一 run / author 绑定；
 /// - `source_step_id` 若存在必须属于同一 run；
-/// - `schema_version` 只允许 `concept@1.0.0` / `world@1.0.0`；
+/// - `schema_version` 只允许 `concept@1.0.0` / `world@1.0.0` / `characters@1.0.0`，
+///   且必须与 artifact_type 一一对应；
 /// - `content` 只保存通过 Agent Schema + 语义校验的结构化候选，不保存 prompt / 原始响应；
-/// - world revision 必须记录 approved concept 依赖（`depends_on_artifact_id` /
-///   `depends_on_revision_no`）；concept revision 这两个字段必须为 NULL；
+/// - world revision 必须记录 approved concept 依赖，characters revision 必须记录
+///   approved world 依赖（`depends_on_artifact_id` / `depends_on_revision_no`）；
+///   concept revision 这两个字段必须为 NULL；
 /// - UPDATE / DELETE 由触发器拒绝。
 model NovelArtifactRevision {
   id                 String   @id @default(uuid()) @db.Uuid
@@ -899,7 +901,8 @@ model NovelArtifactRevision {
   sourceAgent        String   @map("source_agent")
   sourceAgentVersion String   @map("source_agent_version")
   sourceStepId       String?  @map("source_step_id") @db.Uuid
-  /// world revision 依赖的已批准 concept revision；concept revision 为 NULL。
+  /// world 依赖的已批准 concept revision / characters 依赖的已批准 world revision；
+  /// concept revision 为 NULL。
   dependsOnArtifactId String?  @map("depends_on_artifact_id") @db.Uuid
   dependsOnRevisionNo Int?     @map("depends_on_revision_no")
   createdAt          DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)

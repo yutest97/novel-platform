@@ -662,10 +662,14 @@ C1-A 只跑单 Coordinator Agent 的问答与结束，不创建 Work、章节或
 ### 3.16 novel_artifacts / novel_artifact_revisions / novel_artifact_decisions（C1-B-A1 / B1-A 实现口径）
 
 > 以迁移 `20261107090000_c1b_a1_novel_artifacts`、
-> `20261107120000_c1b_b1a_world_artifact`、`packages/workflow/src/novel/concept-service.ts`
-> 与 `packages/workflow/src/novel/world-service.ts` 为准。
+> `20261107120000_c1b_b1a_world_artifact`、
+> `20261108090000_c1b_b2a_characters_artifact`、
+> `packages/workflow/src/novel/concept-service.ts`、
+> `packages/workflow/src/novel/world-service.ts` 与
+> `packages/workflow/src/novel/characters-service.ts` 为准。
 > C1-B-A1 建立「故事候选」数据域与内部服务；C1-B-B1-A 在**同一套表**上增加
-> world artifact 类型与 approved concept 依赖，不新建表、不接 Coordinator / API / UI、
+> world artifact 类型与 approved concept 依赖；C1-B-B2-A 继续在同一套表上增加
+> characters artifact 类型与 approved world 依赖；均不新建表、不接 Coordinator / API / UI、
 > 不创建 Work。`work_id` 仍恒为 NULL。
 
 **状态机**
@@ -682,7 +686,7 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | run_id / author_id | uuid | 归属；author 必须等于 run 的 author |
 | work_id | uuid NULL | C1-B-A1 固定 NULL（CHECK `work_id IS NULL`） |
-| artifact_type | text | `concept` / `world`（CHECK `novel_artifacts_type_check`） |
+| artifact_type | text | `concept` / `world` / `characters`（CHECK `novel_artifacts_type_check`） |
 | status | text | `draft` / `pending_approval` / `approved` / `rejected` |
 | current_revision | integer | `>= 1`，必须等于 revision 最大编号 |
 | created_at / updated_at | timestamptz | |
@@ -717,11 +721,11 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | artifact_id / run_id / author_id | uuid | 归属三件套，冗余存列用于复合外键 |
 | revision_no | integer | `>= 1`，`UNIQUE(artifact_id, revision_no)` |
-| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`），且必须与所属 artifact 的 `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`，由 revision guard 强制） |
+| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0` / `characters@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`），且必须与所属 artifact 的 `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`、`characters → characters@1.0.0`，由 revision guard 强制） |
 | content | jsonb | 必须是 object，序列化长度 1–131072 |
 | source_agent / source_agent_version | text | 1–120 字符 |
 | source_step_id | uuid NULL | 若存在必须属于同一 run |
-| depends_on_artifact_id | uuid NULL | world revision 依赖的 approved concept artifact；concept revision 必须为 NULL |
+| depends_on_artifact_id | uuid NULL | world revision 依赖的 approved concept artifact；characters revision 依赖的 approved world artifact；concept revision 必须为 NULL |
 | depends_on_revision_no | integer NULL | 与 `depends_on_artifact_id` 同时存在或同时为 NULL |
 | created_at | timestamptz | |
 
@@ -736,11 +740,13 @@ draft → pending_approval → approved（终态）
   或同时非 NULL；
 - UPDATE / DELETE 一律拒绝（append-only）；
 - INSERT 时拒绝已 approved 的 artifact，且 `revision_no <= current_revision + 1`；
-- `novel_artifact_revisions_guard`（B1-A 扩展）：先强制 `schema_version` 与
-  `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`，
-  未知 type 继续拒绝），再校验 world revision 必须记录依赖，
-  且依赖必须是**同一 run / author、已 approved、current_revision 匹配**的 concept；
-  concept revision 不允许携带依赖。
+- `novel_artifact_revisions_guard`（B1-A / B2-A 扩展）：先强制 `schema_version` 与
+  `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`、
+  `characters → characters@1.0.0`，未知 type 继续拒绝），再校验 world / characters
+  revision 必须记录依赖，且 world 依赖必须是**同一 run / author、已 approved、
+  current_revision 匹配**的 concept；characters 依赖必须是**同一 run / author、
+  已 approved、current_revision 匹配**的 world；concept revision 不允许携带依赖，
+  characters 也不允许直接依赖 concept。
 
 **novel_artifact_decisions**（append-only）
 
@@ -820,6 +826,24 @@ draft → pending_approval → approved（终态）
   `novel_artifact_decisions` / `novel_agent_calls`，不新增列或约束；
 - 通用审批 / 决策路由由数据库 `artifact_type` 决定，请求体不新增
   `artifactType` 字段；`artifact_type` 与 schema 的交叉绑定保持不变。
+
+**C1-B-B2-A（Characters artifact 与 Agent）：增量 migration**
+
+- 新增 `20261108090000_c1b_b2a_characters_artifact`，不改已验收历史迁移；
+- 空库为 **18 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_artifacts_type_check` 扩展为 `concept | world | characters`；
+- revision schema CHECK 扩展为
+  `concept@1.0.0 | world@1.0.0 | characters@1.0.0`；
+- `novel_artifact_revisions_guard` 增加 characters 分支：
+  - `characters → characters@1.0.0`，错误配对直接拒绝；
+  - characters revision 必须记录依赖，依赖必须是**同一 run / author、
+    已 approved、current_revision 匹配**的 world；
+  - characters revision 不允许直接依赖 concept，也不接受 draft / rejected /
+    pending_approval world；
+  - Character 对 Concept 的间接依赖由 approved world revision 钉住；
+- 不放宽任何既有约束：`UNIQUE(run_id, artifact_type)`、append-only、
+  decision 一致性、`current_revision = MAX(revision_no)`、run / author 复合外键；
+- `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
 
 ---
 

@@ -940,3 +940,22 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-245 | 安全 / 生命周期 / 移动端 | `<script>` / `<img onerror>` 在 World 字段只显示原文，不生成元素、不执行；hidden 暂停 run / concept / world 轮询，visible 立即刷新；旧 run / World 迟到响应不覆盖新状态；375 宽无横向溢出 | 同上 |
 | AT-WF-246 | 阶段与门禁 | 未批准 Concept 时不读取、不展示可决定的 World，只显示固定等待态；World 按钮只在 run `waiting_approval` + World `pending_approval` 出现，run 或候选状态变化后消失 | 同上 |
 | AT-WF-247 | 迁移与测试数 | **不新增 migration**：空库保持 **17 migrations / 29 表 / 27 distinct 触发器 / 87 CHECK**；全量单测新增 27 条 World / UI 用例（web 523）；浏览器 E2E 新增 12 条 `@world` 用例，三段共 **182** | 全量 `pnpm test` + 三段 Playwright + 空库迁移检查 |
+
+## 34. Characters artifact 与 Agent 验收（C1-B-B2-A）
+
+> 对应 `docs/07` C1-B-B2-A、`docs/08` 第 36.15 节、任务卡
+> `docs/tasks/C1-B-B2-A-characters-artifact-agent.md`。
+> 本轮只做 characters artifact 类型、`novel.characters@1.0.0`、Mock 与服务层；
+> **不接 Coordinator / API / UI / E2E**（由 C1-B-B2-B / B2-C 承接）。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-248 | artifact type / schema CHECK 与交叉绑定 | `artifact_type` 只允许 `concept` / `world` / `characters`；`schema_version` 只允许 `concept@1.0.0` / `world@1.0.0` / `characters@1.0.0` 且与 artifact type 一一对应；characters artifact 不接受 concept / world schema，事务回滚后 revision 与 `current_revision` 不变；未知 type / schema 继续被数据库拒绝 | `packages/workflow/test/novel-characters-service.test.ts` |
+| AT-WF-249 | 依赖约束 | characters revision 必须记录 `depends_on_artifact_id` / `depends_on_revision_no`，且依赖必须是同一 run / author、已 approved、current_revision 匹配的 **world**；characters 不允许直接依赖 concept；concept revision 不允许携带依赖；缺失 / 跨 run / draft / rejected / pending_approval world 一律拒绝并回滚 | 同上 |
+| AT-WF-250 | Characters Agent 契约 | 严格输入 `requestText` / `knownFacts[]` / `authorFocus` / `approvedConcept` / `approvedWorld`；输出 `characters` 2..12、protagonist 1..3、`characterKey` 唯一 ASCII slug 2..32、`name` 唯一、personality 2..6 去重、relationships 0..12 且 targetKey 必须指向同一候选中的另一人物、不能自指 / 重复；未知字段、trim 空、越界与危险文本（HTML / Markdown / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 / 写库意图 / 正文类）统一 `AGENT_OUTPUT_INVALID`，不回显原文 | `packages/workflow/test/novel-characters-agent.test.ts` |
+| AT-WF-251 | Mock 确定性与原文隔离 | `createNovelCharactersMockProvider()` 不联网、不读时钟 / Key；两次输出一致；至少包含 protagonist / antagonist / supporting 与相互引用关系；作者原文、knownFacts、focus、approvedConcept、approvedWorld 的标记都不出现在输出中；输出通过同一严格 Schema + 语义校验 | 同上 |
+| AT-WF-252 | 依赖门禁与输入装配 | 无 approved world / draft world / rejected world / world 依赖的 concept 非 approved 当前 revision → `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不调用模型、不写 artifact；模型输入只含 approved world 当前 revision 及其 pinned approved concept，rejected world / concept revision 内容不进入；pending world 由 run 状态先拦截 | `novel-characters-service.test.ts` |
+| AT-WF-253 | revision / 幂等 / 终态 | 首个 characters revision 1 并记录 world 依赖；同内容同步重试 `deduplicated=true` 且不新增 revision；rejected 后 revision 2；approved 后 `NOVEL_ARTIFACT_ALREADY_APPROVED` 且不能继续生成；`requestCharactersApproval` 推进 draft → pending_approval / run → waiting_approval | 同上 |
+| AT-WF-254 | 作者隔离 / 旧 Worker / 遥测 | 跨作者读取 / 决策统一 404；旧 Worker 晚返回只保留真实 `call_kind='tool'` 调用遥测，不写 characters / step / run state；成功 / 失败调用均保留 provider 已返回的安全元数据，不含 prompt / 原始输出 / Key | 同上 |
+| AT-WF-255 | 不写回正式实体 | 角色候选提交 / 批准 / 拒绝均不创建 Work、Entity 或人物资料；正式写回留给后续阶段 | 同上 |
+| AT-WF-256 | 迁移与测试数 | 新增 1 份 migration：空库 **18 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测新增 46 条 characters 用例（25 Agent + 21 Service）；浏览器 E2E 回归 **182**（本卡无 UI） | 全量 `pnpm test` + 三段 Playwright + 空库迁移检查 |

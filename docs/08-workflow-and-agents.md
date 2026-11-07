@@ -3010,3 +3010,68 @@ finish           → finish
 - 不新增 migration，不改 World Agent / Coordinator action 契约；
 - 不做 Work 绑定、Character / Plot / Outline、正式 WorldSetting / Entity 写回、
   增量编辑、撤销 / 改判或 RAG / 图谱。
+
+### 36.15 C1-B-B2-A：Characters artifact 与 Agent
+
+**数据域（复用 generic artifact，不新建表）**
+
+- `artifact_type` 扩展为 `concept | world | characters`；revision
+  `schema_version` 扩展为 `concept@1.0.0 | world@1.0.0 | characters@1.0.0`；
+- 继续复用 `depends_on_artifact_id` / `depends_on_revision_no` 与自引用复合外键；
+- `novel_artifact_revisions_guard` 增加 characters 分支：
+  - `schema_version` 必须与 artifact type 一一对应：
+    `characters → characters@1.0.0`；错误配对在 revision INSERT 时即被拒绝；
+  - characters revision 必须记录依赖；
+  - 依赖必须是同一 run / author、已 `approved`、`current_revision` 匹配的 world；
+  - characters 不允许直接依赖 concept；Character 对 Concept 的间接依赖由
+    approved world revision 钉住；
+  - draft / rejected / pending_approval world 一律拒绝；
+- 既有约束全部保持：`UNIQUE(run_id, artifact_type)`、append-only、
+  approved / rejected 与 decision 值一致、`current_revision = MAX(revision_no)`、
+  run / author 复合外键。
+
+**Agent 契约**
+
+- `novel.characters@1.0.0`（工具名 `characters.generate`，C1-B-B2-B 才注册到 Runtime）；
+- 输入只允许 `requestText`（1..2000）/ `knownFacts[]`（≤6×2000）/
+  `authorFocus`（nullable，≤2000）/ `approvedConcept` / `approvedWorld`；
+- `approvedConcept` / `approvedWorld` 由服务层从「同一 run / author、已 approved、
+  当前 revision」的 concept / world 内容装配，只含安全结构化字段；
+  draft / rejected / pending_approval 版本不进入输入；
+- 输出严格 JSON：`characters` 2..12，每项字段
+  `characterKey` / `name` / `role` / `identity` / `appearance` / `personality` /
+  `coreGoal` / `motivation` / `innerConflict` / `secret` / `growthArc` / `relationships`；
+- 语义校验：`characterKey` 唯一、ASCII slug 2..32；`name` 唯一、trim 非空；
+  `role` 只能 `protagonist | antagonist | supporting`，protagonist 1..3；
+  personality 2..6 且去重；relationships 0..12，`targetKey` 必须指向同一候选中的
+  另一人物、不能自指 / 重复；所有字符串 trim 后非空且长度受限；
+- 拒绝 HTML / Markdown 标题 / 代码围栏 / SQL / Prisma / 路径 / shell /
+  工具名 / 写库意图 / 正文或章节大纲类输出；失败统一 `AGENT_OUTPUT_INVALID`，
+  错误只含路径与固定原因，不回显作者原文或模型原始输出；
+- `createNovelCharactersMockProvider()`：确定性、非空、不联网、不读时钟 / Key，
+  不复制作者原文 / knownFacts / focus / approvedConcept / approvedWorld；
+  至少包含 protagonist / antagonist / supporting 与相互引用关系，
+  输出通过同一严格 Schema + 语义校验。
+
+**服务层**
+
+- `prepareCharactersCandidate`：只读快照 → run 状态门禁 → characters artifact
+  快照（approved / pending 拒绝）→ 依赖门禁（必须有 approved world）
+  → 调用 Characters Agent → 立即写 `call_kind='tool'` 脱敏遥测；
+- `loadApprovedWorld`：只读 approved world 当前 revision，并校验该 revision
+  依赖的 concept 仍是 approved 当前 revision；返回 world + concept 安全内容；
+- `commitCharactersCandidate`：run + characters artifact 双行锁；再次确认
+  world artifact id / currentRevision 未变；`state_version` +
+  `current_revision` 双 fence；规范 JSON 内容哈希幂等；characters revision
+  记录 world 依赖；
+- `requestCharactersApproval`：draft → pending_approval，run → waiting_approval；
+- `decideCharactersArtifact`：approved / rejected 后 run → queued；同决定幂等、
+  不同决定 `NOVEL_ARTIFACT_ALREADY_DECIDED`；stale / 版本冲突稳定错误；
+- `readCharactersArtifact` / `readCharactersArtifactByRun`：只返回当前 revision 的
+  characters 内容、world 依赖 id / revision 与 decision；不含 prompt、
+  provider / model 调用日志、`stateSummary` 或租约；跨作者 / 跨 run / 随机 id 统一 404；
+- 依赖门禁失败：`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+- characters `approved` 为终态，不能继续生成；`rejected` 后允许 revision N+1；
+- 旧 Worker 晚返回只保留真实调用遥测，不写 characters / step / run state；
+- 本卡**不接** Coordinator / HTTP API / UI / E2E，不创建 Work、Entity 或人物资料，
+  不生成 Plot / Outline，也不写回正式设定。
