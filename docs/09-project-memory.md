@@ -658,12 +658,14 @@ C1-B-B1-A-REV-01 完成后的当前数字：
 | 数据库触发器 | **27**（distinct trigger） |
 | CHECK 约束 | **87** |
 
-C1-B-B1-A-REV-01 的灵敏度验证：
+C1-B-B1-A-REV-01 的灵敏度验证（三次）：
 
 1. 临时从 revision guard 移除 `artifact_type ↔ schema_version` 交叉检查 →
    「world artifact + concept@1.0.0 必须被拒绝」「concept artifact + world@1.0.0
    必须被拒绝」两条用例失败（2 failed / 19 skipped）；
-2. 按 migration 文件恢复 guard 后，同一文件 21 条用例全部通过；
+2. 只移除 world 分支检查 → 仅 world 用例失败、concept 用例通过；
+   只移除 concept 分支检查 → 仅 concept 用例失败、world 用例通过；
+3. 按 migration 文件恢复 guard 后，同一文件 21 条用例全部通过；
    改动已还原，相关检查重新全绿。
 
 C1-B-B1-A 的三处灵敏度验证（历史）：
