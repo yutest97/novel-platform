@@ -6,7 +6,7 @@
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
   C1-B-B1-B1-REV-01、C1-B-B1-B2 本地复审通过；
-  C1-B-B2-A-REV-01、C1-B-B2-B 本地完成（未推送、待复审）；
+  C1-B-B2-A-REV-01、C1-B-B2-B 本地复审通过；
   下一步 C1-B-B2-C Characters 候选 UI 与 E2E；
   事实写回与高级审阅门禁后移
 
@@ -421,7 +421,7 @@
   随机、跨 run、跨作者统一 404。workflow 588、format / lint / typecheck /
   build 与 whitespace check 通过。
 
-### C1-B-B2-B：Characters Coordinator 与 API（本地完成，待复审）
+### C1-B-B2-B：Characters Coordinator 与 API（本地复审通过）
 
 - 无 migration；数据域沿用 B2-A 的 `characters` artifact / revision / decision；
 - Coordinator 升至 `novel.coordinator@1.3.0`：action 仍为四个，`call_tool` 工具
@@ -452,6 +452,9 @@
   world）→ 越权拒绝用例失败；恢复后全绿；
 - **未做**：Characters 候选 UI / 浏览器 E2E（B2-C）、正式设定写回、Plot /
   Outline / Work 绑定。
+- **Codex 复审通过（2026-11-08）**：Coordinator 1.2 冻结、1.3 三链门禁、
+  Characters ToolWorkflow、通用审批 / decision、GET API、Mock 与严格 DTO 均成立；
+  全量 1457、workflow 601、web 538、E2E 182、空库计数、静态检查与 build 通过。
 
 ---
 
@@ -525,8 +528,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | REV-01 本地复审通过：1.1 Schema 冻结、1.2 支持 world、后端闭环完整 |
 | C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 本地复审通过：World 展示、批准退回、冲突重读、请求隔离与 12 条 `@world` E2E；全量 1374 / E2E 182 |
 | C1-B-B2-A | Characters artifact 与 Agent | REV-01 本地复审通过：三个 typed read-by-id 限定 artifact_type 并校验 schema / source agent；workflow 588 / 全量 1429 / E2E 182 |
-| C1-B-B2-B | Characters Coordinator 与 API | 本地完成（待复审）：Coordinator 1.3、1.2 工具集合冻结、`characters.generate`、三链 allowedTools、通用审批、GET API；workflow 601 / 全量 1457 / E2E 182 |
-| C1-B-B2-C | Characters 候选 UI 与 E2E | 待 B2-B：角色候选展示、批准退回与浏览器闭环 |
+| C1-B-B2-B | Characters Coordinator 与 API | 本地复审通过：Coordinator 1.3、1.2 工具集合冻结、`characters.generate`、三链 allowedTools、通用审批、GET API；workflow 601 / 全量 1457 / E2E 182 |
+| C1-B-B2-C | Characters 候选 UI 与 E2E | 下一阶段：角色候选展示、批准退回、请求隔离与浏览器闭环 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2-C |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
@@ -596,7 +599,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   限定 `artifact_type`，并校验 revision 的 `schema_version` / `source_agent`；
   异类型 / 随机 / 跨 run / 跨作者 id 统一 `NOVEL_ARTIFACT_NOT_FOUND`；
   新增 9 条类型隔离用例，workflow 588、全量 1429，空库 18 / 29 / 27 / 87 不变；
-- `C1-B-B2-B` 本地完成（待复审）：Coordinator 1.3、1.2 输入 / 输出工具集合冻结、
+- `C1-B-B2-B` 本地复审通过：Coordinator 1.3、1.2 输入 / 输出工具集合冻结、
   `characters.generate`、concept → world → characters 三链 allowedTools、
   通用审批 / decision 路由与 GET API；workflow 601、全量 1457、E2E 182；
 - 当前下一步：`C1-B-B2-C`（Characters 候选 UI、批准 / 退回、请求隔离与浏览器 E2E）；
@@ -650,7 +653,9 @@ C1-B-B2-A 卡：
 C1-B-B2-A-REV-01 卡：
 `docs/tasks/C1-B-B2-A-REV-01-artifact-read-type-isolation.md`（本地复审通过）。
 C1-B-B2-B 卡：
-`docs/tasks/C1-B-B2-B-characters-runtime-api.md`（下一阶段）。
+`docs/tasks/C1-B-B2-B-characters-runtime-api.md`（本地复审通过）。
+C1-B-B2-C 卡：
+`docs/tasks/C1-B-B2-C-characters-ui-e2e.md`（下一阶段）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -1141,12 +1146,12 @@ C1-B-B2-A 的灵敏度验证（两次）：
     已由 `C1-B-B1-A-REV-01` 修复并复审通过：revision guard 强制 type ↔ schema
     一一对应，并有两条错误配对回滚用例与一条正确配对成功用例；删除交叉检查的
     灵敏度验证会捕获两条错误配对用例。
-59. World 只有后端闭环（B1-B1）：approved World 不会被任何后续 Agent 读取为正式输入；
-    C1-B-B2 / Character 接入时必须只读 approved revision，禁止把 draft / rejected /
-    pending_approval 当成设定。Coordinator 1.2 也只根据 artifact 状态给下一步，
-    不保证真实模型一定会选择 world.generate（真实调度质量仍需样本验证）。
-60. 动态 allowedTools 当前覆盖 concept / world 两种 artifact；新增 Character / Plot /
-    Outline 时必须扩展映射并补对应回归，不能复用一份宽松白名单。
+59. （已缓解，C1-B-B2-B）approved World 现在由 Characters Agent 只读消费，
+    draft / rejected / pending world 不会进入人物生成；approved Characters 尚未被
+    Plot / Outline 消费。Coordinator 1.3 只按数据库状态开放工具，真实模型是否
+    总能选择正确下一阶段仍需样本验证。
+60. 动态 allowedTools 当前覆盖 concept / world / characters；新增 Plot / Outline
+    时必须继续扩展映射并补对应回归，不能复用一份宽松白名单。
 61. ~~（C1-B-B1-B1 复审失败）历史 Coordinator 1.1 的输出 Schema 使用全局
     `NOVEL_ALLOWED_TOOLS`，增加 `world.generate` 后 1.1 Schema 也被扩宽；
     `AgentRunner` 可接受 1.1 `call_tool + world.generate`。~~
