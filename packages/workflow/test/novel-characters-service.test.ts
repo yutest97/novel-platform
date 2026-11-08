@@ -327,7 +327,7 @@ describe('characters artifact 数据约束', () => {
     );
   });
 
-  it('artifact_type 只允许 concept | world | characters', async () => {
+  it('artifact_type 只允许 concept | world | characters | plot', async () => {
     const run = await startRun();
     await expect(
       db.novelArtifact.create({
@@ -335,7 +335,7 @@ describe('characters artifact 数据约束', () => {
           runId: run.runId,
           authorId,
           workId: null,
-          artifactType: 'plot',
+          artifactType: 'outline',
           status: 'draft',
           currentRevision: 1,
         },

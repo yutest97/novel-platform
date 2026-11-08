@@ -521,6 +521,67 @@ export {
 } from './novel/characters-mock.js';
 
 export {
+  MAX_FORESHADOWING,
+  MAX_PLOT_CHARACTER_KEYS,
+  MAX_PLOT_FACT_CHARS,
+  MAX_PLOT_FOCUS_CHARS,
+  MAX_PLOT_KNOWN_FACTS,
+  MAX_PLOT_OPEN_QUESTIONS,
+  MAX_PLOT_REQUEST_CHARS,
+  MAX_SUBPLOTS,
+  MAX_TURNING_POINTS,
+  MIN_TURNING_POINTS,
+  NOVEL_PLOT_AGENT,
+  NOVEL_PLOT_INPUT_SCHEMA,
+  NOVEL_PLOT_OUTPUT_SCHEMA,
+  NOVEL_PLOT_SCHEMA_VERSION,
+  NOVEL_PLOT_TOOL_NAME,
+  runNovelPlot,
+  validateNovelPlotOutput,
+  type NovelPlotApprovedCharacter,
+  type NovelPlotApprovedCharacters,
+  type NovelPlotApprovedConcept,
+  type NovelPlotApprovedWorld,
+  type NovelPlotForeshadowing,
+  type NovelPlotInput,
+  type NovelPlotIssue,
+  type NovelPlotOutput,
+  type NovelPlotSubplot,
+  type NovelPlotTurningPoint,
+} from './novel/plot-agent.js';
+
+export {
+  NOVEL_PLOT_MOCK_CHARACTER_KEYS,
+  NOVEL_PLOT_MOCK_OUTPUT,
+  buildNovelPlotMockOutput,
+  createNovelPlotMockProvider,
+  type NovelPlotMockOptions,
+} from './novel/plot-mock.js';
+
+export {
+  NOVEL_ARTIFACT_TYPE_PLOT,
+  commitPlotApproval,
+  commitPlotCandidate,
+  createPlotCandidate,
+  decidePlotArtifact,
+  decidePlotArtifactInTx,
+  preparePlotCandidate,
+  readPlotArtifact,
+  readPlotArtifactByRun,
+  requestPlotApproval,
+  type CommitPlotCandidateInput,
+  type CreatePlotCandidateInput,
+  type CreatePlotCandidateResult,
+  type DecidePlotArtifactInput,
+  type DecidePlotArtifactTxInput,
+  type NovelPlotArtifactView,
+  type PlotApprovalResult,
+  type PlotDecisionResult,
+  type PreparedPlotCandidate,
+  type RequestPlotApprovalInput,
+} from './novel/plot-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHARACTERS,
   commitCharactersApproval,
   commitCharactersCandidate,

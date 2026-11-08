@@ -3222,3 +3222,63 @@ finish           → finish
 - 不新增 migration、不改后端契约、不改 Coordinator / Agent；
 - 不做 Work 绑定、Plot / Outline、正式 Entity / 人物资料写回、增量编辑 /
   撤销 / 改判、RAG / 图谱。
+
+### 36.17 C1-B-B3-A：Plot artifact、Plot Agent 与服务层
+
+**位置**
+
+- 迁移：`packages/db/prisma/migrations/20261108091000_c1b_b3a_plot_artifact/`；
+- Agent：`packages/workflow/src/novel/plot-agent.ts`；
+- Mock：`packages/workflow/src/novel/plot-mock.ts`；
+- 服务层：`packages/workflow/src/novel/plot-service.ts`；
+- 测试：`packages/workflow/test/novel-plot-agent.test.ts` /
+  `novel-plot-service.test.ts`。
+
+**Plot Agent 契约**
+
+- `novel.plot` / `plot@1.0.0` / `plot.generate`；本卡**不注册**到 Coordinator，
+  `NOVEL_ALLOWED_TOOLS` 不变；
+- 输入只允许 `requestText`、`knownFacts[]`、`authorFocus`（nullable）、
+  `approvedConcept`、`approvedWorld`、`approvedCharacters`；全部前置只来自
+  当前 approved revision，不允许 prompt / 原始响应 / provider / model / Key；
+- `approvedCharacters` 只投影 `characterKey / name / role / coreGoal / innerConflict`，
+  `secret`、`relationships` 等不进入 Plot 输入；characterKey / name 是输出引用白名单；
+- 输出：`premise`、`centralConflict`、`stakes`、`turningPoints`（3..10、
+  ordinal 从 1 连续）、`climax`、`resolution`、`subplots`（0..6）、
+  `foreshadowing`（0..10）、`openQuestions`（0..6）；
+- `characterKeys` 1..6、去重、必须命中 approved Characters；所有字符串 trim 非空；
+- 拒绝 HTML / Markdown 标题 / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 /
+  写库意图 / 正文 / 章节或分卷大纲 / Story Bible；统一 `AGENT_OUTPUT_INVALID`，
+  只带路径与固定原因，不回显作者原文或模型原始输出；
+- 语义失败仍附 Provider 已返回的 provider / model / usage / latency，调用方可保留成本。
+
+**MockProvider**
+
+- `createNovelPlotMockProvider()` 确定性、不联网、不读时钟 / Key；
+- 只从模型输入读取 approvedCharacters 的 `characterKey`，输出至少 3 个连续转折、
+  1 个支线、1 个伏笔，全部引用真实 approved key；
+- 不复制作者原文、knownFacts、focus 或任一 approved 前置内容；
+- 通过同一 Schema + 语义校验。
+
+**服务层**
+
+- `preparePlotCandidate`：只读快照 + approved characters 依赖链校验 + 实际模型调用 +
+  立即写脱敏遥测；长事务外执行；
+- `commitPlotCandidate`：run + plot artifact 双行锁，`state_version` 与
+  `current_revision` 双 fence，提交前再次校验 characters id / currentRevision 未变；
+- `createPlotCandidate`：prepare + commit 的便捷封装；
+- `requestPlotApproval` / `decidePlotArtifact`：pending_approval / approved / rejected
+  迁移与 run 状态、同决定幂等、不同决定冲突；
+- `readPlotArtifact` / `readPlotArtifactByRun`：只接受 `artifact_type='plot'`，
+  校验 `plot@1.0.0` 与 `novel.plot`；异类型 / 随机 / 跨 run / 跨作者统一 404；
+- 依赖门禁：没有 approved characters 或 characters 的 world → concept 链失效时
+  统一 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不调用模型、不写 artifact；
+- 只读 approved current revision；draft / rejected / pending_approval 内容不进入模型输入；
+- 幂等：与当前 draft revision 规范 JSON 内容哈希一致时不新增 revision；
+- 旧 Worker 晚返回只保留 `call_kind='tool'` 脱敏遥测，不写 plot / step / run。
+
+**边界**
+
+- 不接 Coordinator / ToolWorkflow / HTTP / UI / 新 E2E；
+- 不创建 Work，不写回正式 Entity / Story Bible，不生成全书 / 分卷 / 章节大纲；
+- 不引入 RAG / 图谱。

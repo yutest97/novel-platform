@@ -70,8 +70,8 @@
 | **C1-B-B2-A** | Characters artifact 与 Agent | characters artifact / schema、`novel.characters`、approved World 依赖、Mock、服务层；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B2-B** | Characters Coordinator 与 API | `characters.generate`、运行时门禁、通用审批、GET / decision API | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B2-C** | Characters 候选 UI 与 E2E | 角色候选展示、批准 / 退回、请求隔离与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 下一阶段 |
-| **C1-B-B3-B** | Plot Coordinator 与 API | `plot.generate`、动态 allowedTools、通用审批与 GET API | 待 B3-A |
+| **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地已实现，待复审 |
+| **C1-B-B3-B** | Plot Coordinator 与 API | `plot.generate`、动态 allowedTools、通用审批与 GET API | 待 B3-A 复审通过 |
 | **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 待 B3-B |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3-C |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |

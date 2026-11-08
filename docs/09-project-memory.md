@@ -8,7 +8,7 @@
   C1-B-B1-B1-REV-01、C1-B-B1-B2 本地复审通过；
   C1-B-B2-A-REV-01、C1-B-B2-B 本地复审通过；
   C1-B-B2-C 本地复审通过；
-  下一步 C1-B-B3-A Plot artifact 与 Agent；
+  C1-B-B3-A 本地已实现，待复审；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -510,6 +510,44 @@
   四路请求隔离、World 依赖校验、冲突重读、XSS 与 14 条 `@characters` E2E
   均成立；全量 1478、四段 E2E 196、空库计数、静态检查与 build 通过。
 
+### C1-B-B3-A Plot artifact、Agent 与服务层（本地已实现，待复审，未推送）
+
+- 新增 migration `20261108091000_c1b_b3a_plot_artifact`：
+  `artifact_type` 扩展 `plot`，schema 扩展 `plot@1.0.0`，
+  `novel_artifact_revisions_guard` 增加 plot 分支；不放宽任何既有约束；
+- `novel.plot` / `plot@1.0.0` / `plot.generate`（未接入 Coordinator，
+  `NOVEL_ALLOWED_TOOLS` 不变）：严格输入只允许 `requestText` / `knownFacts` /
+  `authorFocus` / `approvedConcept` / `approvedWorld` / `approvedCharacters`；
+- `approvedCharacters` 只投影 `characterKey / name / role / coreGoal /
+  innerConflict`，`secret` / `relationships` 不进入 Plot；
+- 输出主线 / 支线 / 伏笔候选（不是章节或分卷大纲）：
+  `premise`、`centralConflict`、`stakes`、`turningPoints` 3..10（ordinal 从 1
+  连续）、`climax`、`resolution`、`subplots` 0..6、`foreshadowing` 0..10、
+  `openQuestions` 0..6；
+- `characterKeys` 1..6、去重、必须命中 approved Characters；
+- 拒绝 HTML / Markdown 标题 / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 /
+  写库意图 / 正文 / 章节或分卷大纲 / Story Bible；语义失败保留安全 usage；
+- `createNovelPlotMockProvider()` 确定性、不联网 / 时钟 / Key；只读取
+  approvedCharacters 的 key 作为引用，输出至少 3 转折 + 1 支线 + 1 伏笔，
+  不复制任何上游原文；
+- 服务层：`preparePlotCandidate` / `commitPlotCandidate` / `createPlotCandidate` /
+  `requestPlotApproval` / `decidePlotArtifact` / `readPlotArtifact` /
+  `readPlotArtifactByRun`；run + plot artifact 双锁、
+  `state_version` + `current_revision` 双 fence、规范 JSON 幂等、
+  approved 终态、rejected 后可生成 N+1、跨作者 / 随机 id / 异类型统一 404；
+- 依赖链：prepare 前必须有 approved Characters 当前 revision，并沿 characters
+  revision 的 world → concept 依赖链校验；commit 再校验 characters id /
+  currentRevision 未变；plot revision 只在数据库记录 characters 依赖，
+  不复制整条链；
+- 每次实际调用写 `call_kind='tool'` 脱敏遥测；旧 Worker 晚返回只留遥测；
+- 测试：workflow **651**（新增 50）、db 10、全量 **1528**；四段 E2E **196**
+  回归；空库 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- 灵敏度：① 允许 draft / rejected Characters 进入 Plot 生成 → 依赖门禁用例
+  失败；② 移除 approved Plot 终态门禁 → 新 revision 用例失败；恢复后全绿；
+- **未做**：Coordinator / ToolWorkflow / HTTP / UI / 新 E2E、Work 绑定、
+  全书 / 分卷 / 章节大纲、正式 Entity / Story Bible 写回、RAG / 图谱；
+  不推送远端。
+
 ---
 
 ## 2. 当前冻结决策
@@ -584,8 +622,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B2-A | Characters artifact 与 Agent | REV-01 本地复审通过：三个 typed read-by-id 限定 artifact_type 并校验 schema / source agent；workflow 588 / 全量 1429 / E2E 182 |
 | C1-B-B2-B | Characters Coordinator 与 API | 本地复审通过：Coordinator 1.3、1.2 工具集合冻结、`characters.generate`、三链 allowedTools、通用审批、GET API；workflow 601 / 全量 1457 / E2E 182 |
 | C1-B-B2-C | Characters 候选 UI 与 E2E | 本地复审通过：角色卡、批准 / 退回、冲突重读、四路请求隔离、World 依赖校验与 14 条 `@characters` E2E；web 559 / 全量 1478 / E2E 196 |
-| C1-B-B3-A | Plot artifact 与 Agent | 下一阶段：plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层 |
-| C1-B-B3-B | Plot Coordinator 与 API | 待 B3-A：`plot.generate`、动态 allowedTools、通用审批与 GET API |
+| C1-B-B3-A | Plot artifact 与 Agent | 本地已实现，待复审：plot 候选域、`novel.plot` / `plot@1.0.0`、approved Characters 依赖链、确定性 Mock、服务层与 50 条单测；workflow 651 / 全量 1528 / E2E 196 |
+| C1-B-B3-B | Plot Coordinator 与 API | 待 B3-A 复审通过：`plot.generate`、动态 allowedTools、通用审批与 GET API |
 | C1-B-B3-C | Plot 候选 UI 与 E2E | 待 B3-B：主线 / 转折 / 支线 / 伏笔展示与浏览器闭环 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3-C：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
@@ -661,8 +699,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B2-C` 本地复审通过：Characters decision client、候选卡、
   批准 / 退回、409 重读、四路请求隔离、World 依赖校验、XSS 纯文本与 14 条
   `@characters` E2E；web 559、全量 1478、四段 E2E 196；
-- 当前下一步：`C1-B-B3-A` Plot artifact 与 Agent；后续 B3-B Coordinator/API、
-  B3-C UI/E2E；
+- 当前下一步：`C1-B-B3-A` 本地已实现，等待复审；复审通过后进入 B3-B
+  Coordinator/API，再进入 B3-C UI/E2E；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -717,7 +755,7 @@ C1-B-B2-B 卡：
 C1-B-B2-C 卡：
 `docs/tasks/C1-B-B2-C-characters-ui-e2e.md`（本地复审通过）。
 C1-B-B3-A 卡：
-`docs/tasks/C1-B-B3-A-plot-artifact-agent.md`（下一阶段）。
+`docs/tasks/C1-B-B3-A-plot-artifact-agent.md`（本地已实现，待复审）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -981,7 +1019,7 @@ C1-B-B1-B1-REV-01 的灵敏度验证：
 「1.1 枚举不含 world」「AgentRunner 1.1 拒绝 world」两条失败
 （2 failed / 20 passed）；恢复冻结集合后全绿。
 
-C1-B-B2-C 完成并复审通过后的当前数字：
+C1-B-B2-C 完成并复审通过后的历史数字（B3-A 之前）：
 
 | 项目 | 数量 |
 | --- | --- |
@@ -1000,6 +1038,24 @@ C1-B-B2-C 的两处灵敏度验证：
 2. 临时移除 Characters / run / Concept / World 序号 + abort 与 approved World
    依赖校验 → 「旧 run / World / Characters 响应晚返回不覆盖新状态」显示
    「旧人物」并失败；恢复后全绿。
+
+C1-B-B3-A 本地实现（待复审）后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1528**（web 559 / workflow 651 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **196**（凭据与回归 160 + Concept 10 + World 12 + Characters 14；B3-A 无 UI 变更，回归沿用） |
+| migrations | **19** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+| CHECK 约束 | **87** |
+
+C1-B-B3-A 的两处灵敏度验证：
+
+1. 临时允许 draft / rejected Characters 进入 Plot 生成
+   → 「draft / rejected characters 不能进入 plot 生成」失败；恢复后全绿；
+2. 临时移除 approved Plot 终态门禁
+   → 「approved 后禁止继续生成」失败；恢复后全绿。
 
 C1-B-B2-A-REV-01 完成后的历史数字：
 

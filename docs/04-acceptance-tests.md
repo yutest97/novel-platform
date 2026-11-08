@@ -1001,3 +1001,23 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-277 | 请求隔离与生命周期 | run / Concept / World / Characters 各自独立单调序号 + AbortController；Characters 响应须同时通过四路序号与当前 approved World `artifactId + revisionNo` 校验；迟到旧响应不覆盖新状态；hidden 暂停、visible 立即刷新四处；卸载 abort 并清 timer / listener | `@characters` E2E「旧 run / World / Characters…」「页面隐藏…」 |
 | AT-WF-278 | 信息态 / 安全 / 窄屏 | Characters 404 显示「还没有人物候选」而非错误；读取失败保留已有候选并提供局部重试；所有字段按纯文本渲染（script / img onerror 只显示原文，无 `dangerouslySetInnerHTML`）；375 宽无横向溢出 | view 单测 + `@characters` E2E |
 | AT-WF-279 | 迁移与测试数 | **不新增 migration**：空库保持 **18 / 29 / 27 / 87**；web **559**、workflow 601、全量 **1478**；四段 E2E **196**（160 + 10 + 12 + 14）；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 四段 Playwright + 空库迁移检查 |
+
+## 37. Plot artifact、Agent 与服务层验收（C1-B-B3-A）
+
+> 对应 `docs/07` C1-B-B3-A、`docs/08` 第 36.17 节、任务卡
+> `docs/tasks/C1-B-B3-A-plot-artifact-agent.md`。
+> 本轮只做 Plot 候选域、`novel.plot`、Mock 与服务层；
+> **不接 Coordinator / HTTP / UI / 新 E2E，不新增表。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-280 | 数据库约束 | `novel_artifacts_type_check` 只允许 `concept / world / characters / plot`；schema CHECK 只允许四个 `@1.0.0`；plot artifact 写入非 `plot@1.0.0` revision 整体回滚；`UNIQUE(run_id, artifact_type)`、append-only、decision 一致性、`current_revision = MAX`、approved 终态、复合外键均未放宽 | `packages/workflow/test/novel-plot-service.test.ts` |
+| AT-WF-281 | plot 依赖 | plot revision 必须记录依赖；依赖只能是同一 run / author 的 approved characters 当前 revision；依赖 concept / world、缺失依赖、依赖 draft / rejected / pending characters 均被拒绝；characters 自身 world → concept 链失效时服务层返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` | 同上 |
+| AT-WF-282 | 依赖门禁 | 无 / draft / rejected Characters 时 prepare 拒绝且不调用模型、不写 plot；pending_approval 时 run 已进入 `waiting_approval`，返回 `NOVEL_RUN_INVALID_STATE`；只读 approved 当前 revision，draft / rejected 内容不进入模型输入 | 同上 |
+| AT-WF-283 | 输入投影 | 模型输入只含 `requestText` / `knownFacts` / `authorFocus` / 三类 approved 前置；`approvedCharacters` 只投影 characterKey / name / role / coreGoal / innerConflict，不包含 secret / relationships / prompt / provider / Key | 同上 + `novel-plot-agent.test.ts` |
+| AT-WF-284 | Agent / Mock 契约 | 合法输出通过同一 Schema + 语义校验；拒绝未知字段、trim 空、ordinal 不从 1 连续、turningPoints 3..10 越界、subplots 0..6 / foreshadowing 0..10 / openQuestions 0..6 越界、characterKeys 悬空 / 重复 / 超量/ 为空、重复 title / label / question、HTML / Markdown / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 / 写库意图 / 正文 / 章节或分卷大纲 / Story Bible；错误不回显内容；Mock 确定性、至少 3 转折 + 1 支线 + 1 伏笔、key 命中 approved Characters、不复制作者原文 / 事实 / focus / 前置内容；语义失败保留安全 usage | `packages/workflow/test/novel-plot-agent.test.ts` |
+| AT-WF-285 | revision / 幂等 / 终态 | 首次生成 revision 1 且记录 characters 依赖；同内容 `deduplicated=true` 不新增 revision；rejected 后可生成 revision 2 且旧 decision 保留；approved 后禁止继续生成（`NOVEL_ARTIFACT_ALREADY_APPROVED`） | `novel-plot-service.test.ts` |
+| AT-WF-286 | 审批 / 隔离 / reader | 申请确认 `draft → pending_approval` + run `waiting_approval`；决定 `pending_approval → approved / rejected` 与 run `queued` 同事务；同决定幂等、不同决定 `NOVEL_ARTIFACT_ALREADY_DECIDED`；跨作者读取 / 申请 / 决定统一 404；typed reader 只接受 `artifact_type='plot'` 且校验 `plot@1.0.0` / `novel.plot`，同 run 的 concept / world / characters id、随机 id、跨 run、跨作者均 404 | 同上 |
+| AT-WF-287 | 旧 Worker / 遥测 / 不写实体 | 模型调用期间角色候选被退回：旧 Worker commit 返回 `NOVEL_ARTIFACT_VERSION_CONFLICT`，不写 plot / step / run，只保留 `call_kind='tool'` 脱敏遥测；成功与非法输出各写一条遥测（失败保留 provider / model / usage / `AGENT_OUTPUT_INVALID`），不存 prompt / 原始输出 / Key；不创建 Work、不写正式 Entity、既有 Concept / World / Characters 候选与 revision 不被改写 | 同上 |
+| AT-WF-288 | 迁移与测试数 | 新增 `20261108091000_c1b_b3a_plot_artifact`：空库 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **651**、db 10、web 559、全量 **1528**；四段浏览器 E2E 回归 **196** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 四段 Playwright + 空库迁移检查 |
+| AT-WF-289 | 边界 | 不接 Coordinator / ToolWorkflow / HTTP / UI / 新 E2E；不创建 Work；不写回正式 Entity / Story Bible；不生成全书 / 分卷 / 章节大纲；不引入 RAG / 图谱 | 代码审查 |
