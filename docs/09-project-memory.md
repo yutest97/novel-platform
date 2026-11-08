@@ -6,8 +6,9 @@
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
   C1-B-B1-B1-REV-01、C1-B-B1-B2 本地复审通过；
-  C1-B-B2-A Characters artifact 与 Agent 首次复审不通过；
-  下一步 C1-B-B2-A-REV-01 收口 artifact 读取类型隔离；
+  C1-B-B2-A Characters artifact 与 Agent 首次复审不通过，
+  C1-B-B2-A-REV-01 已本地完成（typed reader 类型隔离；未推送、待复审）；
+  下一步 B2-B Characters Coordinator 与 API；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -398,6 +399,25 @@
   `readConceptArtifact` 也有同类问题。创建 `C1-B-B2-A-REV-01`，统一收口
   Concept / World / Characters read-by-id 的类型过滤与 404 语义。
 
+#### C1-B-B2-A-REV-01：typed reader 类型隔离（本地完成，待复审）
+
+- 无 migration、无表 / 约束 / 列变更，空库保持 18 / 29 / 27 / 87；
+- 三个 read-by-id 在查询条件中限定期望 `artifact_type`
+  （concept / world / characters），并在取回 revision 后校验
+  `schema_version` 与 `source_agent` 与 reader 常量一致；
+  两层任一不匹配都抛 `NOVEL_ARTIFACT_NOT_FOUND`，不再把异类型内容 cast
+  成当前 reader 的 content 类型；
+- 同 run 的 Concept / World / Characters 交叉 id、随机 id、跨 run、跨作者
+  id 统一 404；by-run reader 既有的 artifact_type 过滤行为不变；
+- 新增 9 条类型隔离用例：concept 2（World id → 404、by-run 只返回 concept）、
+  world 3（Concept id → 404、Characters id → 404、by-run 空 / 有 world）、
+  characters 4（World id → 404、Concept id → 404、随机 / 跨 run / 跨作者
+  统一 404、by-run 无 characters 时 404 + 正确类型返回 schema / content）；
+- workflow **588**、全量 **1429**；三段 E2E 182（无 UI 变更）；
+- 三轮灵敏度：分别临时移除 concept / world / characters read-by-id 的类型条件
+  与 revision 身份断言 → 目标用例失败（characters 2、world 2、concept 1），
+  恢复后三文件 78 条重新全绿。
+
 ---
 
 ## 2. 当前冻结决策
@@ -469,8 +489,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B1-A | Worldbuilding artifact 与 Agent | REV-01 本地复审通过：revision guard 已绑定 artifact_type ↔ schema_version；全量 1314 / E2E 170 |
 | C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | REV-01 本地复审通过：1.1 Schema 冻结、1.2 支持 world、后端闭环完整 |
 | C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 本地复审通过：World 展示、批准退回、冲突重读、请求隔离与 12 条 `@world` E2E；全量 1374 / E2E 182 |
-| C1-B-B2-A | Characters artifact 与 Agent | 复审不通过：read-by-id 未限定 artifact type，World 内容可被当作 Characters；REV-01 待修 |
-| C1-B-B2-B | Characters Coordinator 与 API | 待 B2-A-REV-01：`characters.generate`、动态 allowedTools、GET / decision API |
+| C1-B-B2-A | Characters artifact 与 Agent | REV-01 本地完成（待复审）：三个 typed read-by-id 限定 artifact_type 并校验 schema / source agent；workflow 588 / 全量 1429 / E2E 182 |
+| C1-B-B2-B | Characters Coordinator 与 API | 待 B2-A-REV-01 复审通过：`characters.generate`、动态 allowedTools、GET / decision API |
 | C1-B-B2-C | Characters 候选 UI 与 E2E | 待 B2-B：角色候选展示、批准退回与浏览器闭环 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2-C |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -537,8 +557,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   全量单测 1420（workflow 579），三段 E2E 182，空库
   18 migrations / 29 表 / 27 触发器 / 87 CHECK；但 typed read-by-id 存在
   artifact 类型混淆；
-- 当前下一步：`C1-B-B2-A-REV-01`，统一修复 Concept / World / Characters
-  read-by-id 的 artifact type 过滤；通过后再进入 B2-B；
+- `C1-B-B2-A-REV-01` 本地完成：Concept / World / Characters read-by-id 在查询条件
+  限定 `artifact_type`，并校验 revision 的 `schema_version` / `source_agent`；
+  异类型 / 随机 / 跨 run / 跨作者 id 统一 `NOVEL_ARTIFACT_NOT_FOUND`；
+  新增 9 条类型隔离用例，workflow 588、全量 1429，空库 18 / 29 / 27 / 87 不变；
+- 当前下一步：B2-A-REV-01 复审通过后进入 `C1-B-B2-B`（`characters.generate`、
+  动态 allowedTools、GET / decision API）；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -851,16 +875,27 @@ C1-B-B1-B1-REV-01 的灵敏度验证：
 「1.1 枚举不含 world」「AgentRunner 1.1 拒绝 world」两条失败
 （2 failed / 20 passed）；恢复冻结集合后全绿。
 
-C1-B-B2-A 完成后的当前数字：
+C1-B-B2-A-REV-01 完成后的当前数字：
 
 | 项目 | 数量 |
 | --- | --- |
-| 全量单测 | **1420**（web 523 / workflow 579 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
-| 浏览器 E2E | **182**（既有 170 + Concept 10 + World 12；本卡无 UI） |
+| 全量单测 | **1429**（web 523 / workflow 588 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **182**（既有 170 + Concept 10 + World 12；本轮无 UI / API 变更，回归沿用） |
 | migrations | **18** |
 | 数据表 | **29**（不含 `_prisma_migrations`） |
 | 数据库触发器 | **27**（distinct trigger） |
 | CHECK 约束 | **87** |
+
+C1-B-B2-A-REV-01 的灵敏度验证（三轮，分别针对三个 typed reader）：
+
+- 临时移除 `readCharactersArtifact` 的 `artifact_type` 条件与 revision 身份断言
+  → 2 条类型隔离用例失败（World / Concept id）；恢复后全绿；
+- 临时移除 `readWorldArtifact` 的同两层保护 → 2 条用例失败
+  （Concept / Characters id）；恢复后全绿；
+- 临时移除 `readConceptArtifact` 的同两层保护 → 1 条用例失败
+  （World id）；恢复后三文件 78 条全绿；
+- 单独移除 `artifact_type` 条件但保留 `schema_version` / `source_agent` 断言时
+  用例仍通过，说明两层保护都能独立拦截，最终按完整移除隔离验证。
 
 C1-B-B2-A 的灵敏度验证（两次）：
 
@@ -1064,10 +1099,11 @@ C1-B-B2-A 的灵敏度验证（两次）：
     加载过 World，`worldLoading` 可能保持到下一次轮询 / 重试。数据库 trigger 保证
     正常服务端不会产生该组合，因此本轮不阻塞；加入同页 run 切换或对抗性响应
     测试时应在 mismatch 分支显式结束 loading 并给出稳定提示。
-63. （C1-B-B2-A 复审失败）Concept / Characters 的 read-by-id 未限定
-    artifact_type；同 run 的 World id 可被当作另一种 typed view 返回。
-    REV-01 必须统一三个 typed reader 的数据库类型过滤，并把错误类型 id 归一为
-    `NOVEL_ARTIFACT_NOT_FOUND`。
+63. （C1-B-B2-A 复审失败，REV-01 已修复）Concept / Characters 的 read-by-id
+    未限定 artifact_type；同 run 的 World id 可被当作另一种 typed view 返回。
+    REV-01 已在三个 typed read-by-id 的数据库条件中限定期望类型，并校验
+    revision 的 `schema_version` / `source_agent`，异类型 id 统一
+    `NOVEL_ARTIFACT_NOT_FOUND`；待复审确认后关闭。
 
 ---
 

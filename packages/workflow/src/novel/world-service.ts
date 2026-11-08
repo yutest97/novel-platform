@@ -26,6 +26,7 @@ import { normalizeUuid } from '@novel/works';
 import { AgentInputInvalidError, AgentRunner } from '../agent.js';
 import { ModelProviderError, type ModelProvider } from '../model-types.js';
 import {
+  assertArtifactRevisionIdentity,
   contentHashOf,
   errorCodeOf,
   failedCallMetadata,
@@ -52,6 +53,13 @@ import {
 } from './world-agent.js';
 
 export const NOVEL_ARTIFACT_TYPE_WORLD = 'world';
+
+/** typed reader 只允许读取 world artifact / world revision。 */
+const WORLD_READER_IDENTITY = {
+  artifactType: NOVEL_ARTIFACT_TYPE_WORLD,
+  schemaVersion: NOVEL_WORLD_SCHEMA_VERSION,
+  sourceAgent: NOVEL_WORLD_AGENT.name,
+} as const;
 
 /** 未接 Runtime 前的模型调用硬超时（毫秒）。 */
 const DEFAULT_WORLD_CALL_TIMEOUT_MS = 60_000;
@@ -786,7 +794,12 @@ async function readArtifact(
   where: { readonly artifactId: string; readonly runId: string; readonly authorId: string },
 ): Promise<NovelWorldArtifactView> {
   const artifact = await tx.novelArtifact.findFirst({
-    where: { id: where.artifactId, runId: where.runId, authorId: where.authorId },
+    where: {
+      id: where.artifactId,
+      runId: where.runId,
+      authorId: where.authorId,
+      artifactType: WORLD_READER_IDENTITY.artifactType,
+    },
     select: {
       id: true,
       runId: true,
@@ -818,6 +831,7 @@ async function readArtifact(
   if (revision === null) {
     throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
   }
+  assertArtifactRevisionIdentity(WORLD_READER_IDENTITY, revision);
   const conceptArtifactId = revision.dependsOnArtifactId;
   const conceptRevisionNo = revision.dependsOnRevisionNo;
   if (conceptArtifactId === null || conceptRevisionNo === null) {

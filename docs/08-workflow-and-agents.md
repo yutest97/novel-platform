@@ -2669,6 +2669,9 @@ C1-B-A2 起由 Coordinator 实际产生。
     后 run 回到 queued；同决定幂等，不同决定 409；
   - `readConceptArtifact`：只返回 artifact / 当前 revision 内容 / decision；
     不返回 `stateSummary`、prompt、provider / model 调用日志、租约或其它候选；
+    read-by-id 只匹配 `artifact_type = 'concept'`，并校验 revision 的
+    `schema_version` / `source_agent`；其它类型 id 与随机 / 跨 run / 跨作者 id
+    统一 `NOVEL_ARTIFACT_NOT_FOUND`；
 - Fence：模型调用前后都校验 run `state_version` 与 artifact `current_revision`；
   旧 Worker 晚返回不能覆盖新 artifact state；真实发生的调用遥测仍保留；
 - 稳定错误码：`NOVEL_ARTIFACT_NOT_FOUND`（404，跨作者统一）、
@@ -2863,7 +2866,9 @@ Runtime 对模型返回的 tool 再做白名单、状态迁移与预算校验。
   不同决定 409；
 - `readWorldArtifact` / `readWorldArtifactByRun`：只返回当前 revision 的
   world 内容、concept 依赖 id / revision 与 decision；不含 prompt、
-  provider / model 调用日志、`stateSummary` 或租约；
+  provider / model 调用日志、`stateSummary` 或租约；read-by-id 只匹配
+  `artifact_type = 'world'`，并校验 revision 的 `schema_version` / `source_agent`；
+  Concept / Characters id 与随机 / 跨 run / 跨作者 id 统一 404；
 - 依赖门禁失败：`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`（409）；
 - world `approved` 为终态，不能继续生成；`rejected` 后允许 revision N+1；
 - 旧 Worker 晚返回只保留真实调用遥测，不写 world / step / run state；
@@ -3070,6 +3075,8 @@ finish           → finish
 - `readCharactersArtifact` / `readCharactersArtifactByRun`：只返回当前 revision 的
   characters 内容、world 依赖 id / revision 与 decision；不含 prompt、
   provider / model 调用日志、`stateSummary` 或租约；跨作者 / 跨 run / 随机 id 统一 404；
+  read-by-id 只匹配 `artifact_type = 'characters'`，并校验 revision 的
+  `schema_version` / `source_agent`；Concept / World id 不会返回 characters view；
 - 依赖门禁失败：`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
 - characters `approved` 为终态，不能继续生成；`rejected` 后允许 revision N+1；
 - 旧 Worker 晚返回只保留真实调用遥测，不写 characters / step / run state；

@@ -26,8 +26,11 @@ import {
   NOVEL_CONCEPT_SCHEMA_VERSION,
   createConceptCandidate,
   createNovelConceptMockProvider,
+  createNovelWorldMockProvider,
+  createWorldCandidate,
   decideConceptArtifact,
   readConceptArtifact,
+  readConceptArtifactByRun,
   requestConceptApproval,
   startNovelRun,
   type NovelConceptOutput,
@@ -946,5 +949,68 @@ describe('Concept 候选服务层', () => {
 
     await expectAuthError(slowCreate, 'NOVEL_ARTIFACT_VERSION_CONFLICT');
     expect(await revisionRows(first.artifactId)).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// typed reader 类型隔离（C1-B-B2-A-REV-01）
+// ---------------------------------------------------------------------------
+
+describe('Concept typed reader 类型隔离', () => {
+  async function approveConcept(runId: string, version: number) {
+    const artifact = await createCandidate(runId);
+    await requestConceptApproval(db, {
+      authorId,
+      runId,
+      artifactId: artifact.artifactId,
+      revisionNo: 1,
+      expectedRunVersion: version,
+    });
+    await decideConceptArtifact(db, {
+      authorId,
+      runId,
+      artifactId: artifact.artifactId,
+      revisionNo: 1,
+      expectedRunVersion: version + 1,
+      decision: 'approved',
+    });
+    return artifact;
+  }
+
+  it('同一 run 的 World id 传给 readConceptArtifact → 404', async () => {
+    const run = await startRun();
+    const concept = await approveConcept(run.runId, run.version);
+    const world = await createWorldCandidate(db, {
+      authorId,
+      runId: run.runId,
+      provider: createNovelWorldMockProvider(),
+    });
+
+    await expectAuthError(
+      readConceptArtifact(db, { authorId, runId: run.runId, artifactId: world.artifactId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+    // 正确类型继续返回 concept schema / content
+    const view = await readConceptArtifact(db, {
+      authorId,
+      runId: run.runId,
+      artifactId: concept.artifactId,
+    });
+    expect(view.schemaVersion).toBe(NOVEL_CONCEPT_SCHEMA_VERSION);
+    expect(view.content.logline).toBe(NOVEL_CONCEPT_MOCK_OUTPUT.logline);
+  });
+
+  it('by-run reader 只返回 concept，不返回同 run 的 world', async () => {
+    const run = await startRun();
+    const concept = await approveConcept(run.runId, run.version);
+    await createWorldCandidate(db, {
+      authorId,
+      runId: run.runId,
+      provider: createNovelWorldMockProvider(),
+    });
+
+    const byRun = await readConceptArtifactByRun(db, { authorId, runId: run.runId });
+    expect(byRun.artifactId).toBe(concept.artifactId);
+    expect(byRun.schemaVersion).toBe(NOVEL_CONCEPT_SCHEMA_VERSION);
   });
 });

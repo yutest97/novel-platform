@@ -24,6 +24,7 @@ import { isUuid, normalizeUuid } from '@novel/works';
 import { AgentInputInvalidError, AgentOutputInvalidError, AgentRunner } from '../agent.js';
 import { WorkflowError } from '../errors.js';
 import { ModelProviderError, type ModelCallMetadata, type ModelProvider } from '../model-types.js';
+import { assertArtifactRevisionIdentity } from './artifact-support.js';
 import {
   NOVEL_CONCEPT_AGENT,
   NOVEL_CONCEPT_SCHEMA_VERSION,
@@ -34,6 +35,14 @@ import {
 import { isNovelTerminalStatus, parseNovelStateSummary } from './types.js';
 
 export const NOVEL_ARTIFACT_TYPE_CONCEPT = 'concept';
+
+/** typed reader 只允许读取 concept artifact / concept revision。 */
+const CONCEPT_READER_IDENTITY = {
+  artifactType: NOVEL_ARTIFACT_TYPE_CONCEPT,
+  schemaVersion: NOVEL_CONCEPT_SCHEMA_VERSION,
+  sourceAgent: NOVEL_CONCEPT_AGENT.name,
+} as const;
+
 export const NOVEL_ARTIFACT_STATUSES = [
   'draft',
   'pending_approval',
@@ -860,7 +869,12 @@ export async function readConceptArtifact(
   return db.$transaction(
     async (tx) => {
       const artifact = await tx.novelArtifact.findFirst({
-        where: { id: artifactId, runId, authorId: input.authorId },
+        where: {
+          id: artifactId,
+          runId,
+          authorId: input.authorId,
+          artifactType: CONCEPT_READER_IDENTITY.artifactType,
+        },
         select: {
           id: true,
           runId: true,
@@ -890,6 +904,7 @@ export async function readConceptArtifact(
       if (revision === null) {
         throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
       }
+      assertArtifactRevisionIdentity(CONCEPT_READER_IDENTITY, revision);
 
       const decision = await tx.novelArtifactDecision.findUnique({
         where: {
@@ -973,6 +988,7 @@ export async function readConceptArtifactByRun(
       if (revision === null) {
         throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
       }
+      assertArtifactRevisionIdentity(CONCEPT_READER_IDENTITY, revision);
 
       const decision = await tx.novelArtifactDecision.findUnique({
         where: {

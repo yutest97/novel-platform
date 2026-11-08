@@ -845,6 +845,17 @@ draft → pending_approval → approved（终态）
   decision 一致性、`current_revision = MAX(revision_no)`、run / author 复合外键；
 - `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
 
+**C1-B-B2-A-REV-01（typed reader 类型隔离）：不改表**
+
+- 无新增 migration；空库保持 **18 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- typed read-by-id 必须在数据库条件中限定期望的 `artifact_type`
+  （`readConceptArtifact → concept`、`readWorldArtifact → world`、
+  `readCharactersArtifact → characters`），并校验当前 revision 的
+  `schema_version` / `source_agent` 与 reader 一致；
+- 其它类型 id 不能再被 cast 成当前 reader 的 content 类型：同 run / author
+  的异类型 id 与随机 / 跨 run / 跨作者 id 统一 `NOVEL_ARTIFACT_NOT_FOUND`；
+- by-run reader 既有的 `artifact_type` 过滤保持不变；不新增列、不新增约束。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

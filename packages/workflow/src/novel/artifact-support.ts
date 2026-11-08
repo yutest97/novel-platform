@@ -80,6 +80,32 @@ export function normalizeDecision(value: unknown): NovelArtifactDecisionValue {
   return value;
 }
 
+/**
+ * typed reader 的固定身份：artifact 类型必须与 reader 一致，
+ * revision 的 schema_version / source_agent 也必须一致。
+ */
+export interface NovelArtifactReadIdentity {
+  readonly artifactType: string;
+  readonly schemaVersion: string;
+  readonly sourceAgent: string;
+}
+
+/**
+ * 类型 / schema / source agent 任一不一致都按不存在处理，
+ * 避免把别的 artifact 类型 cast 成当前 reader 的内容类型。
+ */
+export function assertArtifactRevisionIdentity(
+  identity: NovelArtifactReadIdentity,
+  revision: { readonly schemaVersion: string; readonly sourceAgent: string },
+): void {
+  if (
+    revision.schemaVersion !== identity.schemaVersion ||
+    revision.sourceAgent !== identity.sourceAgent
+  ) {
+    throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+  }
+}
+
 export function statusOf(value: string): NovelArtifactStatus {
   if (!(NOVEL_ARTIFACT_STATUSES as readonly string[]).includes(value)) {
     throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');

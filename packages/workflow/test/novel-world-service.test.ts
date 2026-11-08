@@ -25,7 +25,9 @@ import {
   NOVEL_WORLD_AGENT,
   NOVEL_WORLD_MOCK_OUTPUT,
   NOVEL_WORLD_SCHEMA_VERSION,
+  createCharactersCandidate,
   createConceptCandidate,
+  createNovelCharactersMockProvider,
   createNovelConceptMockProvider,
   createNovelWorldMockProvider,
   createWorldCandidate,
@@ -901,5 +903,83 @@ describe('Worldbuilding 旧 Worker 与遥测', () => {
     expect(calls[0]?.model).toBe('mock-world');
     expect(calls[0]?.promptTokens).toBeGreaterThan(0);
     expect(await worldArtifactRow(run.runId)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// world typed reader 类型隔离（C1-B-B2-A-REV-01）
+// ---------------------------------------------------------------------------
+
+describe('World typed reader 类型隔离', () => {
+  async function approveWorld(runId: string) {
+    const world = await createWorld(runId);
+    const version = await currentRunVersion(runId);
+    await requestWorldApproval(db, {
+      authorId,
+      runId,
+      artifactId: world.artifactId,
+      revisionNo: world.revisionNo,
+      expectedRunVersion: version,
+    });
+    await decideWorldArtifact(db, {
+      authorId,
+      runId,
+      artifactId: world.artifactId,
+      revisionNo: world.revisionNo,
+      expectedRunVersion: version + 1,
+      decision: 'approved',
+    });
+    return world;
+  }
+
+  it('同一 run 的 Concept id 传给 readWorldArtifact → 404，正确类型仍返回 world', async () => {
+    const run = await startRun();
+    const concept = await approveConcept(run.runId);
+    const world = await approveWorld(run.runId);
+
+    await expectAuthError(
+      readWorldArtifact(db, { authorId, runId: run.runId, artifactId: concept.artifactId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+
+    const view = await readWorldArtifact(db, {
+      authorId,
+      runId: run.runId,
+      artifactId: world.artifactId,
+    });
+    expect(view.schemaVersion).toBe(NOVEL_WORLD_SCHEMA_VERSION);
+    expect(view.content.overview).toBe(NOVEL_WORLD_MOCK_OUTPUT.overview);
+    expect(view.conceptArtifactId).toBe(concept.artifactId);
+  });
+
+  it('同一 run 的 Characters id 传给 readWorldArtifact → 404', async () => {
+    const run = await startRun();
+    await approveConcept(run.runId);
+    await approveWorld(run.runId);
+    const characters = await createCharactersCandidate(db, {
+      authorId,
+      runId: run.runId,
+      provider: createNovelCharactersMockProvider(),
+    });
+
+    await expectAuthError(
+      readWorldArtifact(db, { authorId, runId: run.runId, artifactId: characters.artifactId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+  });
+
+  it('by-run reader 只返回 world：只有 concept 时 404，创建 world 后返回 world', async () => {
+    const run = await startRun();
+    const concept = await approveConcept(run.runId);
+
+    await expectAuthError(
+      readWorldArtifactByRun(db, { authorId, runId: run.runId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+
+    const world = await approveWorld(run.runId);
+    const byRun = await readWorldArtifactByRun(db, { authorId, runId: run.runId });
+    expect(byRun.artifactId).toBe(world.artifactId);
+    expect(byRun.conceptArtifactId).toBe(concept.artifactId);
   });
 });

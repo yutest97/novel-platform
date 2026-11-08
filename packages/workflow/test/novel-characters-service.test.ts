@@ -858,6 +858,89 @@ describe('Characters 决策与作者隔离', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 4b. typed reader 类型隔离（C1-B-B2-A-REV-01）
+// ---------------------------------------------------------------------------
+
+describe('Characters typed reader 类型隔离', () => {
+  it('同一 run 的 World id 传给 readCharactersArtifact → 404', async () => {
+    const run = await startRun();
+    await approveConcept(run.runId);
+    const world = await approveWorld(run.runId);
+    await createCharacters(run.runId);
+
+    await expectAuthError(
+      readCharactersArtifact(db, { authorId, runId: run.runId, artifactId: world.artifactId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+  });
+
+  it('同一 run 的 Concept id 传给 readCharactersArtifact → 404', async () => {
+    const run = await startRun();
+    const concept = await approveConcept(run.runId);
+    await approveWorld(run.runId);
+    await createCharacters(run.runId);
+
+    await expectAuthError(
+      readCharactersArtifact(db, { authorId, runId: run.runId, artifactId: concept.artifactId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+  });
+
+  it('随机 id / 跨 run / 跨作者继续统一 404', async () => {
+    const run = await startRun();
+    await approveConcept(run.runId);
+    await approveWorld(run.runId);
+    const characters = await createCharacters(run.runId);
+
+    const otherRun = await startRun();
+    await approveConcept(otherRun.runId);
+    await approveWorld(otherRun.runId);
+    const otherCharacters = await createCharacters(otherRun.runId);
+
+    await expectAuthError(
+      readCharactersArtifact(db, { authorId, runId: run.runId, artifactId: randomUUID() }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+    await expectAuthError(
+      readCharactersArtifact(db, {
+        authorId,
+        runId: run.runId,
+        artifactId: otherCharacters.artifactId,
+      }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+    await expectAuthError(
+      readCharactersArtifact(db, {
+        authorId: otherAuthorId,
+        runId: run.runId,
+        artifactId: characters.artifactId,
+      }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+  });
+
+  it('正确类型返回 characters schema / content；无 characters 时 by-run 404', async () => {
+    const run = await startRun();
+    await approveConcept(run.runId);
+    await approveWorld(run.runId);
+
+    await expectAuthError(
+      readCharactersArtifactByRun(db, { authorId, runId: run.runId }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+
+    const characters = await createCharacters(run.runId);
+    const view = await readCharactersArtifact(db, {
+      authorId,
+      runId: run.runId,
+      artifactId: characters.artifactId,
+    });
+    expect(view.schemaVersion).toBe(NOVEL_CHARACTERS_SCHEMA_VERSION);
+    expect(view.content.characters).toEqual(NOVEL_CHARACTERS_MOCK_OUTPUT.characters);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 5. 旧 Worker fence / 遥测 / 不写正式实体
 // ---------------------------------------------------------------------------
 

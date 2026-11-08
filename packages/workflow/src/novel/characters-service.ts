@@ -28,6 +28,7 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { AgentInputInvalidError, AgentRunner } from '../agent.js';
 import { ModelProviderError, type ModelProvider } from '../model-types.js';
 import {
+  assertArtifactRevisionIdentity,
   contentHashOf,
   errorCodeOf,
   failedCallMetadata,
@@ -55,6 +56,13 @@ import {
 import { isNovelTerminalStatus, parseNovelStateSummary } from './types.js';
 
 export const NOVEL_ARTIFACT_TYPE_CHARACTERS = 'characters';
+
+/** typed reader 只允许读取 characters artifact / characters revision。 */
+const CHARACTERS_READER_IDENTITY = {
+  artifactType: NOVEL_ARTIFACT_TYPE_CHARACTERS,
+  schemaVersion: NOVEL_CHARACTERS_SCHEMA_VERSION,
+  sourceAgent: NOVEL_CHARACTERS_AGENT.name,
+} as const;
 
 /** 未接 Runtime 前的模型调用硬超时（毫秒）。 */
 const DEFAULT_CHARACTERS_CALL_TIMEOUT_MS = 60_000;
@@ -845,7 +853,12 @@ async function readArtifact(
   where: { readonly artifactId: string; readonly runId: string; readonly authorId: string },
 ): Promise<NovelCharactersArtifactView> {
   const artifact = await tx.novelArtifact.findFirst({
-    where: { id: where.artifactId, runId: where.runId, authorId: where.authorId },
+    where: {
+      id: where.artifactId,
+      runId: where.runId,
+      authorId: where.authorId,
+      artifactType: CHARACTERS_READER_IDENTITY.artifactType,
+    },
     select: {
       id: true,
       runId: true,
@@ -877,6 +890,7 @@ async function readArtifact(
   if (revision === null) {
     throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
   }
+  assertArtifactRevisionIdentity(CHARACTERS_READER_IDENTITY, revision);
   const worldArtifactId = revision.dependsOnArtifactId;
   const worldRevisionNo = revision.dependsOnRevisionNo;
   if (worldArtifactId === null || worldRevisionNo === null) {
