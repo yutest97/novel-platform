@@ -2130,6 +2130,339 @@ export async function decideWorldArtifact(
   }
 }
 
+export type ChapterCharactersStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected';
+
+const CHAPTER_CHARACTERS_STATUSES: readonly ChapterCharactersStatus[] = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+];
+
+export type ChapterCharactersDecisionValue = 'approved' | 'rejected';
+
+export type ChapterCharacterRole = 'protagonist' | 'antagonist' | 'supporting';
+
+const CHAPTER_CHARACTER_ROLES: readonly ChapterCharacterRole[] = [
+  'protagonist',
+  'antagonist',
+  'supporting',
+];
+
+/** 人物之间的关系候选（与 `NOVEL_CHARACTERS_OUTPUT_SCHEMA` 一致）。 */
+export interface ChapterCharacterRelationship {
+  readonly targetKey: string;
+  readonly relation: string;
+  readonly tension: string;
+}
+
+/** 单个人物候选（与 `NOVEL_CHARACTERS_OUTPUT_SCHEMA` 一致）。 */
+export interface ChapterCharacter {
+  readonly characterKey: string;
+  readonly name: string;
+  readonly role: ChapterCharacterRole;
+  readonly identity: string;
+  readonly appearance: string;
+  readonly personality: readonly string[];
+  readonly coreGoal: string;
+  readonly motivation: string;
+  readonly innerConflict: string;
+  readonly secret: string | null;
+  readonly growthArc: string;
+  readonly relationships: readonly ChapterCharacterRelationship[];
+}
+
+export interface ChapterCharactersContent {
+  readonly characters: readonly ChapterCharacter[];
+}
+
+export interface ChapterCharactersDecision {
+  readonly value: ChapterCharactersDecisionValue;
+  readonly decidedAt: string;
+}
+
+/** GET /api/novel-runs/:runId/artifacts/characters 的只读 DTO。 */
+export interface ChapterCharactersArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: ChapterCharactersStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: ChapterCharactersContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly worldArtifactId: string;
+  readonly worldRevisionNo: number;
+  readonly decision: ChapterCharactersDecision | null;
+}
+
+const CHARACTERS_SCHEMA_VERSION = 'characters@1.0.0';
+const CHARACTERS_SOURCE_AGENT = 'novel.characters';
+const CHARACTERS_MIN_COUNT = 2;
+const CHARACTERS_MAX_COUNT = 12;
+const CHARACTERS_MIN_TRAITS = 2;
+const CHARACTERS_MAX_TRAITS = 6;
+const CHARACTERS_MAX_RELATIONSHIPS = 12;
+const CHARACTER_KEY_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
+
+class CharactersPayloadError extends Error {
+  constructor() {
+    super('人物候选响应不合法');
+    this.name = 'CharactersPayloadError';
+  }
+}
+
+function charactersFail(): never {
+  throw new CharactersPayloadError();
+}
+
+function charactersObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    charactersFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      charactersFail();
+    }
+  }
+  return raw;
+}
+
+function charactersText(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > maxLength) {
+    charactersFail();
+  }
+  return value;
+}
+
+function charactersNullableText(value: unknown, maxLength: number): string | null {
+  if (value === null) {
+    return null;
+  }
+  return charactersText(value, maxLength);
+}
+
+function charactersInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    charactersFail();
+  }
+  return value;
+}
+
+function charactersUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    charactersFail();
+  }
+  return value;
+}
+
+function charactersTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 64 || Number.isNaN(Date.parse(value))) {
+    charactersFail();
+  }
+  return value;
+}
+
+function charactersKey(value: unknown): string {
+  if (typeof value !== 'string' || !CHARACTER_KEY_PATTERN.test(value)) {
+    charactersFail();
+  }
+  return value;
+}
+
+function charactersStringArray(
+  value: unknown,
+  limits: { readonly min: number; readonly max: number; readonly chars: number },
+): readonly string[] {
+  if (!Array.isArray(value) || value.length < limits.min || value.length > limits.max) {
+    charactersFail();
+  }
+  return value.map((item) => charactersText(item, limits.chars));
+}
+
+function isCharactersStatus(value: unknown): value is ChapterCharactersStatus {
+  return (
+    typeof value === 'string' && (CHAPTER_CHARACTERS_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+function isCharacterRole(value: unknown): value is ChapterCharacterRole {
+  return (
+    typeof value === 'string' && (CHAPTER_CHARACTER_ROLES as readonly string[]).includes(value)
+  );
+}
+
+function parseCharacterRelationship(value: unknown): ChapterCharacterRelationship {
+  const raw = charactersObject(value, ['targetKey', 'relation', 'tension']);
+  return {
+    targetKey: charactersKey(raw['targetKey']),
+    relation: charactersText(raw['relation'], 80),
+    tension: charactersText(raw['tension'], 200),
+  };
+}
+
+function parseChapterCharacter(value: unknown): ChapterCharacter {
+  const raw = charactersObject(value, [
+    'characterKey',
+    'name',
+    'role',
+    'identity',
+    'appearance',
+    'personality',
+    'coreGoal',
+    'motivation',
+    'innerConflict',
+    'secret',
+    'growthArc',
+    'relationships',
+  ]);
+  const role = raw['role'];
+  if (!isCharacterRole(role)) {
+    charactersFail();
+  }
+  const relationships = raw['relationships'];
+  if (!Array.isArray(relationships) || relationships.length > CHARACTERS_MAX_RELATIONSHIPS) {
+    charactersFail();
+  }
+  return {
+    characterKey: charactersKey(raw['characterKey']),
+    name: charactersText(raw['name'], 60),
+    role,
+    identity: charactersText(raw['identity'], 200),
+    appearance: charactersText(raw['appearance'], 200),
+    personality: charactersStringArray(raw['personality'], {
+      min: CHARACTERS_MIN_TRAITS,
+      max: CHARACTERS_MAX_TRAITS,
+      chars: 80,
+    }),
+    coreGoal: charactersText(raw['coreGoal'], 200),
+    motivation: charactersText(raw['motivation'], 200),
+    innerConflict: charactersText(raw['innerConflict'], 200),
+    secret: charactersNullableText(raw['secret'], 200),
+    growthArc: charactersText(raw['growthArc'], 200),
+    relationships: relationships.map((item) => parseCharacterRelationship(item)),
+  };
+}
+
+/** 严格解析 Characters 内容：数量、类型、长度与 key 规则不合法都拒绝。 */
+export function parseChapterCharactersContent(value: unknown): ChapterCharactersContent {
+  const raw = charactersObject(value, ['characters']);
+  const characters = raw['characters'];
+  if (
+    !Array.isArray(characters) ||
+    characters.length < CHARACTERS_MIN_COUNT ||
+    characters.length > CHARACTERS_MAX_COUNT
+  ) {
+    charactersFail();
+  }
+  return {
+    characters: characters.map((item) => parseChapterCharacter(item)),
+  };
+}
+
+function parseCharactersDecision(value: unknown): ChapterCharactersDecision | null {
+  if (value === null) {
+    return null;
+  }
+  const raw = charactersObject(value, ['value', 'decidedAt']);
+  if (!isDecisionValue(raw['value'])) {
+    charactersFail();
+  }
+  return {
+    value: raw['value'],
+    decidedAt: charactersTimestamp(raw['decidedAt']),
+  };
+}
+
+/**
+ * 严格解析 GET DTO。
+ *
+ * 除字段形状外还校验：状态枚举、`currentRevision === revisionNo`、
+ * schema / source agent 固定值、approved / rejected 与 decision 自洽、
+ * 三个 UUID、world revision 为正整数、decidedAt 可解析、无未知字段。
+ */
+export function parseChapterCharactersArtifact(value: unknown): ChapterCharactersArtifact {
+  const raw = charactersObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'worldArtifactId',
+    'worldRevisionNo',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isCharactersStatus(status)) {
+    charactersFail();
+  }
+  const currentRevision = charactersInteger(raw['currentRevision']);
+  const revisionNo = charactersInteger(raw['revisionNo']);
+  if (revisionNo !== currentRevision) {
+    charactersFail();
+  }
+  const schemaVersion = charactersText(raw['schemaVersion'], 64);
+  if (schemaVersion !== CHARACTERS_SCHEMA_VERSION) {
+    charactersFail();
+  }
+  const sourceAgent = charactersText(raw['sourceAgent'], 64);
+  if (sourceAgent !== CHARACTERS_SOURCE_AGENT) {
+    charactersFail();
+  }
+  const decision = parseCharactersDecision(raw['decision']);
+  if (status === 'approved') {
+    if (decision === null || decision.value !== 'approved') {
+      charactersFail();
+    }
+  } else if (status === 'rejected') {
+    if (decision === null || decision.value !== 'rejected') {
+      charactersFail();
+    }
+  } else if (decision !== null) {
+    charactersFail();
+  }
+
+  return {
+    artifactId: charactersUuid(raw['artifactId']),
+    runId: charactersUuid(raw['runId']),
+    status,
+    currentRevision,
+    revisionNo,
+    schemaVersion,
+    content: parseChapterCharactersContent(raw['content']),
+    sourceAgent,
+    sourceAgentVersion: charactersText(raw['sourceAgentVersion'], 64),
+    worldArtifactId: charactersUuid(raw['worldArtifactId']),
+    worldRevisionNo: charactersInteger(raw['worldRevisionNo']),
+    decision,
+  };
+}
+
+/** 读取当前作者的 Characters 候选（404 保留 `NOVEL_ARTIFACT_NOT_FOUND`）。 */
+export async function fetchCharactersArtifact(
+  runId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterCharactersArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/characters`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  try {
+    return parseChapterCharactersArtifact(body);
+  } catch (error) {
+    if (error instanceof CharactersPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
 /** 批准 / 退回当前 revision（`expectedVersion` 与 `revisionNo` 均来自服务端）。 */
 export async function decideConceptArtifact(
   runId: string,

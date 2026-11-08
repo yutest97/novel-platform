@@ -19,8 +19,13 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { WorkflowError } from '../errors.js';
 import type { JsonSchema } from '../json-schema.js';
 import type { ModelProvider } from '../model-types.js';
-import type { NovelCoordinatorActionV1_2 } from './coordinator-agent.js';
+import type { NovelCoordinatorActionV1_3 } from './coordinator-agent.js';
 import { commitArtifactApprovalInTx } from './artifact-approval.js';
+import {
+  commitCharactersCandidate,
+  prepareCharactersCandidate,
+  type PreparedCharactersCandidate,
+} from './characters-service.js';
 import {
   commitConceptCandidate,
   prepareConceptCandidate,
@@ -43,7 +48,7 @@ export type NovelToolSideEffect = 'read_only' | 'create_candidate' | 'external_c
 
 /** 工具执行上下文：已校验的 action + 运行时摘要 + 受控依赖。 */
 export interface NovelToolContext {
-  readonly action: NovelCoordinatorActionV1_2;
+  readonly action: NovelCoordinatorActionV1_3;
   readonly summary: NovelRunStateSummary;
   readonly stepNo: number;
   readonly signature: string;
@@ -208,6 +213,16 @@ function isPreparedWorld(data: unknown): data is PreparedWorldCandidate {
   );
 }
 
+function isPreparedCharacters(data: unknown): data is PreparedCharactersCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedCharactersCandidate).runId === 'string' &&
+    typeof (data as PreparedCharactersCandidate).contentHash === 'string' &&
+    typeof (data as PreparedCharactersCandidate).worldArtifactId === 'string'
+  );
+}
+
 /**
  * `concept.generate`：事务外调用 Concept Agent，事务内写 artifact / revision。
  *
@@ -345,6 +360,75 @@ const WORLD_GENERATE_WORKFLOW: NovelToolWorkflow = {
 };
 
 /**
+ * `characters.generate`：事务外调用 Characters Agent，事务内写 characters artifact / revision。
+ *
+ * 依赖由 `prepareCharactersCandidate` / `commitCharactersCandidate` 双重校验：
+ * 没有 approved world（或 world 已变）时返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+ * 同内容幂等、rejected 后可生成新 revision、approved 后拒绝。
+ */
+const CHARACTERS_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'characters.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await prepareCharactersCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
+    return {
+      outputSummary: {
+        kind: 'characters_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
+      },
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedCharacters(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Characters 候选缺少已准备好的内容');
+    }
+    const result = await commitCharactersCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'characters_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        charactersArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          characters: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
+    };
+  },
+};
+
+/**
  * `artifact.request_approval`：把当前 draft revision 送入作者确认。
  *
  * 类型无关：真实类型从数据库读取，模型只提供 artifactId / revisionNo；
@@ -391,17 +475,20 @@ const REQUEST_APPROVAL_WORKFLOW: NovelToolWorkflow = {
       stateSummary: nextSummary(context, {
         ...(result.artifactType === 'concept'
           ? { conceptArtifact: artifact }
-          : { worldArtifact: artifact }),
+          : result.artifactType === 'world'
+            ? { worldArtifact: artifact }
+            : { charactersArtifact: artifact }),
       }),
     };
   },
 };
 
-/** C1-B-A2 / C1-B-B1-B1 工具白名单（顺序稳定，便于测试与文档引用）。 */
+/** C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B 工具白名单（顺序稳定，便于测试与文档引用）。 */
 export const NOVEL_TOOL_WORKFLOWS: Readonly<Record<NovelToolName, NovelToolWorkflow>> = {
   ask_user: ASK_USER_WORKFLOW,
   'concept.generate': CONCEPT_GENERATE_WORKFLOW,
   'world.generate': WORLD_GENERATE_WORKFLOW,
+  'characters.generate': CHARACTERS_GENERATE_WORKFLOW,
   'artifact.request_approval': REQUEST_APPROVAL_WORKFLOW,
   finish: FINISH_WORKFLOW,
 };

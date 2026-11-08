@@ -1,16 +1,22 @@
 /**
- * C1-B-B1-B1：类型无关的通用 artifact 审批 / 决策路由。
+ * C1-B-B1-B1 / C1-B-B2-B：类型无关的通用 artifact 审批 / 决策路由。
  *
  * 边界：
  * - 候选类型永远来自数据库里的 `artifact_type`，不接受模型输出或请求体自报；
- * - 先锁 run 再按 id 锁 artifact，与 concept / world 自身加锁顺序一致；
+ * - 先锁 run 再按 id 锁 artifact，与 concept / world / characters 自身加锁顺序一致；
  * - 跨作者、随机 artifactId、错 run 统一 `NOVEL_ARTIFACT_NOT_FOUND`（404）；
- * - Concept 既有行为、状态码与响应字段保持不变。
+ * - Concept / World 既有行为、状态码与响应字段保持不变。
  */
 
 import { AuthError } from '@novel/auth';
 import type { Prisma, PrismaClient } from '@novel/db';
 
+import {
+  NOVEL_ARTIFACT_TYPE_CHARACTERS,
+  commitCharactersApproval,
+  decideCharactersArtifactInTx,
+  type CharactersDecisionResult,
+} from './characters-service.js';
 import {
   NOVEL_ARTIFACT_TYPE_CONCEPT,
   commitConceptApproval,
@@ -46,7 +52,10 @@ export interface CommitArtifactApprovalInput {
 
 /** 送审结果附带的候选类型，供 Runtime 更新正确的状态摘要字段。 */
 export interface ArtifactApprovalResult extends ConceptApprovalResult {
-  readonly artifactType: typeof NOVEL_ARTIFACT_TYPE_CONCEPT | typeof NOVEL_ARTIFACT_TYPE_WORLD;
+  readonly artifactType:
+    | typeof NOVEL_ARTIFACT_TYPE_CONCEPT
+    | typeof NOVEL_ARTIFACT_TYPE_WORLD
+    | typeof NOVEL_ARTIFACT_TYPE_CHARACTERS;
 }
 
 /**
@@ -79,20 +88,24 @@ export async function commitArtifactApprovalInTx(
     const result = await commitWorldApproval(tx, input);
     return { ...result, artifactType: NOVEL_ARTIFACT_TYPE_WORLD };
   }
+  if (artifact.artifact_type === NOVEL_ARTIFACT_TYPE_CHARACTERS) {
+    const result = await commitCharactersApproval(tx, input);
+    return { ...result, artifactType: NOVEL_ARTIFACT_TYPE_CHARACTERS };
+  }
 
   // 数据库里出现未注册类型时按不存在处理，不回显内部值。
   throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
 }
 
 /**
- * 作者决定：服务端按数据库类型分派 concept / world 决策。
+ * 作者决定：服务端按数据库类型分派 concept / world / characters 决策。
  *
  * 返回字段与单类型决策一致，因此既有 Concept 响应保持原样。
  */
 export async function decideArtifact(
   db: PrismaClient,
   input: DecideConceptArtifactInput,
-): Promise<ConceptDecisionResult | WorldDecisionResult> {
+): Promise<ConceptDecisionResult | WorldDecisionResult | CharactersDecisionResult> {
   const runId = normalizeLookupUuid(input.runId);
   const artifactId = normalizeLookupUuid(input.artifactId);
   const revisionNo = normalizeRevisionNo(input.revisionNo);
@@ -124,6 +137,9 @@ export async function decideArtifact(
     }
     if (artifact.artifact_type === NOVEL_ARTIFACT_TYPE_WORLD) {
       return decideWorldArtifactInTx(tx, normalized);
+    }
+    if (artifact.artifact_type === NOVEL_ARTIFACT_TYPE_CHARACTERS) {
+      return decideCharactersArtifactInTx(tx, normalized);
     }
 
     throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');

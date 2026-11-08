@@ -27,6 +27,7 @@ function coordinatorInput(
     pendingApproval: null,
     conceptArtifact,
     worldArtifact,
+    charactersArtifact: null,
     confirmedArtifacts: [],
     healthWarnings: [],
     nextAllowedTools: [...allowedTools],

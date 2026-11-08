@@ -6,8 +6,8 @@
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
   C1-B-B1-B1-REV-01、C1-B-B1-B2 本地复审通过；
-  C1-B-B2-A-REV-01 本地复审通过；
-  下一步 C1-B-B2-B Characters Coordinator 与 API；
+  C1-B-B2-A-REV-01、C1-B-B2-B 本地完成（未推送、待复审）；
+  下一步 C1-B-B2-C Characters 候选 UI 与 E2E；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -421,6 +421,38 @@
   随机、跨 run、跨作者统一 404。workflow 588、format / lint / typecheck /
   build 与 whitespace check 通过。
 
+### C1-B-B2-B：Characters Coordinator 与 API（本地完成，待复审）
+
+- 无 migration；数据域沿用 B2-A 的 `characters` artifact / revision / decision；
+- Coordinator 升至 `novel.coordinator@1.3.0`：action 仍为四个，`call_tool` 工具
+  集合扩展为 `concept.generate | world.generate | characters.generate`；
+- 1.0 / 1.1 / 1.2 输入 / 输出 Schema 与语义校验冻结：新增
+  `NOVEL_COORDINATOR_V1_2_TOOL_NAMES`（5 个工具）与
+  `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_2`，历史版本不再引用可变全局工具数组；
+- 新增 `NOVEL_COORDINATOR_INPUT_SCHEMA_V1_3` /
+  `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_3` / `NOVEL_COORDINATOR_AGENT_V1_3` /
+  `validateNovelCoordinatorActionV1_3`；生产 Runtime 固定使用 1.3；
+- Runtime `allowedTools` 扩展为 concept → world → characters 三链：无 / rejected
+  characters 只允许 `characters.generate`，draft 只允许送审，
+  pending_approval / approved 只允许 `ask_user` / `finish`；
+  未 approved world 时 `characters.generate` 永远不在白名单；
+- `characters.generate` 注册为 ToolWorkflow：事务外 `prepareCharactersCandidate`、
+  事务内 `commitCharactersCandidate`，遥测 `call_kind='tool'`，失败整体回滚；
+- 通用 `artifact.request_approval` 与 decision 路由扩展到 characters；
+  类型只来自数据库 `artifact_type`，Concept / World 原有行为不变；
+- 组合 Mock 增加 `characters` 分派（system prompt 身份 `你是 novel.characters`）
+  与确定性 `characters` 模式（concept → world → characters 全链）；Worker 配置
+  接受显式 `mock-characters`；
+- 新增 `GET /api/novel-runs/:runId/artifacts/characters` 与 web `api.ts`
+  严格 DTO / `fetchCharactersArtifact`；**本卡不包含 UI**（留给 B2-C）；
+- 测试：workflow 601、web 538、全量 **1457**；三段 E2E 182 回归；
+- 空库 **18 migrations / 29 表 / 27 触发器 / 87 CHECK** 不变；
+- 灵敏度：① 把 1.2 Schema 临时改回全局工具数组 → 1.2 冻结用例失败；
+  ② 移除 Runtime 的 world-approved 门禁（把 characters.generate 暴露给未批准
+  world）→ 越权拒绝用例失败；恢复后全绿；
+- **未做**：Characters 候选 UI / 浏览器 E2E（B2-C）、正式设定写回、Plot /
+  Outline / Work 绑定。
+
 ---
 
 ## 2. 当前冻结决策
@@ -493,7 +525,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B1-B1 | Worldbuilding Coordinator 与确认 API | REV-01 本地复审通过：1.1 Schema 冻结、1.2 支持 world、后端闭环完整 |
 | C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 本地复审通过：World 展示、批准退回、冲突重读、请求隔离与 12 条 `@world` E2E；全量 1374 / E2E 182 |
 | C1-B-B2-A | Characters artifact 与 Agent | REV-01 本地复审通过：三个 typed read-by-id 限定 artifact_type 并校验 schema / source agent；workflow 588 / 全量 1429 / E2E 182 |
-| C1-B-B2-B | Characters Coordinator 与 API | 下一阶段：`characters.generate`、动态 allowedTools、通用审批、GET / decision API |
+| C1-B-B2-B | Characters Coordinator 与 API | 本地完成（待复审）：Coordinator 1.3、1.2 工具集合冻结、`characters.generate`、三链 allowedTools、通用审批、GET API；workflow 601 / 全量 1457 / E2E 182 |
 | C1-B-B2-C | Characters 候选 UI 与 E2E | 待 B2-B：角色候选展示、批准退回与浏览器闭环 |
 | C1-B-B3 | Plot Agent | 待 C1-B-B2-C |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
@@ -564,8 +596,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   限定 `artifact_type`，并校验 revision 的 `schema_version` / `source_agent`；
   异类型 / 随机 / 跨 run / 跨作者 id 统一 `NOVEL_ARTIFACT_NOT_FOUND`；
   新增 9 条类型隔离用例，workflow 588、全量 1429，空库 18 / 29 / 27 / 87 不变；
-- 当前下一步：`C1-B-B2-B`（`characters.generate`、动态 allowedTools、
-  通用审批、GET / decision API）；
+- `C1-B-B2-B` 本地完成（待复审）：Coordinator 1.3、1.2 输入 / 输出工具集合冻结、
+  `characters.generate`、concept → world → characters 三链 allowedTools、
+  通用审批 / decision 路由与 GET API；workflow 601、全量 1457、E2E 182；
+- 当前下一步：`C1-B-B2-C`（Characters 候选 UI、批准 / 退回、请求隔离与浏览器 E2E）；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -880,7 +914,27 @@ C1-B-B1-B1-REV-01 的灵敏度验证：
 「1.1 枚举不含 world」「AgentRunner 1.1 拒绝 world」两条失败
 （2 failed / 20 passed）；恢复冻结集合后全绿。
 
-C1-B-B2-A-REV-01 完成后的当前数字：
+C1-B-B2-B 完成后的当前数字（待复审）：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1457**（web 538 / workflow 601 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **182**（既有 170 + Concept 10 + World 12；本轮无 UI 变更，回归沿用） |
+| migrations | **18** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+| CHECK 约束 | **87** |
+
+C1-B-B2-B 的两处灵敏度验证：
+
+1. 临时把 `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_2` 与 1.2 语义校验改回
+   `NOVEL_ALLOWED_TOOLS` / 1.3 action-tool 集合 → 1.2 冻结与
+   `AgentRunner` 1.2 拒绝 characters 的用例失败；恢复后全绿；
+2. 临时在 Runtime 的 world 未 approved 分支也返回 `characters.generate`
+   → 「未 approved World 时伪造 characters.generate 被拒绝」失败；
+   恢复后全绿。
+
+C1-B-B2-A-REV-01 完成后的历史数字：
 
 | 项目 | 数量 |
 | --- | --- |
@@ -950,8 +1004,8 @@ C1-B-B2-A 的灵敏度验证（两次）：
   迟到的旧 run / artifact 响应不覆盖当前状态；
 - Concept 按钮门禁同时依赖 run `waiting_approval` 与候选 `pending_approval`，
   提交 in-flight 去重，冲突后强制重读 run + artifact；
-- Coordinator 1.2 的 allowedTools 每次从 concept / world 两个 artifact 的数据库状态
-  计算，不信任模型或 `state_summary` 快照；越权工具在调用前拒绝；
+- Coordinator 1.3 的 allowedTools 每次从 concept / world / characters 三个 artifact
+  的数据库状态计算，不信任模型或 `state_summary` 快照；越权工具在调用前拒绝；
 - World approval / decision 由数据库 `artifact_type` 决定路由，请求体不接受类型；
   跨作者、跨 run、随机 artifact id 统一 404；
 - `world.generate` 与 concept 生成共用「事务外模型调用 + 即时脱敏遥测 +
@@ -1231,6 +1285,17 @@ D-053 历史 Coordinator 1.1 的输出 Schema 冻结为
       `NOVEL_COORDINATOR_V1_1_TOOL_NAMES`（不含 world.generate），不得复用
       全局 `NOVEL_ALLOWED_TOOLS`；新增工具只扩展 1.2 及后续版本。Schema 层必须
       能独立拒绝越界工具，不能只依赖语义 validator。
+D-054 Coordinator 1.2 的输入 / 输出 Schema 与语义校验冻结为
+      `NOVEL_COORDINATOR_V1_2_TOOL_NAMES`（5 个工具）与
+      `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_2`；`characters.generate`
+      只进入 1.3 的 `NOVEL_COORDINATOR_V1_3_TOOL_NAMES`，生产 Runtime 固定 1.3。
+D-055 `characters.generate` 只在同一 run / author 的 world 已 approved 且
+      characters 不存在或 rejected 时暴露；world 未 approved 时任何
+      characters.generate 都是越权，必须在调用前拒绝，数据库 revision guard 兜底。
+      未 approved world 的依赖、旧 world revision、跨作者均不得写 characters revision。
+D-056 characters 的 request approval / decision 走与 concept / world 相同的
+      类型无关单一路由；类型只取数据库 `artifact_type`，请求体不接受类型。
+      批准 / 退回 characters 只推进 characters artifact 与 run，不修改 concept / world。
 ```
 
 ---

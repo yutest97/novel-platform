@@ -68,8 +68,8 @@
 | **C1-B-B1-B1** | Worldbuilding Coordinator 与确认 API | Coordinator 1.2、`world.generate`、通用 artifact approval、World GET / decision API；不含 UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B1-B2** | Worldbuilding 候选 UI 与 E2E | World 候选展示、批准 / 拒绝、轮询与请求隔离、浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B2-A** | Characters artifact 与 Agent | characters artifact / schema、`novel.characters`、approved World 依赖、Mock、服务层；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B2-B** | Characters Coordinator 与 API | `characters.generate`、运行时门禁、通用审批、GET / decision API | 下一阶段 |
-| **C1-B-B2-C** | Characters 候选 UI 与 E2E | 角色候选展示、批准 / 退回、请求隔离与浏览器 E2E | 待 B2-B |
+| **C1-B-B2-B** | Characters Coordinator 与 API | `characters.generate`、运行时门禁、通用审批、GET / decision API | 本地完成（未推送 / 待复审） |
+| **C1-B-B2-C** | Characters 候选 UI 与 E2E | 角色候选展示、批准 / 退回、请求隔离与浏览器 E2E | 待 B2-B 复审 |
 | **C1-B-B3** | Plot Agent | 主线、转折、高潮、结局与伏笔意图候选 | 待 C1-B-B2-C |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3 |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
@@ -197,3 +197,4 @@
 | 2026-11-08 | C1-B-B2-A 首次复审不通过：Characters Agent、依赖链、服务主流程与数据库约束通过；但 `readCharactersArtifact` 未按 artifact_type 过滤，真实 PostgreSQL 可把同 run 的 World 内容作为 Characters view 返回，`readConceptArtifact` 有同类问题。发出 REV-01，统一三个 typed reader 的类型隔离与 404 语义；B2-B 暂缓 |
 | 2026-11-08 | C1-B-B2-A-REV-01 本地完成（未推送 / 待复审）：三个 read-by-id 在数据库条件中限定期望 `artifact_type`，并校验 revision 的 `schema_version` / `source_agent`；同 run 异类型 / 随机 / 跨 run / 跨作者 id 统一 `NOVEL_ARTIFACT_NOT_FOUND`，by-run reader 过滤不变；新增 9 条类型隔离用例（concept 2 + world 3 + characters 4）；workflow 588、全量 1429；空库 **18 / 29 / 27 / 87** 不变；三轮灵敏度（分别移除 concept / world / characters 的隔离）均捕获目标失败 |
 | 2026-11-08 | C1-B-B2-A-REV-01 本地复审通过：Concept / World / Characters read-by-id 均限定 artifact_type，并校验 revision schema / source agent；异类型、随机、跨 run / author id 统一 404；workflow 588、全量 1429、空库 18 / 29 / 27 / 87、静态检查与 build 通过。下一步 B2-B Characters Coordinator 与 API |
+| 2026-11-08 | C1-B-B2-B 本地完成（未推送 / 待复审）：Coordinator 1.3 加入 `characters.generate`，1.0 / 1.1 / 1.2 输入 / 输出工具集合与配对冻结；Runtime 按 concept → world → characters 三链计算 allowedTools，world 未 approved 时拒绝人物生成；新增 characters ToolWorkflow、通用审批 / decision 路由扩展、组合 Mock `characters` 模式与 `mock-characters` 配置、GET characters API 与严格 web DTO（不含 UI）；workflow 601、web 538、全量 1457、E2E 182；空库 18 / 29 / 27 / 87 不变；两项灵敏度均捕获目标失败 |

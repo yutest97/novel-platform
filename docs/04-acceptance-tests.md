@@ -959,3 +959,27 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-254 | 作者隔离 / 旧 Worker / 遥测 | 跨作者读取 / 决策统一 404；旧 Worker 晚返回只保留真实 `call_kind='tool'` 调用遥测，不写 characters / step / run state；成功 / 失败调用均保留 provider 已返回的安全元数据，不含 prompt / 原始输出 / Key | 同上 |
 | AT-WF-255 | 不写回正式实体 | 角色候选提交 / 批准 / 拒绝均不创建 Work、Entity 或人物资料；正式写回留给后续阶段 | 同上 |
 | AT-WF-256 | 迁移与测试数 | 新增 1 份 migration：空库 **18 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测新增 46 条 characters 用例（25 Agent + 21 Service）；浏览器 E2E 回归 **182**（本卡无 UI） | 全量 `pnpm test` + 三段 Playwright + 空库迁移检查 |
+
+## 35. Characters Coordinator 与 API 验收（C1-B-B2-B）
+
+> 对应 `docs/07` C1-B-B2-B、`docs/08` 第 36.14 节、任务卡
+> `docs/tasks/C1-B-B2-B-characters-runtime-api.md`。
+> 本轮做 Coordinator 1.3、`characters.generate`、三链 allowedTools、通用审批扩展与
+> GET API；**不含 UI / 浏览器 E2E**（由 C1-B-B2-C 承接）。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-257 | Coordinator 1.2 冻结 | 1.2 输入 / 输出 Schema 的 tool 枚举固定为 5 个；`validateNovelCoordinatorActionV1_2` 拒绝 `characters.generate`；`AgentRunner` 在 1.2 Schema 层拒绝越界工具 | `packages/workflow/test/novel-characters-coordinator.test.ts` |
+| AT-WF-258 | Coordinator 1.3 扩展 | 1.3 输入 / 输出 Schema 与语义校验接受 `characters.generate`；仍拒绝 action / tool 错配、未注册工具与非法 `input`；`promptVersion = 1.3.0` 且 Runtime 固定使用 | 同上 |
+| AT-WF-259 | Characters Mock 与 Worker 配置 | `characters` 模式确定性驱动 concept → world → characters；characters rejected 只重做 characters；组合 Provider 按 `你是 novel.characters` 分派；`NOVEL_COORDINATOR_MODE=mock-characters` 被接受，非法值仍在构造 Provider 前失败 | 同上 + `apps/worker/test/runtime.test.ts` |
+| AT-WF-260 | allowedTools 门禁 | 无 Concept / rejected → `concept.generate`；Concept draft → 送审；Concept approved + World 不存在 / rejected → `world.generate`；World approved + Characters 不存在 / rejected → `characters.generate`；Characters draft → 送审；pending / approved 不开放生成；**World 未 approved 时伪造 `characters.generate` 被 `NOVEL_RUN_TOOL_NOT_ALLOWED` 在调用前拒绝** | `packages/workflow/test/novel-characters-runtime.test.ts` |
+| AT-WF-261 | characters.generate 落库 | 事务外 prepare、事务内 commit；artifact / revision / step / run 同事务；revision 记录 world 依赖 id / revision、schema `characters@1.0.0`、source `novel.characters`；run 回 queued、step / stateVersion 递增；`call_kind='tool'` 遥测一条 | 同上 |
+| AT-WF-262 | 送审路由 | Characters draft 下一轮只允许 `artifact.request_approval`；送审后 characters → pending_approval、run → waiting_approval；Concept / World 状态不变；审批工具不调用模型 | 同上 |
+| AT-WF-263 | 批准 / 退回路由 | 通用 decision 按数据库 `artifact_type` 路由 characters；批准后候选 approved、run queued；再次运行只允许 `ask_user` / `finish` 并 finish completed；退回后 only characters revision N+1，Concept / World 均保持 approved 且 revision 数不变 | 同上 |
+| AT-WF-264 | 审批边界 | 跨 run、跨作者、随机 artifactId 不能决定 characters；状态与 run version 不变；错误码分别为 404 / `NOVEL_RUN_NOT_FOUND` / 404 | 同上 |
+| AT-WF-265 | fence / 幂等 | Characters 模型调用期间被其它 Worker 抢占：旧 Worker 返回 lease-lost，只写调用遥测，不写 artifact / step / run；同内容 characters.generate `deduplicated=true` 且不新增 revision | 同上 |
+| AT-WF-266 | GET Characters API | `GET /api/novel-runs/:runId/artifacts/characters` 只返回 12 个白名单字段与 `Cache-Control: no-store`；带 `worldArtifactId` / `worldRevisionNo`；不返回 prompt / provider / model / stateSummary / 租约；未登录 401、管理员 403、跨作者 / 畸形 id / 无候选 404 | `apps/web/test/novel-characters-api.test.ts` |
+| AT-WF-267 | decision HTTP | 批准 characters 201 且 run queued 与 decision 同事务；重复同决定 200 幂等；不同决定 409；旧 revision 409；伪造型 / 未知字段 400；401 / 403 / 404；并发同决定只产生一个 decision、run 只推进一次 | 同上 |
+| AT-WF-268 | web DTO | `parseChapterCharactersArtifact` / `parseChapterCharactersContent` 拒绝未知字段、空 / 超长、数量越界、非法 role / key、revision 不一致、schema / source agent 固定值、decision 与状态不自洽、非法 UUID / 时间戳；`fetchCharactersArtifact` 保留 404 错误码，畸形响应映射 `INTERNAL_ERROR` | `apps/web/test/novel-characters-client.test.ts` |
+| AT-WF-269 | 无 UI | 本卡不修改页面，不新增浏览器 E2E；E2E 回归保持 **182** | 三段 Playwright |
+| AT-WF-270 | 迁移与测试数 | **不新增 migration**：空库保持 **18 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow 601、web 538、全量 **1457**；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 三段 Playwright + 空库迁移检查 |

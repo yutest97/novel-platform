@@ -3037,7 +3037,7 @@ finish           → finish
 
 **Agent 契约**
 
-- `novel.characters@1.0.0`（工具名 `characters.generate`，C1-B-B2-B 才注册到 Runtime）；
+- `novel.characters@1.0.0`（工具名 `characters.generate`，C1-B-B2-B 已注册到 Runtime）；
 - 输入只允许 `requestText`（1..2000）/ `knownFacts[]`（≤6×2000）/
   `authorFocus`（nullable，≤2000）/ `approvedConcept` / `approvedWorld`；
 - `approvedConcept` / `approvedWorld` 由服务层从「同一 run / author、已 approved、
@@ -3080,5 +3080,83 @@ finish           → finish
 - 依赖门禁失败：`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
 - characters `approved` 为终态，不能继续生成；`rejected` 后允许 revision N+1；
 - 旧 Worker 晚返回只保留真实调用遥测，不写 characters / step / run state；
-- 本卡**不接** Coordinator / HTTP API / UI / E2E，不创建 Work、Entity 或人物资料，
-  不生成 Plot / Outline，也不写回正式设定。
+- B2-A 本卡**不接** Coordinator / HTTP API / UI / E2E，不创建 Work、Entity 或人物资料，
+  不生成 Plot / Outline，也不写回正式设定；B2-B 已接入 Coordinator 与 API，UI 留给 B2-C。
+
+---
+
+### 36.14 C1-B-B2-B：Coordinator 1.3、characters.generate 与读取 / 决策 API
+
+**Coordinator 1.3（`novel.coordinator@1.3.0`）**
+
+```text
+ask_user         → ask_user
+call_tool        → concept.generate | world.generate | characters.generate
+request_approval → artifact.request_approval
+finish           → finish
+```
+
+- 四个 action、输入形状、`input` 字段与危险文本规则与 1.2 完全一致，只扩工具集合；
+- **1.0 / 1.1 / 1.2 冻结**：
+  - `NOVEL_COORDINATOR_V1_2_TOOL_NAMES`（5 个工具）供 1.0 / 1.1 / 1.2 输入 /
+    输出 Schema 与语义校验使用；
+  - `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_2` 供 1.2 语义校验使用；
+  - 历史版本不再引用可变的 `NOVEL_ALLOWED_TOOLS`，新增工具不会放宽 1.2；
+- 1.3 使用 `NOVEL_COORDINATOR_INPUT_SCHEMA_V1_3` /
+  `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_3` / `NOVEL_COORDINATOR_AGENT_V1_3` /
+  `validateNovelCoordinatorActionV1_3`；生产 Runtime 固定 1.3；
+- Prompt 明确：Concept 未 approved 不得生成 World；World 未 approved 不得生成
+  Characters；Characters draft 先送审；approved 为终态；三种输出都只是候选。
+
+**动态 allowedTools（三链，每次从数据库读取）**
+
+| DB 状态 | allowedTools |
+| --- | --- |
+| 无 Concept / Concept rejected | `ask_user`、`concept.generate`、`finish` |
+| Concept draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Concept pending_approval | `ask_user`、`finish` |
+| Concept approved + World 不存在 / rejected | `ask_user`、`world.generate`、`finish` |
+| Concept approved + World draft | `ask_user`、`artifact.request_approval`、`finish` |
+| World approved + Characters 不存在 / rejected | `ask_user`、`characters.generate`、`finish` |
+| World approved + Characters draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Characters pending_approval / approved | `ask_user`、`finish` |
+
+- World 未 approved 时 `characters.generate` 永不出现；伪造调用在调用任何工具前以
+  `NOVEL_RUN_TOOL_NOT_ALLOWED` 拒绝；
+- `run.state_version` + `artifact.current_revision` 双 fence、lease、预算、重复熔断不变。
+
+**`characters.generate` ToolWorkflow**
+
+- 事务外 `prepareCharactersCandidate`，完成后立即写 `call_kind='tool'` 脱敏遥测；
+- 单步事务内 `commitCharactersCandidate`，artifact / revision / step / run 同事务；
+- 无 approved World、world revision 已变 → `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+- 同内容幂等、rejected 后 revision N+1、approved 后拒绝；
+- 旧 Worker 晚返回只留真实调用遥测，不写 characters / step / run state。
+
+**通用审批与 decision 路由**
+
+- `artifact.request_approval` 与 decision 均按数据库 `artifact_type` 分派
+  concept / world / characters；请求体仍不接受 `artifactType`；
+- 批准 / 退回 characters 只推进 characters artifact 与 run，不影响 concept / world；
+- 首次 201 / 同决定幂等 200 / 不同决定 409；旧 revision / run version 409；
+  跨作者、随机 id、错 run 404 `NOVEL_ARTIFACT_NOT_FOUND`。
+
+**API（本卡只读，不含 UI）**
+
+- 新增 `GET /api/novel-runs/:runId/artifacts/characters`，返回 12 个白名单字段
+  （artifactId / runId / status / currentRevision / revisionNo / schemaVersion /
+  content / sourceAgent / sourceAgentVersion / worldArtifactId / worldRevisionNo /
+  decision），`Cache-Control: no-store`；
+- web `api.ts` 提供 `ChapterCharactersArtifact` DTO、
+  `parseChapterCharactersArtifact` / `parseChapterCharactersContent` 与
+  `fetchCharactersArtifact`，严格校验字段、数量、长度、状态、decision 自洽、
+  revision 一致与固定 schema / source agent；畸形响应映射 `INTERNAL_ERROR`。
+
+**Worker Mock**
+
+- 组合 Mock 按 system prompt 身份分派 Coordinator / Concept / World / Characters；
+- `NOVEL_COORDINATOR_MODE=mock-characters` 确定性顺序：
+  Concept 无 → 生成；draft → 送审；approved → World；
+  World draft → 送审；approved → Characters；Characters draft → 送审；
+  approved → finish；任一类型 rejected → 只重做对应类型；
+- `mock-questions` / `mock-concept` / `mock-world` 行为不变。
