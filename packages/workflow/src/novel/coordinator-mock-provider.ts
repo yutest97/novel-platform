@@ -68,8 +68,8 @@ export interface NovelCoordinatorMockOptions {
   readonly latencyMs?: number;
   /** `questions`（默认）保持 C1-A 问答流程；`concept` 驱动 C1-B-A2 创意闭环；
    * `world` 在创意批准后驱动世界观候选闭环；`characters` 驱动 concept → world →
-   * characters 全链闭环。 */
-  readonly mode?: 'questions' | 'concept' | 'world' | 'characters';
+   * characters 全链闭环；`plot` 继续推进到 Plot 候选闭环。 */
+  readonly mode?: 'questions' | 'concept' | 'world' | 'characters' | 'plot';
 }
 
 function normalizeCommand(text: string): string {
@@ -521,6 +521,111 @@ function charactersActionFor(input: NovelCoordinatorInput | null): NovelCoordina
   });
 }
 
+/**
+ * `plot` 模式：确定性驱动 concept → world → characters → plot 全链。
+ *
+ * 1. 前置链（concept / world / characters）沿用 characters 模式顺序；
+ * 2. characters approved、无 plot → plot.generate；
+ * 3. plot draft → 请求 plot 确认；
+ * 4. plot rejected → 只重做 plot；
+ * 5. plot approved → finish；
+ * 6. 任一前置类型 rejected → 只重做对应类型（由 characters 模式处理）。
+ */
+function plotActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_2 {
+  const concept = input?.stateSummary?.conceptArtifact ?? null;
+  const world = input?.stateSummary?.worldArtifact ?? null;
+  const characters = input?.stateSummary?.charactersArtifact ?? null;
+  const plot = input?.stateSummary?.plotArtifact ?? null;
+  const allowedTools = input?.allowedTools ?? [];
+
+  const upstreamReady =
+    concept?.status === 'approved' &&
+    world?.status === 'approved' &&
+    characters?.status === 'approved';
+  if (!upstreamReady) {
+    return charactersActionFor(input);
+  }
+
+  const generate = (objective: string, decisionSummary: string): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'call_tool',
+      'plot.generate',
+      objective,
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      decisionSummary,
+    );
+
+  const requestApproval = (
+    artifact: { readonly artifactId: string; readonly revisionNo: number },
+    objective: string,
+    decisionSummary: string,
+  ): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'request_approval',
+      'artifact.request_approval',
+      objective,
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: artifact.artifactId,
+        revisionNo: artifact.revisionNo,
+      },
+      decisionSummary,
+    );
+
+  const finish = (reason: string, decisionSummary: string): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'finish',
+      'finish',
+      '结束本轮创作准备',
+      {
+        question: null,
+        options: [],
+        finishReason: reason,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      decisionSummary,
+    );
+
+  if (plot === null) {
+    return allowedTools.includes('plot.generate')
+      ? generate('生成 Plot 候选', '人物已批准，开始生成主线 / 支线 / 伏笔候选。')
+      : askUser({
+          question: '你希望剧情结构优先补充哪一部分？',
+          options: ['主线冲突', '支线关系', '伏笔回收', '先到这里结束'],
+          objective: '补充剧情结构重点',
+          decisionSummary: '人物已批准，先确认剧情结构重点。',
+        });
+  }
+  if (plot.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+    return requestApproval(plot, '确认 Plot 候选', 'Plot 候选已生成，进入作者确认。');
+  }
+  if (plot.status === 'rejected' && allowedTools.includes('plot.generate')) {
+    return generate('重做 Plot 候选', '作者未采纳上一版 Plot，重新生成一版。');
+  }
+  if (plot.status === 'approved') {
+    return finish('plot_approved', '创意、世界观、人物与 Plot 均已由作者确认，本轮准备完成。');
+  }
+
+  return askUser({
+    question: '当前剧情候选还需要调整哪一部分？',
+    options: ['主线冲突', '支线关系', '伏笔回收', '先到这里结束'],
+    objective: '确认剧情候选调整方向',
+    decisionSummary: '剧情候选已记录，等待作者进一步说明。',
+  });
+}
+
 /** 创建完全确定性的 Coordinator Mock Provider。 */
 export function createNovelCoordinatorMockProvider(
   options: NovelCoordinatorMockOptions = {},
@@ -532,7 +637,9 @@ export function createNovelCoordinatorMockProvider(
         ? worldActionFor
         : options.mode === 'characters'
           ? charactersActionFor
-          : questionsActionFor;
+          : options.mode === 'plot'
+            ? plotActionFor
+            : questionsActionFor;
   return new MockProvider({
     model: 'mock-coordinator',
     latencyMs: options.latencyMs ?? 0,

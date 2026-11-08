@@ -186,6 +186,44 @@ describe('createWorkerRuntime', () => {
       action: 'call_tool',
       tool: 'characters.generate',
     });
+
+    const plotRuntime = createWorkerRuntime(db, {
+      MODEL_PROVIDER: 'mock',
+      NOVEL_COORDINATOR_MODE: 'mock-plot',
+    });
+    const plotResult = await plotRuntime.novelProvider.generateJson({
+      ...input,
+      messages: [
+        { role: 'system', content: '你是唯一语义调度中心。' },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            requestText: '写一个东方玄幻故事',
+            latestAnswer: null,
+            allowedTools: ['plot.generate', 'finish'],
+            stateSummary: {
+              conceptArtifact: {
+                artifactId: '22222222-2222-4222-8222-222222222222',
+                status: 'approved',
+                revisionNo: 1,
+              },
+              worldArtifact: {
+                artifactId: '33333333-3333-4333-8333-333333333333',
+                status: 'approved',
+                revisionNo: 1,
+              },
+              charactersArtifact: {
+                artifactId: '44444444-4444-4444-8444-444444444444',
+                status: 'approved',
+                revisionNo: 1,
+              },
+              plotArtifact: null,
+            },
+          }),
+        },
+      ],
+    });
+    expect(plotResult.json).toMatchObject({ action: 'call_tool', tool: 'plot.generate' });
   });
 
   it('NOVEL_COORDINATOR_MODE 非法值在构造 Provider 之前失败', () => {

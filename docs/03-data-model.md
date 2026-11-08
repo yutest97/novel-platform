@@ -881,6 +881,19 @@ draft → pending_approval → approved（终态）
   run / author 复合外键；
 - `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
 
+**C1-B-B3-B（Plot Coordinator 与确认 API）：不改表**
+
+- 无新增 migration；空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_runs.state_summary` 增加安全的最小引用
+  `plotArtifact: { artifactId, status, revisionNo } | null`，
+  提交成功后同时写 `artifactVersions.plot = '<artifactId>:<revisionNo>'`；
+- Runtime 每次从数据库读取 concept / world / characters / plot 的真实状态计算
+  `allowedTools`，快照只用于展示与旧读取兼容，不作为门禁依据；
+- `plot.generate` 与通用审批 / 决策复用 `novel_artifacts` /
+  `novel_artifact_revisions` / `novel_artifact_decisions` / `novel_agent_calls`；
+- 审批请求体与模型输出均不携带 `artifactType`，类型由数据库 `artifact_type` 识别；
+- `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

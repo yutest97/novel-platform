@@ -28,6 +28,7 @@ function coordinatorInput(
     conceptArtifact,
     worldArtifact,
     charactersArtifact: null,
+    plotArtifact: null,
     confirmedArtifacts: [],
     healthWarnings: [],
     nextAllowedTools: [...allowedTools],

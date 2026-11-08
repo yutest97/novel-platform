@@ -42,6 +42,7 @@ export const NOVEL_ALLOWED_TOOLS = [
   'concept.generate',
   'world.generate',
   'characters.generate',
+  'plot.generate',
   'artifact.request_approval',
   'finish',
 ] as const;
@@ -82,6 +83,7 @@ export interface NovelRunStateSummary {
   readonly conceptArtifact: NovelStateArtifactRef | null;
   readonly worldArtifact: NovelStateArtifactRef | null;
   readonly charactersArtifact: NovelStateArtifactRef | null;
+  readonly plotArtifact: NovelStateArtifactRef | null;
   readonly confirmedArtifacts: readonly string[];
   readonly healthWarnings: readonly string[];
   readonly nextAllowedTools: readonly string[];
@@ -101,6 +103,7 @@ export const INITIAL_NOVEL_STATE_SUMMARY: NovelRunStateSummary = {
   conceptArtifact: null,
   worldArtifact: null,
   charactersArtifact: null,
+  plotArtifact: null,
   confirmedArtifacts: [],
   healthWarnings: [],
   nextAllowedTools: [],
@@ -202,6 +205,7 @@ export function parseNovelStateSummary(raw: unknown): NovelRunStateSummary {
     conceptArtifact: readArtifactRef(record['conceptArtifact']),
     worldArtifact: readArtifactRef(record['worldArtifact']),
     charactersArtifact: readArtifactRef(record['charactersArtifact']),
+    plotArtifact: readArtifactRef(record['plotArtifact']),
     confirmedArtifacts: readStringArray(record['confirmedArtifacts'], 6),
     healthWarnings: readStringArray(record['healthWarnings'], 6),
     nextAllowedTools: readStringArray(record['nextAllowedTools'], NOVEL_ALLOWED_TOOLS.length),

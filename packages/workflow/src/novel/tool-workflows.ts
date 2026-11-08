@@ -19,7 +19,7 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { WorkflowError } from '../errors.js';
 import type { JsonSchema } from '../json-schema.js';
 import type { ModelProvider } from '../model-types.js';
-import type { NovelCoordinatorActionV1_3 } from './coordinator-agent.js';
+import type { NovelCoordinatorActionV1_4 } from './coordinator-agent.js';
 import { commitArtifactApprovalInTx } from './artifact-approval.js';
 import {
   commitCharactersCandidate,
@@ -31,6 +31,11 @@ import {
   prepareConceptCandidate,
   type PreparedConceptCandidate,
 } from './concept-service.js';
+import {
+  commitPlotCandidate,
+  preparePlotCandidate,
+  type PreparedPlotCandidate,
+} from './plot-service.js';
 import {
   commitWorldCandidate,
   prepareWorldCandidate,
@@ -48,7 +53,7 @@ export type NovelToolSideEffect = 'read_only' | 'create_candidate' | 'external_c
 
 /** 工具执行上下文：已校验的 action + 运行时摘要 + 受控依赖。 */
 export interface NovelToolContext {
-  readonly action: NovelCoordinatorActionV1_3;
+  readonly action: NovelCoordinatorActionV1_4;
   readonly summary: NovelRunStateSummary;
   readonly stepNo: number;
   readonly signature: string;
@@ -220,6 +225,16 @@ function isPreparedCharacters(data: unknown): data is PreparedCharactersCandidat
     typeof (data as PreparedCharactersCandidate).runId === 'string' &&
     typeof (data as PreparedCharactersCandidate).contentHash === 'string' &&
     typeof (data as PreparedCharactersCandidate).worldArtifactId === 'string'
+  );
+}
+
+function isPreparedPlot(data: unknown): data is PreparedPlotCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedPlotCandidate).runId === 'string' &&
+    typeof (data as PreparedPlotCandidate).contentHash === 'string' &&
+    typeof (data as PreparedPlotCandidate).charactersArtifactId === 'string'
   );
 }
 
@@ -429,6 +444,76 @@ const CHARACTERS_GENERATE_WORKFLOW: NovelToolWorkflow = {
 };
 
 /**
+ * `plot.generate`：事务外调用 Plot Agent，事务内写 plot artifact / revision。
+ *
+ * 依赖由 `preparePlotCandidate` / `commitPlotCandidate` 双重校验：
+ * 没有 approved characters（或 characters / world / concept 已变）时返回
+ * `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；同内容幂等、rejected 后可生成新 revision、
+ * approved 后拒绝。输出只是主线 / 支线 / 伏笔候选，不创建 Work 或章节正文。
+ */
+const PLOT_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'plot.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await preparePlotCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
+    return {
+      outputSummary: {
+        kind: 'plot_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
+      },
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedPlot(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Plot 候选缺少已准备好的内容');
+    }
+    const result = await commitPlotCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'plot_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        plotArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          plot: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
+    };
+  },
+};
+
+/**
  * `artifact.request_approval`：把当前 draft revision 送入作者确认。
  *
  * 类型无关：真实类型从数据库读取，模型只提供 artifactId / revisionNo；
@@ -477,18 +562,21 @@ const REQUEST_APPROVAL_WORKFLOW: NovelToolWorkflow = {
           ? { conceptArtifact: artifact }
           : result.artifactType === 'world'
             ? { worldArtifact: artifact }
-            : { charactersArtifact: artifact }),
+            : result.artifactType === 'characters'
+              ? { charactersArtifact: artifact }
+              : { plotArtifact: artifact }),
       }),
     };
   },
 };
 
-/** C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B 工具白名单（顺序稳定，便于测试与文档引用）。 */
+/** C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B 工具白名单（顺序稳定）。 */
 export const NOVEL_TOOL_WORKFLOWS: Readonly<Record<NovelToolName, NovelToolWorkflow>> = {
   ask_user: ASK_USER_WORKFLOW,
   'concept.generate': CONCEPT_GENERATE_WORKFLOW,
   'world.generate': WORLD_GENERATE_WORKFLOW,
   'characters.generate': CHARACTERS_GENERATE_WORKFLOW,
+  'plot.generate': PLOT_GENERATE_WORKFLOW,
   'artifact.request_approval': REQUEST_APPROVAL_WORKFLOW,
   finish: FINISH_WORKFLOW,
 };

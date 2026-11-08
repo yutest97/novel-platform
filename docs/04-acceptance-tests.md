@@ -1021,3 +1021,25 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-287 | 旧 Worker / 遥测 / 不写实体 | 模型调用期间角色候选被退回：旧 Worker commit 返回 `NOVEL_ARTIFACT_VERSION_CONFLICT`，不写 plot / step / run，只保留 `call_kind='tool'` 脱敏遥测；成功与非法输出各写一条遥测（失败保留 provider / model / usage / `AGENT_OUTPUT_INVALID`），不存 prompt / 原始输出 / Key；不创建 Work、不写正式 Entity、既有 Concept / World / Characters 候选与 revision 不被改写 | 同上 |
 | AT-WF-288 | 迁移与测试数 | 新增 `20261108091000_c1b_b3a_plot_artifact`：空库 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **651**、db 10、web 559、全量 **1528**；四段浏览器 E2E 回归 **196** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 四段 Playwright + 空库迁移检查 |
 | AT-WF-289 | 边界 | 不接 Coordinator / ToolWorkflow / HTTP / UI / 新 E2E；不创建 Work；不写回正式 Entity / Story Bible；不生成全书 / 分卷 / 章节大纲；不引入 RAG / 图谱 | 代码审查 |
+
+## 38. Plot Coordinator 与确认 API 验收（C1-B-B3-B）
+
+> 对应 `docs/07` C1-B-B3-B、`docs/08` 第 36.18 节、任务卡
+> `docs/tasks/C1-B-B3-B-plot-runtime-api.md`。
+> 本轮做 Coordinator 1.4、`plot.generate`、四链 allowedTools、通用审批扩展与
+> Plot GET API；**不含 UI / 浏览器 E2E**（由 C1-B-B3-C 承接）。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-290 | Coordinator 1.3 冻结 | `NOVEL_COORDINATOR_V1_3_TOOL_NAMES` / `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_3` 固定为 6 项且不含 `plot.generate`；1.3 输入 / 输出 Schema 与 `validateNovelCoordinatorActionV1_3` 只引用冻结集合；`promptVersion = 1.3.0` | `packages/workflow/test/novel-plot-coordinator.test.ts` |
+| AT-WF-291 | Coordinator 1.4 扩展 | 1.4 输入 / 输出 Schema 与语义校验接受 `plot.generate`；工具集合只新增这一项；仍拒绝 action / tool 错配、未知工具 / 字段、危险文本与 `artifactType`；Runtime 固定使用 1.4；Prompt 明确 approved Characters 后才 Plot、draft 先送审、approved 终态、Plot 不是章节大纲 / Story Bible | 同上 |
+| AT-WF-292 | mock-plot | `mock-plot` 确定性顺序：Concept → approve → World → approve → Characters → approve → `plot.generate` → 送审 → 批准后 finish；任一 rejected 只重做对应阶段；组合 Provider 按 `你是 novel.plot` 分派且未知 Agent 失败；`NOVEL_COORDINATOR_MODE=mock-plot` 被接受，非法值构造前失败 | 同上 + `apps/worker/test/runtime.test.ts` + `apps/worker/test/config.test.ts` |
+| AT-WF-293 | allowedTools 门禁 | Concept 缺失 / rejected → `concept.generate`；Concept draft → 送审；Concept approved + World 缺失 / rejected → `world.generate`；World approved + Characters 缺失 / rejected → `characters.generate`；Characters approved + Plot 缺失 / rejected → `plot.generate`；Plot draft → 送审；Plot approved / 任一 pending_approval → 只允许 `ask_user` / `finish`；**Characters 未 approved 时伪造 `plot.generate` 被 `NOVEL_RUN_TOOL_NOT_ALLOWED` 在调用前拒绝；Plot draft 时再次 `plot.generate` 同样被拒绝** | `packages/workflow/test/novel-plot-runtime.test.ts` |
+| AT-WF-294 | plot.generate 落库 | 事务外 prepare、事务内 commit；artifact / revision / step / run 同事务；revision 记录 characters 依赖 id / revision、schema `plot@1.0.0`、source `novel.plot`；run 回 queued、step / stateVersion 递增；`call_kind='tool'` 遥测一条；stateSummary 写 `plotArtifact` 与 `artifactVersions.plot` | 同上 |
+| AT-WF-295 | 送审 / 批准 / 退回路由 | Plot draft 下一轮只允许 `artifact.request_approval`；通用 decision 按数据库 `artifact_type` 路由 plot；批准后 approved、run queued，再次运行只允许 `ask_user` / `finish` 并 completed；退回后 only Plot revision N+1，Concept / World / Characters 均保持 approved 且 revision 数不变 | 同上 |
+| AT-WF-296 | 审批边界 | 跨 run、跨作者、随机 artifactId 不能决定 Plot；状态与 run version 不变；错误码分别为 404 / `NOVEL_RUN_NOT_FOUND` / 404 | 同上 |
+| AT-WF-297 | fence / 幂等 / 依赖 | Plot 模型调用期间被其它 Worker 抢占：旧 Worker 返回 lease-lost，只写调用遥测，不写 Plot artifact / step / run；同内容 `plot.generate` `deduplicated=true` 且不新增 revision；Characters 缺失时 `preparePlotCandidate` 返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` | 同上 |
+| AT-WF-298 | GET Plot API | `GET /api/novel-runs/:runId/artifacts/plot` 只返回 12 个白名单字段（含 `charactersArtifactId` / `charactersRevisionNo`）与 `Cache-Control: no-store`；不返回 prompt / provider / model / stateSummary / step decision / 租约 / 正文；未登录 401、管理员 403、跨作者 / 畸形 id / 无候选 404 | `apps/web/test/novel-plot-api.test.ts` |
+| AT-WF-299 | decision HTTP | 批准 / 退回 Plot 201 且 run queued 与 decision 同事务；重复同决定 200 幂等；不同决定 / 旧 revision / 旧 expectedVersion 409；伪造型 / 未知字段 / 缺 decision 400；401 / 403 / 404 / 错误 Origin 403；并发同决定只产生一个 decision、run 只推进一次 | 同上 |
+| AT-WF-300 | 不回归 | Concept / World / Characters 既有链路、审批与 UI 语义不变；Characters approved 后 allowedTools 从旧的 `ask_user` / `finish` 变为 `ask_user` / `plot.generate` / `finish`（1.4 契约变化，已同步用例） | `packages/workflow/test/novel-characters-runtime.test.ts` + 全量 |
+| AT-WF-301 | 迁移与测试数 | **不新增 migration**：空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **670**、web **566**、worker 66、全量 **1554**（db 10）；四段浏览器 E2E 回归 **196** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 四段 Playwright + 空库迁移检查 |

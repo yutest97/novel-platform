@@ -469,7 +469,7 @@ describe('C1-B-B2-B Runtime：characters.generate', () => {
     expect((await runRow(run.runId))?.status).toBe('queued');
 
     expect(await worker.runOnce()).toBe('completed');
-    expect(seen.at(-1)?.allowedTools).toEqual(['ask_user', 'finish']);
+    expect(seen.at(-1)?.allowedTools).toEqual(['ask_user', 'plot.generate', 'finish']);
     expect((await stepsOf(run.runId)).at(-1)).toEqual({
       stepNo: 7,
       toolName: 'finish',

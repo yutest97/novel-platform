@@ -23,14 +23,15 @@ import { validateJson } from '../json-schema.js';
 import { ModelProviderError, type ModelCallMetadata, type ModelProvider } from '../model-types.js';
 import { hashTaskRequest } from '../request-hash.js';
 import {
-  NOVEL_COORDINATOR_AGENT_V1_3,
+  NOVEL_COORDINATOR_AGENT_V1_4,
   selectNovelToolInput,
-  validateNovelCoordinatorActionV1_3,
-  type NovelCoordinatorActionV1_3,
+  validateNovelCoordinatorActionV1_4,
+  type NovelCoordinatorActionV1_4,
   type NovelCoordinatorInput,
 } from './coordinator-agent.js';
 import { NOVEL_ARTIFACT_TYPE_CHARACTERS } from './characters-service.js';
 import { NOVEL_ARTIFACT_TYPE_CONCEPT } from './concept-service.js';
+import { NOVEL_ARTIFACT_TYPE_PLOT } from './plot-service.js';
 import { NOVEL_ARTIFACT_TYPE_WORLD } from './world-service.js';
 import {
   getNovelToolWorkflow,
@@ -103,7 +104,7 @@ interface CallTelemetry {
 }
 
 type AttemptOutcome =
-  | { readonly kind: 'success'; readonly action: NovelCoordinatorActionV1_3 }
+  | { readonly kind: 'success'; readonly action: NovelCoordinatorActionV1_4 }
   | { readonly kind: 'retry'; readonly errorCode: string }
   | { readonly kind: 'stop'; readonly errorCode: string };
 
@@ -120,9 +121,9 @@ const DEFAULT_TOKEN_BUDGET = 100_000;
 const DEFAULT_MODEL_CALL_TIMEOUT_MS = 60_000;
 
 /**
- * 动态 allowedTools：完全由数据库里的 concept / world / characters 候选状态计算。
+ * 动态 allowedTools：完全由数据库里的 concept / world / characters / plot 候选状态计算。
  *
- * 图表（docs/08 / C1-B-B2-B 卡）：
+ * 图表（docs/08 / C1-B-B3-B 卡）：
  * - 无 concept / rejected：只允许重新生成创意；
  * - concept draft：只允许送审；
  * - concept pending_approval：run 本应处于 waiting_approval，不开放任何生成；
@@ -130,12 +131,15 @@ const DEFAULT_MODEL_CALL_TIMEOUT_MS = 60_000;
  * - concept approved + world draft：只允许送审；
  * - world approved + characters 不存在 / rejected：允许生成人物候选；
  * - world approved + characters draft：只允许送审；
- * - characters approved：终态，只能继续问答或结束。
+ * - characters approved + plot 不存在 / rejected：允许生成 Plot 候选；
+ * - plot draft：只允许送审；
+ * - plot approved：终态，只能继续问答或结束。
  */
 function allowedToolsForArtifacts(
   concept: NovelStateArtifactRef | null,
   world: NovelStateArtifactRef | null,
   characters: NovelStateArtifactRef | null,
+  plot: NovelStateArtifactRef | null,
 ): NovelToolName[] {
   if (concept === null) {
     return ['ask_user', 'concept.generate', 'finish'];
@@ -148,13 +152,14 @@ function allowedToolsForArtifacts(
     case 'pending_approval':
       return ['ask_user', 'finish'];
     case 'approved':
-      return allowedToolsForWorld(world, characters);
+      return allowedToolsForWorld(world, characters, plot);
   }
 }
 
 function allowedToolsForWorld(
   world: NovelStateArtifactRef | null,
   characters: NovelStateArtifactRef | null,
+  plot: NovelStateArtifactRef | null,
 ): NovelToolName[] {
   if (world === null) {
     return ['ask_user', 'world.generate', 'finish'];
@@ -167,11 +172,14 @@ function allowedToolsForWorld(
     case 'pending_approval':
       return ['ask_user', 'finish'];
     case 'approved':
-      return allowedToolsForCharacters(characters);
+      return allowedToolsForCharacters(characters, plot);
   }
 }
 
-function allowedToolsForCharacters(characters: NovelStateArtifactRef | null): NovelToolName[] {
+function allowedToolsForCharacters(
+  characters: NovelStateArtifactRef | null,
+  plot: NovelStateArtifactRef | null,
+): NovelToolName[] {
   if (characters === null) {
     return ['ask_user', 'characters.generate', 'finish'];
   }
@@ -180,6 +188,22 @@ function allowedToolsForCharacters(characters: NovelStateArtifactRef | null): No
       return ['ask_user', 'artifact.request_approval', 'finish'];
     case 'rejected':
       return ['ask_user', 'characters.generate', 'finish'];
+    case 'pending_approval':
+      return ['ask_user', 'finish'];
+    case 'approved':
+      return allowedToolsForPlot(plot);
+  }
+}
+
+function allowedToolsForPlot(plot: NovelStateArtifactRef | null): NovelToolName[] {
+  if (plot === null) {
+    return ['ask_user', 'plot.generate', 'finish'];
+  }
+  switch (plot.status) {
+    case 'draft':
+      return ['ask_user', 'artifact.request_approval', 'finish'];
+    case 'rejected':
+      return ['ask_user', 'plot.generate', 'finish'];
     case 'pending_approval':
     case 'approved':
       return ['ask_user', 'finish'];
@@ -396,22 +420,25 @@ export class NovelCoordinatorWorker {
     }
 
     // 动态工具白名单由数据库状态计算，模型只能在其中选择，不能自行扩大。
-    // 同时读取 concept / world / characters 的真实状态，绝不只依赖 state_summary 里的旧快照。
-    const [conceptArtifact, worldArtifact, charactersArtifact] = await Promise.all([
+    // 同时读取 concept / world / characters / plot 的真实状态，绝不只依赖 state_summary 里的旧快照。
+    const [conceptArtifact, worldArtifact, charactersArtifact, plotArtifact] = await Promise.all([
       this.loadArtifactRef(run.id, NOVEL_ARTIFACT_TYPE_CONCEPT),
       this.loadArtifactRef(run.id, NOVEL_ARTIFACT_TYPE_WORLD),
       this.loadArtifactRef(run.id, NOVEL_ARTIFACT_TYPE_CHARACTERS),
+      this.loadArtifactRef(run.id, NOVEL_ARTIFACT_TYPE_PLOT),
     ]);
     const effectiveSummary = {
       ...summary,
       conceptArtifact,
       worldArtifact,
       charactersArtifact,
+      plotArtifact,
     };
     const allowedTools = allowedToolsForArtifacts(
       conceptArtifact,
       worldArtifact,
       charactersArtifact,
+      plotArtifact,
     );
 
     const input: NovelCoordinatorInput = {
@@ -440,7 +467,7 @@ export class NovelCoordinatorWorker {
         });
     }, this.heartbeatIntervalMs);
 
-    let validated: NovelCoordinatorActionV1_3 | null = null;
+    let validated: NovelCoordinatorActionV1_4 | null = null;
     let lastErrorCode = 'WORKFLOW_INTERNAL_ERROR';
     let prepared: NovelToolPrepared | null = null;
     let toolContext: NovelToolContext | null = null;
@@ -607,7 +634,7 @@ export class NovelCoordinatorWorker {
 
       const signal = AbortSignal.any([attemptAbort.signal, leaseSignal]);
       const result = await Promise.race([
-        this.runner.run<unknown>(NOVEL_COORDINATOR_AGENT_V1_3, input, {
+        this.runner.run<unknown>(NOVEL_COORDINATOR_AGENT_V1_4, input, {
           signal,
           temperature: 0,
         }),
@@ -615,7 +642,7 @@ export class NovelCoordinatorWorker {
         leaseFailure,
       ]);
 
-      const semantic = validateNovelCoordinatorActionV1_3(result.output);
+      const semantic = validateNovelCoordinatorActionV1_4(result.output);
       if (!semantic.ok) {
         await this.appendCall({
           callId,
@@ -658,10 +685,10 @@ export class NovelCoordinatorWorker {
       await this.appendCall({
         callId,
         runId,
-        agentName: NOVEL_COORDINATOR_AGENT_V1_3.name,
-        agentVersion: NOVEL_COORDINATOR_AGENT_V1_3.promptVersion,
+        agentName: NOVEL_COORDINATOR_AGENT_V1_4.name,
+        agentVersion: NOVEL_COORDINATOR_AGENT_V1_4.promptVersion,
         provider: metadata?.provider ?? this.provider.name,
-        model: metadata?.model ?? this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_3),
+        model: metadata?.model ?? this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_4),
         promptTokens: metadata?.usage.promptTokens ?? 0,
         completionTokens: metadata?.usage.completionTokens ?? 0,
         latencyMs: metadata?.latencyMs ?? Math.max(0, Math.round(performance.now() - startedAt)),
@@ -729,7 +756,7 @@ export class NovelCoordinatorWorker {
     return (tokens._sum.promptTokens ?? 0) + (tokens._sum.completionTokens ?? 0);
   }
 
-  private actionSignature(action: NovelCoordinatorActionV1_3): string {
+  private actionSignature(action: NovelCoordinatorActionV1_4): string {
     return hashTaskRequest({
       chapterId: null,
       taskType: 'novel.coordinator.action',
@@ -744,12 +771,12 @@ export class NovelCoordinatorWorker {
         revisionNo: action.input.revisionNo,
       },
       provider: this.provider.name,
-      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_3),
+      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_4),
       maxAttempts: this.maxAttempts,
     });
   }
 
-  private stepInputHash(action: NovelCoordinatorActionV1_3 | null, errorCode: string): string {
+  private stepInputHash(action: NovelCoordinatorActionV1_4 | null, errorCode: string): string {
     return hashTaskRequest({
       chapterId: null,
       taskType: 'novel.coordinator.step',
@@ -767,7 +794,7 @@ export class NovelCoordinatorWorker {
               revisionNo: action.input.revisionNo,
             },
       provider: this.provider.name,
-      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_3),
+      model: this.runner.resolveModel(NOVEL_COORDINATOR_AGENT_V1_4),
       maxAttempts: this.maxAttempts,
     });
   }
@@ -782,7 +809,7 @@ export class NovelCoordinatorWorker {
     tx: Prisma.TransactionClient,
     run: ClaimedNovelRun,
     fresh: RunExecutionState,
-    action: NovelCoordinatorActionV1_3,
+    action: NovelCoordinatorActionV1_4,
     result: NovelToolCommitResult,
   ): Promise<void> {
     const nextStatus = result.status;

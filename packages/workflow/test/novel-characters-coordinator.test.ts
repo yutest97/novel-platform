@@ -15,8 +15,8 @@ import { describe, expect, it } from 'vitest';
 import { AgentRunner } from '../src/agent.js';
 import { validateJson } from '../src/json-schema.js';
 import {
-  NOVEL_COORDINATOR_ACTION_TOOL_SETS,
   NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_2,
+  NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_3,
   NOVEL_COORDINATOR_AGENT_V1_2,
   NOVEL_COORDINATOR_AGENT_V1_3,
   NOVEL_COORDINATOR_INPUT_SCHEMA,
@@ -99,7 +99,7 @@ describe('C1-B-B2-B Coordinator 1.3 契约', () => {
 
   it('1.3 输入 / 输出 / 语义校验接受 characters.generate', () => {
     expect(NOVEL_COORDINATOR_V1_3_TOOL_NAMES).toContain('characters.generate');
-    expect(NOVEL_COORDINATOR_ACTION_TOOL_SETS.call_tool).toEqual([
+    expect(NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_3.call_tool).toEqual([
       'concept.generate',
       'world.generate',
       'characters.generate',

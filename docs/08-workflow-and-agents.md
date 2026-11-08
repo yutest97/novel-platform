@@ -3282,3 +3282,105 @@ finish           → finish
 - 不接 Coordinator / ToolWorkflow / HTTP / UI / 新 E2E；
 - 不创建 Work，不写回正式 Entity / Story Bible，不生成全书 / 分卷 / 章节大纲；
 - 不引入 RAG / 图谱。
+
+---
+
+### 36.18 C1-B-B3-B：Coordinator 1.4、plot.generate 与 Plot 确认 API
+
+**Coordinator 1.4（`novel.coordinator@1.4.0`）**
+
+```text
+ask_user         → ask_user
+call_tool        → concept.generate | world.generate | characters.generate | plot.generate
+request_approval → artifact.request_approval
+finish           → finish
+```
+
+- 1.0 / 1.1 / 1.2 / 1.3 全部保留，生产 Runtime 固定 1.4；
+- **1.3 冻结**：`NOVEL_COORDINATOR_V1_3_TOOL_NAMES`（6 项）与
+  `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_3` 供 1.3 输入 / 输出 Schema 和
+  `validateNovelCoordinatorActionV1_3` 使用；新增 `plot.generate` 不会放宽 1.3；
+- 1.4 使用 `NOVEL_COORDINATOR_INPUT_SCHEMA_V1_4` /
+  `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_4` / `NOVEL_COORDINATOR_AGENT_V1_4` /
+  `validateNovelCoordinatorActionV1_4`；`call_tool` 仍只允许 `focus`；
+  `request_approval` 只接受 `artifactId` / `revisionNo`，类型由数据库识别；
+- Prompt 明确：Characters approved 后才 Plot；Plot draft 先送审；Plot approved 是
+  终态；Plot 输出只是主线 / 支线 / 伏笔候选，不是章节大纲或 Story Bible。
+
+**动态 allowedTools（四链，每次从数据库读取）**
+
+| DB 状态 | allowedTools |
+| --- | --- |
+| Concept 缺失 / rejected | `ask_user`、`concept.generate`、`finish` |
+| Concept draft | `ask_user`、`artifact.request_approval`、`finish` |
+| World 缺失 / rejected | `ask_user`、`world.generate`、`finish` |
+| World draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Characters 缺失 / rejected | `ask_user`、`characters.generate`、`finish` |
+| Characters draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Characters approved + Plot 缺失 / rejected | `ask_user`、`plot.generate`、`finish` |
+| Plot draft | `ask_user`、`artifact.request_approval`、`finish` |
+| Plot approved | `ask_user`、`finish` |
+
+- 任一 `pending_approval` 阶段不运行 Worker；被抢跑时只允许 `ask_user` / `finish`；
+- Runtime 从数据库重读 concept / world / characters / plot 真实状态，
+  `state_summary.plotArtifact` 只是最小引用；
+- Characters 未 approved 时 `plot.generate` 不在白名单，伪造调用在调用任何工具前以
+  `NOVEL_RUN_TOOL_NOT_ALLOWED` 拒绝；Plot draft 时再次生成同样被拒绝；
+- 状态机、预算、重复动作熔断与 lease fence 不变。
+
+**`plot.generate` ToolWorkflow**
+
+- 事务外 `preparePlotCandidate`，完成后立即写 `call_kind='tool'` 脱敏遥测；
+- 单步事务内 `commitPlotCandidate`，plot artifact / revision / step / run 同事务；
+- 无 approved Characters 或 characters → world → concept 依赖链失效 →
+  `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；
+- 同内容幂等、rejected 后 revision N+1、approved 后拒绝（`NOVEL_ARTIFACT_ALREADY_APPROVED`）；
+- 成功后 state summary 写 `plotArtifact` 与 `artifactVersions.plot = '<artifactId>:<revisionNo>'`；
+- 旧 Worker 晚返回只留真实调用遥测，不写 plot / step / run。
+
+**通用审批与 decision 路由**
+
+- `artifact.request_approval`、`artifact-approval.ts` 的 approval 与 decision 均按
+  数据库 `artifact_type` 分派 concept / world / characters / plot；请求体与模型输出
+  不带 `artifactType`；
+- 锁顺序 run → artifact；同决定幂等 200 / 不同决定 409 / 旧 revision 或 run version 409；
+- 跨作者、随机 id、错 run、成员类型不符统一 404 `NOVEL_ARTIFACT_NOT_FOUND`；
+- 批准 / 退回 Plot 只推进 Plot artifact 与 run，不影响前三种候选；
+- Concept / World / Characters 的既有语义、字段与状态码不变。
+
+**Mock**
+
+- `NOVEL_COORDINATOR_MODE` 增加 `mock-plot`（仅五个显式值，非法值构造前失败）；
+- 组合 Mock Provider 按 `你是 novel.plot` 身份分派；未知 Agent 直接失败；
+- `mock-plot` 顺序：Concept → approve → World → approve → Characters → approve →
+  `plot.generate` → 送审 → approved 后 finish；任一 rejected 只重做对应阶段；
+- 不联网、不读时钟 / Key，不回显作者原文。
+
+**API**
+
+- 新增 `GET /api/novel-runs/:runId/artifacts/plot`，只返回
+  `artifactId / runId / status / currentRevision / revisionNo / schemaVersion /
+  content / sourceAgent / sourceAgentVersion / charactersArtifactId /
+  charactersRevisionNo / decision`，`Cache-Control: no-store`；不返回正文、prompt、
+  原始响应、provider / model、stateSummary、step decision 或租约；
+- 跨作者 / 错 run / 无候选统一 404 `NOVEL_ARTIFACT_NOT_FOUND`；
+- 作者决策继续使用 `POST /api/novel-runs/:runId/artifacts/:artifactId/decision`，
+  请求体只允许 `{ expectedVersion, revisionNo, decision }`，服务端识别四类候选。
+
+**位置**
+
+- Coordinator：`packages/workflow/src/novel/coordinator-agent.ts`；
+- Runtime：`packages/workflow/src/novel/runtime.ts`；
+- ToolWorkflow：`packages/workflow/src/novel/tool-workflows.ts`；
+- 审批路由：`packages/workflow/src/novel/artifact-approval.ts`；
+- Mock：`packages/workflow/src/novel/coordinator-mock-provider.ts` /
+  `novel-mock-provider.ts`；
+- API：`apps/web/app/api/novel-runs/[runId]/artifacts/plot/route.ts`；
+- 测试：`packages/workflow/test/novel-plot-coordinator.test.ts` /
+  `novel-plot-runtime.test.ts` / `apps/web/test/novel-plot-api.test.ts`。
+
+**边界**
+
+- 本卡不含 Plot UI / 新浏览器 E2E（留给 C1-B-B3-C）；
+- 不创建 Work，不生成全书 / 分卷 / 章节大纲，不写回 Story Bible / Entity；
+- 不引入 RAG / 图谱，不新增 migration。

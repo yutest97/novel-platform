@@ -275,13 +275,14 @@ describe('Coordinator 1.1 输出 Schema 冻结', () => {
 });
 
 describe('工具工作流注册表', () => {
-  it('注册 C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B 的六个工具，且都从 running 进入', () => {
+  it('注册 C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B 的七个工具，且都从 running 进入', () => {
     expect(Object.keys(NOVEL_TOOL_WORKFLOWS).sort()).toEqual([
       'artifact.request_approval',
       'ask_user',
       'characters.generate',
       'concept.generate',
       'finish',
+      'plot.generate',
       'world.generate',
     ]);
     for (const workflow of Object.values(NOVEL_TOOL_WORKFLOWS)) {
@@ -294,11 +295,13 @@ describe('工具工作流注册表', () => {
     expect(NOVEL_TOOL_WORKFLOWS['concept.generate'].sideEffect).toBe('create_candidate');
     expect(NOVEL_TOOL_WORKFLOWS['world.generate'].sideEffect).toBe('create_candidate');
     expect(NOVEL_TOOL_WORKFLOWS['characters.generate'].sideEffect).toBe('create_candidate');
+    expect(NOVEL_TOOL_WORKFLOWS['plot.generate'].sideEffect).toBe('create_candidate');
     expect(NOVEL_TOOL_WORKFLOWS.ask_user.successTransition).toBe('waiting_user');
     expect(NOVEL_TOOL_WORKFLOWS.finish.successTransition).toBe('completed');
     expect(NOVEL_TOOL_WORKFLOWS['concept.generate'].successTransition).toBe('queued');
     expect(NOVEL_TOOL_WORKFLOWS['world.generate'].successTransition).toBe('queued');
     expect(NOVEL_TOOL_WORKFLOWS['characters.generate'].successTransition).toBe('queued');
+    expect(NOVEL_TOOL_WORKFLOWS['plot.generate'].successTransition).toBe('queued');
     expect(NOVEL_TOOL_WORKFLOWS['artifact.request_approval'].successTransition).toBe(
       'waiting_approval',
     );

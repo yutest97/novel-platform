@@ -1,0 +1,32 @@
+import { readPlotArtifactByRun } from '@novel/workflow';
+
+import { authErrorResponse, authJson } from '@/auth-http';
+import { db } from '@/auth-runtime';
+import { requireAuthorSession } from '@/work-guard';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+/**
+ * GET /api/novel-runs/:runId/artifacts/plot —— 读取当前作者的 Plot 候选。
+ *
+ * - 只返回 artifactId / runId / status / currentRevision / revisionNo /
+ *   schemaVersion / content / sourceAgent / sourceAgentVersion /
+ *   charactersArtifactId / charactersRevisionNo / decision{value, decidedAt}|null；
+ * - 不返回正文、prompt、原始响应、provider/model、stateSummary、step decision 或租约；
+ * - 他人 run / 不存在候选一律 404 `NOVEL_ARTIFACT_NOT_FOUND`；
+ * - 管理员普通作品接口 403、未登录 401，由统一鉴权中间层处理。
+ */
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ runId: string }> },
+): Promise<Response> {
+  try {
+    const author = await requireAuthorSession(request);
+    const { runId } = await context.params;
+    const view = await readPlotArtifactByRun(db(), { authorId: author.id, runId });
+    return authJson(view, 200);
+  } catch (error) {
+    return authErrorResponse(error);
+  }
+}
