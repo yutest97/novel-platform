@@ -7,7 +7,8 @@
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
   C1-B-B1-B1-REV-01、C1-B-B1-B2 本地复审通过；
   C1-B-B2-A-REV-01、C1-B-B2-B 本地复审通过；
-  下一步 C1-B-B2-C Characters 候选 UI 与 E2E；
+  C1-B-B2-C 本地完成、待复审；
+  下一步 C1-B-B3 Plot Agent；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -456,6 +457,56 @@
   Characters ToolWorkflow、通用审批 / decision、GET API、Mock 与严格 DTO 均成立；
   全量 1457、workflow 601、web 538、E2E 182、空库计数、静态检查与 build 通过。
 
+### C1-B-B2-C：Characters 候选 UI 与浏览器 E2E（本地完成，待复审）
+
+- 无 migration、无后端契约变更；复用 B2-B 的 GET characters API、通用
+  decision API、Runtime 与 `mock-characters`；
+- web `api.ts` 新增 `ChapterCharactersDecisionResult` /
+  `parseChapterCharactersDecisionResult` / `decideCharactersArtifact`：POST 请求体
+  只含 `{ expectedVersion, revisionNo, decision }`，不发 `artifactType`；响应要求
+  `status === decision`、两个 UUID、正 revision / runVersion、可解析时间戳与
+  boolean `deduplicated`，未知字段一律拒绝，畸形收敛 `INTERNAL_ERROR`，409
+  稳定错误码原样抛出；
+- 新增 `apps/web/src/lib/novel-characters-view.ts`：四状态中文标签 / 说明、
+  `版本 vN · revision N`、`基于世界观版本 vN`、成功提示、404 信息态、
+  冲突判定、run `waiting_approval` + artifact `pending_approval` 双门禁、
+  三种 role 中文、secret 固定回退、`targetKey` 解析与「未知角色」回退、
+  World `artifactId + revisionNo` 依赖比较与旧响应判定；
+- `/novel-runs/[runId]` 新增 Characters 卡：World 未 approved 只显示固定等待态
+  且不请求；World approved 后才读取 Characters；loading / 404 / 5xx / parser
+  失败 / draft / pending / approved / rejected 全覆盖；角色卡展示 role 徽章、
+  name / characterKey、identity、appearance、personality、coreGoal、motivation、
+  innerConflict、secret 或「未填写故事内秘密」、growthArc、relationships；
+  2..12 张按服务端顺序；不显示 prompt / provider / model / stateSummary /
+  step decision / 租约 / Key；
+- 请求隔离：run / Concept / World / Characters 各用独立单调序号 +
+  AbortController；Characters 响应须同时通过 run 序号、Concept 序号、World
+  序号与当前 approved World 的 `artifactId + revisionNo` 校验；hidden 暂停、
+  visible 立即刷新四处；卸载 abort 并清 timer / listener；同一候选重读不能只靠
+  `artifactId` 判新旧；
+- 决策：批准 / 退回共用 in-flight ref，双击与同时点两个按钮只发一个 POST；
+  409 / stale 后提示并重新读取 run + Concept + World + Characters，
+  不清空已有候选；
+- 全部字段使用 React 文本节点 + `pre-wrap`，不使用
+  `dangerouslySetInnerHTML`；`targetKey` 未知只显示「未知角色」；
+- 新增 `apps/web/e2e/novel-characters-flow.spec.ts`（`@characters`，14 条）：
+  真实闭环、退回 revision 2 再批准、双击去重、409 重读、
+  404 信息态、局部重试、XSS 纯文本、隐藏 / 可见、迟到旧响应、
+  375 宽无溢出、World 未批准不请求、按钮门禁、relationship 回退、
+  第 13 个角色 / 非法 DTO parser 拒绝；
+- E2E 编排扩为四段：`mock-questions`（排除 `@concept|@world|@characters`）、
+  `mock-concept`（`@concept`）、`mock-world`（`@world`）、
+  `mock-characters`（`@characters`）；每段干净数据库 + 同套凭据，不按调用次数
+  或随机值切换 Mock；
+- 测试：web **559**（既有 538 + 21 Characters UI / client 用例）、workflow 601、
+  全量 **1478**；四段 E2E **196**（160 + 10 + 12 + 14）；
+- 空库 **18 migrations / 29 表 / 27 触发器 / 87 CHECK** 不变；
+- 灵敏度：① 去掉 `canDecideCharactersArtifact` 的 run 状态门禁 → 按钮双门禁
+  E2E 失败；② 去掉 Characters / run / Concept / World 序号 + abort 与
+  approved World 依赖校验 → 迟到旧响应用例显示「旧人物」并失败；恢复后全绿；
+- **未做**：Work 绑定、Plot / Outline、正式 Entity / 人物资料写回、增量编辑 /
+  撤销 / 改判、RAG / 图谱；不推送远端。
+
 ---
 
 ## 2. 当前冻结决策
@@ -529,8 +580,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B1-B2 | Worldbuilding 候选 UI 与 E2E | 本地复审通过：World 展示、批准退回、冲突重读、请求隔离与 12 条 `@world` E2E；全量 1374 / E2E 182 |
 | C1-B-B2-A | Characters artifact 与 Agent | REV-01 本地复审通过：三个 typed read-by-id 限定 artifact_type 并校验 schema / source agent；workflow 588 / 全量 1429 / E2E 182 |
 | C1-B-B2-B | Characters Coordinator 与 API | 本地复审通过：Coordinator 1.3、1.2 工具集合冻结、`characters.generate`、三链 allowedTools、通用审批、GET API；workflow 601 / 全量 1457 / E2E 182 |
-| C1-B-B2-C | Characters 候选 UI 与 E2E | 下一阶段：角色候选展示、批准退回、请求隔离与浏览器闭环 |
-| C1-B-B3 | Plot Agent | 待 C1-B-B2-C |
+| C1-B-B2-C | Characters 候选 UI 与 E2E | 本地完成、待复审：角色卡、批准 / 退回、冲突重读、四路请求隔离、World 依赖校验与 14 条 `@characters` E2E；web 559 / 全量 1478 / E2E 196 |
+| C1-B-B3 | Plot Agent | 待 C1-B-B2-C 复审通过 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
@@ -602,7 +653,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B2-B` 本地复审通过：Coordinator 1.3、1.2 输入 / 输出工具集合冻结、
   `characters.generate`、concept → world → characters 三链 allowedTools、
   通用审批 / decision 路由与 GET API；workflow 601、全量 1457、E2E 182；
-- 当前下一步：`C1-B-B2-C`（Characters 候选 UI、批准 / 退回、请求隔离与浏览器 E2E）；
+- `C1-B-B2-C` 本地完成、待复审：Characters decision client、候选卡、
+  批准 / 退回、409 重读、四路请求隔离、World 依赖校验、XSS 纯文本与 14 条
+  `@characters` E2E；web 559、全量 1478、四段 E2E 196；
+- 当前下一步：`C1-B-B2-C` 复审通过后进入 `C1-B-B3` Plot Agent；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -655,7 +709,7 @@ C1-B-B2-A-REV-01 卡：
 C1-B-B2-B 卡：
 `docs/tasks/C1-B-B2-B-characters-runtime-api.md`（本地复审通过）。
 C1-B-B2-C 卡：
-`docs/tasks/C1-B-B2-C-characters-ui-e2e.md`（下一阶段）。
+`docs/tasks/C1-B-B2-C-characters-ui-e2e.md`（本地完成，待复审）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -919,25 +973,25 @@ C1-B-B1-B1-REV-01 的灵敏度验证：
 「1.1 枚举不含 world」「AgentRunner 1.1 拒绝 world」两条失败
 （2 failed / 20 passed）；恢复冻结集合后全绿。
 
-C1-B-B2-B 完成后的当前数字（待复审）：
+C1-B-B2-C 完成后的当前数字（待复审）：
 
 | 项目 | 数量 |
 | --- | --- |
-| 全量单测 | **1457**（web 538 / workflow 601 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
-| 浏览器 E2E | **182**（既有 170 + Concept 10 + World 12；本轮无 UI 变更，回归沿用） |
+| 全量单测 | **1478**（web 559 / workflow 601 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **196**（凭据与回归 160 + Concept 10 + World 12 + Characters 14） |
 | migrations | **18** |
 | 数据表 | **29**（不含 `_prisma_migrations`） |
 | 数据库触发器 | **27**（distinct trigger） |
 | CHECK 约束 | **87** |
 
-C1-B-B2-B 的两处灵敏度验证：
+C1-B-B2-C 的两处灵敏度验证：
 
-1. 临时把 `NOVEL_COORDINATOR_OUTPUT_SCHEMA_V1_2` 与 1.2 语义校验改回
-   `NOVEL_ALLOWED_TOOLS` / 1.3 action-tool 集合 → 1.2 冻结与
-   `AgentRunner` 1.2 拒绝 characters 的用例失败；恢复后全绿；
-2. 临时在 Runtime 的 world 未 approved 分支也返回 `characters.generate`
-   → 「未 approved World 时伪造 characters.generate 被拒绝」失败；
-   恢复后全绿。
+1. 临时去掉 `canDecideCharactersArtifact` 的 run `waiting_approval` 门禁
+   → 「Characters 批准 / 退回按钮只在正确 run + artifact 状态出现」失败；
+   恢复后全绿；
+2. 临时移除 Characters / run / Concept / World 序号 + abort 与 approved World
+   依赖校验 → 「旧 run / World / Characters 响应晚返回不覆盖新状态」显示
+   「旧人物」并失败；恢复后全绿。
 
 C1-B-B2-A-REV-01 完成后的历史数字：
 

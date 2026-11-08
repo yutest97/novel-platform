@@ -3002,13 +3002,16 @@ finish           → finish
 
 **Worker Mock 与 E2E 编排**
 
-- 三段使用干净数据库和同一套凭据准备流程：
-  `mock-questions` 跑非 `@concept` / `@world`；`mock-concept` 跑 Concept；
-  `mock-world` 跑 World；
+- 四段使用干净数据库和同一套凭据准备流程：
+  `mock-questions` 跑非 `@concept` / `@world` / `@characters`；
+  `mock-concept` 跑 Concept；`mock-world` 跑 World；
+  `mock-characters` 跑 Characters；
 - 不使用随机行为或调用次数切换 mock；
 - `novel-world-flow.spec.ts` 标记 `@world`，覆盖真实批准 / 退回闭环、
   双击去重、409 重读、404 信息态、局部重试、XSS 纯文本、隐藏 / 可见、
-  迟到响应、375 宽、未批准 Concept 与按钮双门禁。
+  迟到响应、375 宽、未批准 Concept 与按钮双门禁；
+- `novel-characters-flow.spec.ts` 标记 `@characters`，覆盖真实
+  Concept → World → Characters 闭环与下文 36.16 的 14 条 UI 用例。
 
 **边界**
 
@@ -3160,3 +3163,62 @@ finish           → finish
   World draft → 送审；approved → Characters；Characters draft → 送审；
   approved → finish；任一类型 rejected → 只重做对应类型；
 - `mock-questions` / `mock-concept` / `mock-world` 行为不变。
+
+### 36.16 C1-B-B2-C：Characters 候选 UI 与浏览器 E2E
+
+**位置**
+
+- decision client：`apps/web/src/lib/api.ts` 的
+  `ChapterCharactersDecisionResult` / `parseChapterCharactersDecisionResult` /
+  `decideCharactersArtifact`；
+- 展示策略：`apps/web/src/lib/novel-characters-view.ts`；
+- 页面：`apps/web/app/novel-runs/[runId]/page.tsx`；
+- E2E：`apps/web/e2e/novel-characters-flow.spec.ts`（`@characters`）。
+
+**decision client**
+
+- POST `/api/novel-runs/:runId/artifacts/:artifactId/decision`，请求体只有
+  `{ expectedVersion, revisionNo, decision }`，不发送 `artifactType`；
+- 成功响应要求 `status === decision`、`artifactId` / `runId` 为 UUID、
+  revision / runVersion 为正整数、可解析 `decidedAt`、boolean `deduplicated`；
+  未知字段与畸形响应收敛 `INTERNAL_ERROR`，409 稳定错误码原样抛给页面。
+
+**页面契约**
+
+- World 未 approved 时只显示 `CHARACTERS_WAITING_NOTICE`，不发起 Characters 请求；
+- World approved 后才请求；Characters 卡覆盖 loading / 404 / 5xx / parser 失败 /
+  draft / pending_approval / approved / rejected；
+- 角色卡展示 role 徽章（主角 / 反派 / 配角）、name / characterKey、identity、
+  appearance、personality、coreGoal、motivation、innerConflict、secret 或
+  「未填写故事内秘密」、growthArc、relationships；2..12 张按服务端顺序；
+  `targetKey` 只在同候选内解析为 name，未知显示「未知角色」；
+- 版本行显示 `版本 vN · revision N` 与 `基于世界观版本 vN`；
+- 批准 / 退回只在 run `waiting_approval` + artifact `pending_approval` 时出现；
+  共用 in-flight ref，双击 / 同时点两个按钮只发一个 POST；
+- 409 / stale 提示后重新读取 run + Concept + World + Characters，不清空已加载候选；
+- 全部字段使用 React 文本节点 + `pre-wrap`，禁止 `dangerouslySetInnerHTML`；
+- 不显示 prompt / provider / model / stateSummary / step decision / 租约 / Key。
+
+**请求隔离**
+
+- run / Concept / World / Characters 各自独立单调序号 + AbortController；
+- Characters 响应须同时通过 Characters、run、Concept、World 四路序号，
+  以及当前 approved World 的 `artifactId + revisionNo` 比较；
+- 同一候选重新读取不能只靠 `artifactId` 判新旧；
+- hidden 暂停轮询，visible 立即刷新 run + Concept + World + Characters；
+- 卸载时 abort 四个 controller 并清 timer / `visibilitychange` listener。
+
+**E2E（14 条 `@characters`）**
+
+- 真实闭环（Concept 批准 → World 批准 → Characters 展示 → 批准 → 结束）；
+- 退回后 revision 2 再批准；双击只发一个 decision；
+- 409 后重新读取四路再批准；404 信息态；局部失败保留内容并重试；
+- XSS 纯文本；hidden / visible；迟到旧 run / World / Characters；
+- 375 宽无溢出；World 未批准不请求；按钮双门禁；
+- relationship `targetKey` 回退；第 13 个角色 / 非法 DTO 被 parser 拒绝。
+
+**边界**
+
+- 不新增 migration、不改后端契约、不改 Coordinator / Agent；
+- 不做 Work 绑定、Plot / Outline、正式 Entity / 人物资料写回、增量编辑 /
+  撤销 / 改判、RAG / 图谱。

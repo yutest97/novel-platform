@@ -10,9 +10,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ApiError,
+  decideCharactersArtifact,
   fetchCharactersArtifact,
   parseChapterCharactersArtifact,
   parseChapterCharactersContent,
+  parseChapterCharactersDecisionResult,
   type ChapterCharactersContent,
 } from '../src/lib/api.js';
 
@@ -226,6 +228,103 @@ describe('fetchCharactersArtifact', () => {
   it('畸形响应映射 INTERNAL_ERROR', async () => {
     stubFetch(200, { ...artifactPayload(), unexpected: true });
     const error = await fetchCharactersArtifact('22222222-2222-4222-8222-222222222222').then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe('INTERNAL_ERROR');
+    expect((error as ApiError).status).toBe(500);
+  });
+});
+
+function decisionPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    artifactId: '11111111-1111-4111-8111-111111111111',
+    runId: '22222222-2222-4222-8222-222222222222',
+    revisionNo: 2,
+    decision: 'approved',
+    status: 'approved',
+    decidedAt: '2026-01-01T00:00:00.000Z',
+    runVersion: 7,
+    deduplicated: false,
+    ...overrides,
+  };
+}
+
+describe('parseChapterCharactersDecisionResult', () => {
+  it('解析合法响应并保留服务端顺序无关字段', () => {
+    expect(parseChapterCharactersDecisionResult(decisionPayload())).toEqual(decisionPayload());
+  });
+
+  it('要求 status === decision 且字段严格合法', () => {
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ status: 'rejected' })),
+    ).toThrow();
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ artifactId: 'not-a-uuid' })),
+    ).toThrow();
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ runId: 'not-a-uuid' })),
+    ).toThrow();
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ revisionNo: 0 })),
+    ).toThrow();
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ runVersion: -1 })),
+    ).toThrow();
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ decidedAt: 'not-a-date' })),
+    ).toThrow();
+    expect(() =>
+      parseChapterCharactersDecisionResult(decisionPayload({ deduplicated: 'false' })),
+    ).toThrow();
+    expect(() => parseChapterCharactersDecisionResult(decisionPayload({ extra: true }))).toThrow();
+  });
+});
+
+describe('decideCharactersArtifact', () => {
+  it('只发送 expectedVersion / revisionNo / decision 三个字段', async () => {
+    const fetchMock = stubFetch(200, decisionPayload());
+    const result = await decideCharactersArtifact(
+      '22222222-2222-4222-8222-222222222222',
+      '11111111-1111-4111-8111-111111111111',
+      { expectedVersion: 7, revisionNo: 2, decision: 'rejected' },
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/novel-runs/22222222-2222-4222-8222-222222222222/artifacts/11111111-1111-4111-8111-111111111111/decision',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const init = fetchMock.mock.calls[0]?.[1] as { body?: string } | undefined;
+    expect(JSON.parse(init?.body ?? '{}')).toEqual({
+      expectedVersion: 7,
+      revisionNo: 2,
+      decision: 'rejected',
+    });
+    expect(result.status).toBe('approved');
+  });
+
+  it('409 稳定错误码原样抛出', async () => {
+    stubFetch(409, { error: { code: 'NOVEL_ARTIFACT_DECISION_STALE' } });
+    const error = await decideCharactersArtifact(
+      '22222222-2222-4222-8222-222222222222',
+      '11111111-1111-4111-8111-111111111111',
+      { expectedVersion: 7, revisionNo: 2, decision: 'approved' },
+    ).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe('NOVEL_ARTIFACT_DECISION_STALE');
+    expect((error as ApiError).status).toBe(409);
+  });
+
+  it('畸形成功响应收敛 INTERNAL_ERROR', async () => {
+    stubFetch(200, decisionPayload({ status: 'pending_approval' }));
+    const error = await decideCharactersArtifact(
+      '22222222-2222-4222-8222-222222222222',
+      '11111111-1111-4111-8111-111111111111',
+      { expectedVersion: 7, revisionNo: 2, decision: 'approved' },
+    ).then(
       () => null,
       (reason: unknown) => reason,
     );

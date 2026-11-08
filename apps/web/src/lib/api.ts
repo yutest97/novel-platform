@@ -2444,6 +2444,60 @@ export function parseChapterCharactersArtifact(value: unknown): ChapterCharacter
   };
 }
 
+/** POST decision 的成功响应（与通用 decision 契约一致）。 */
+export interface ChapterCharactersDecisionResult {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly revisionNo: number;
+  readonly decision: ChapterCharactersDecisionValue;
+  readonly status: ChapterCharactersStatus;
+  readonly decidedAt: string;
+  readonly runVersion: number;
+  readonly deduplicated: boolean;
+}
+
+/**
+ * 严格解析 Characters decision 成功响应。
+ *
+ * 除字段形状外要求 `status === decision` 自洽、两个 UUID、正 revision /
+ * runVersion、可解析时间戳与 boolean `deduplicated`；未知字段一律拒绝。
+ */
+export function parseChapterCharactersDecisionResult(
+  value: unknown,
+): ChapterCharactersDecisionResult {
+  const raw = charactersObject(value, [
+    'artifactId',
+    'runId',
+    'revisionNo',
+    'decision',
+    'status',
+    'decidedAt',
+    'runVersion',
+    'deduplicated',
+  ]);
+  const decision = raw['decision'];
+  if (!isDecisionValue(decision)) {
+    charactersFail();
+  }
+  const status = raw['status'];
+  if (!isCharactersStatus(status) || status !== decision) {
+    charactersFail();
+  }
+  if (typeof raw['deduplicated'] !== 'boolean') {
+    charactersFail();
+  }
+  return {
+    artifactId: charactersUuid(raw['artifactId']),
+    runId: charactersUuid(raw['runId']),
+    revisionNo: charactersInteger(raw['revisionNo']),
+    decision,
+    status,
+    decidedAt: charactersTimestamp(raw['decidedAt']),
+    runVersion: charactersInteger(raw['runVersion']),
+    deduplicated: raw['deduplicated'],
+  };
+}
+
 /** 读取当前作者的 Characters 候选（404 保留 `NOVEL_ARTIFACT_NOT_FOUND`）。 */
 export async function fetchCharactersArtifact(
   runId: string,
@@ -2492,6 +2546,46 @@ export async function decideConceptArtifact(
     return parseChapterConceptDecisionResult(body);
   } catch (error) {
     if (error instanceof ConceptPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/**
+ * 批准 / 退回当前 Characters revision（`expectedVersion` 与 `revisionNo` 均来自服务端）。
+ *
+ * 与 Concept / World 共用通用 decision 路由，请求体只有三个字段，不发送 `artifactType`；
+ * 409 稳定错误码原样抛出，畸形成功响应收敛 `INTERNAL_ERROR`。
+ */
+export async function decideCharactersArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: ChapterCharactersDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterCharactersDecisionResult> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(
+      artifactId,
+    )}/decision`,
+    {
+      method: 'POST',
+      body: {
+        expectedVersion: input.expectedVersion,
+        revisionNo: input.revisionNo,
+        decision: input.decision,
+      },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  try {
+    return parseChapterCharactersDecisionResult(body);
+  } catch (error) {
+    if (error instanceof CharactersPayloadError) {
       throw new ApiError('INTERNAL_ERROR', 500);
     }
     throw error;

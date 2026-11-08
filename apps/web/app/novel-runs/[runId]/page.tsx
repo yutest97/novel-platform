@@ -1,12 +1,13 @@
 'use client';
 
 /**
- * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）+ 世界观候选确认（C1-B-B1-B2）。
+ * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）+ 世界观候选确认（C1-B-B1-B2）
+ * + 人物候选确认（C1-B-B2-C）。
  *
  * 行为边界：
  * - 轮询节奏 1s → 2s → 5s；页面隐藏时暂停，重新可见时立即刷新并重置退避；
- * - run / Concept / World 使用**各自独立的单调序号 + AbortController**：
- *   旧响应晚返回不得覆盖新 run / 新 revision / 新 World 候选；
+ * - run / Concept / World / Characters 使用**各自独立的单调序号 + AbortController**：
+ *   旧响应晚返回不得覆盖新 run / 新 revision / 新 World / 新 Characters 候选；
  * - 回答 / 决策提交使用服务端 `version` 与 `revisionNo` 乐观并发：
  *   冲突只提示并重新拉取，不用本地输入覆盖服务端状态；
  * - 决策按钮只在 run `waiting_approval` + 候选 `pending_approval` 时出现；
@@ -22,20 +23,41 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   cancelNovelRun,
+  decideCharactersArtifact,
   decideConceptArtifact,
   decideWorldArtifact,
+  fetchCharactersArtifact,
   fetchConceptArtifact,
   fetchNovelRun,
   fetchWorldArtifact,
   formatDateTime,
   messageOf,
   submitNovelRunAnswer,
+  type ChapterCharactersArtifact,
+  type ChapterCharactersDecisionValue,
   type ChapterConceptArtifact,
   type ChapterConceptDecisionValue,
   type ChapterWorldArtifact,
   type ChapterWorldDecisionValue,
   type NovelRunView,
 } from '@/lib/api';
+import {
+  CHARACTERS_WAITING_NOTICE,
+  canDecideCharactersArtifact,
+  characterRoleLabel,
+  characterSecretText,
+  charactersDecisionNotice,
+  charactersStatusLabel,
+  charactersStatusNotice,
+  charactersVersionText,
+  charactersWorldProvenanceText,
+  isCharactersDecisionConflict,
+  isCharactersMissingError,
+  isStaleCharactersResponse,
+  matchesApprovedWorld,
+  resolveRelationshipTargetName,
+  shouldLoadCharactersArtifact,
+} from '@/lib/novel-characters-view';
 import {
   canDecideConceptArtifact,
   conceptDecisionNotice,
@@ -98,6 +120,11 @@ export default function NovelRunPage(): React.ReactElement {
   const [worldError, setWorldError] = useState('');
   const worldLoadedRef = useRef(false);
 
+  const [characters, setCharacters] = useState<ChapterCharactersArtifact | null>(null);
+  const [charactersLoading, setCharactersLoading] = useState(false);
+  const [charactersError, setCharactersError] = useState('');
+  const charactersLoadedRef = useRef(false);
+
   const [deciding, setDeciding] = useState<ChapterConceptDecisionValue | null>(null);
   const [decisionError, setDecisionError] = useState('');
   const decisionInFlightRef = useRef(false);
@@ -105,6 +132,11 @@ export default function NovelRunPage(): React.ReactElement {
   const [worldDeciding, setWorldDeciding] = useState<ChapterWorldDecisionValue | null>(null);
   const [worldDecisionError, setWorldDecisionError] = useState('');
   const worldDecisionInFlightRef = useRef(false);
+
+  const [charactersDeciding, setCharactersDeciding] =
+    useState<ChapterCharactersDecisionValue | null>(null);
+  const [charactersDecisionError, setCharactersDecisionError] = useState('');
+  const charactersDecisionInFlightRef = useRef(false);
 
   const [answer, setAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -125,6 +157,7 @@ export default function NovelRunPage(): React.ReactElement {
     let runController: AbortController | null = null;
     let artifactController: AbortController | null = null;
     let worldController: AbortController | null = null;
+    let charactersController: AbortController | null = null;
     let attempt = 0;
     /** run 请求序号。 */
     let seq = 0;
@@ -132,10 +165,17 @@ export default function NovelRunPage(): React.ReactElement {
     let artifactSeq = 0;
     /** World 请求序号：与 run / Concept 独立，旧 World 响应不能覆盖新候选。 */
     let worldSeq = 0;
+    /** Characters 请求序号：与前三者独立，旧 Characters 响应不能覆盖新候选。 */
+    let charactersSeq = 0;
 
     const invalidateWorld = (): void => {
       worldController?.abort();
       worldSeq += 1;
+    };
+
+    const invalidateCharacters = (): void => {
+      charactersController?.abort();
+      charactersSeq += 1;
     };
 
     const clearTimer = (): void => {
@@ -194,6 +234,15 @@ export default function NovelRunPage(): React.ReactElement {
         setWorldError('');
         worldLoadedRef.current = true;
         setWorldLoading(false);
+        if (shouldLoadCharactersArtifact(artifact.status)) {
+          void readCharacters(runSeq, artifactSeqAtRead, currentWorld, artifact);
+        } else {
+          // 世界观未批准：作废在途人物请求，不用旧候选填充。
+          invalidateCharacters();
+          setCharactersLoading(false);
+          setCharacters(null);
+          setCharactersError('');
+        }
       } catch (error) {
         if (
           disposed ||
@@ -214,10 +263,79 @@ export default function NovelRunPage(): React.ReactElement {
         if (isWorldMissingError(error)) {
           setWorld(null);
           setWorldError('');
+          invalidateCharacters();
+          setCharactersLoading(false);
+          setCharacters(null);
+          setCharactersError('');
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
         setWorldError(messageOf(error));
+      }
+    };
+
+    const readCharacters = async (
+      runSeq: number,
+      artifactSeqAtRead: number,
+      worldSeqAtRead: number,
+      worldView: ChapterWorldArtifact,
+    ): Promise<void> => {
+      if (isPageHidden()) {
+        return;
+      }
+      charactersController?.abort();
+      const currentCharacters = ++charactersSeq;
+      charactersController = new AbortController();
+      if (!charactersLoadedRef.current) {
+        setCharactersLoading(true);
+      }
+      try {
+        const artifact = await fetchCharactersArtifact(runId, {
+          signal: charactersController.signal,
+        });
+        // 四重序号判定：Characters、run、Concept、World 任一被替换都整体丢弃。
+        if (
+          disposed ||
+          isStaleCharactersResponse(currentCharacters, charactersSeq) ||
+          isStaleResponse(runSeq, seq) ||
+          isStaleResponse(artifactSeqAtRead, artifactSeq) ||
+          isStaleCharactersResponse(worldSeqAtRead, worldSeq)
+        ) {
+          return;
+        }
+        // Characters 必须依赖当前展示的已批准 World 版本，不能展示旧依赖的候选。
+        if (!matchesApprovedWorld(artifact, worldView)) {
+          return;
+        }
+        setCharacters(artifact);
+        setCharactersError('');
+        charactersLoadedRef.current = true;
+        setCharactersLoading(false);
+      } catch (error) {
+        if (
+          disposed ||
+          isStaleCharactersResponse(currentCharacters, charactersSeq) ||
+          isStaleResponse(runSeq, seq) ||
+          isStaleResponse(artifactSeqAtRead, artifactSeq) ||
+          isStaleCharactersResponse(worldSeqAtRead, worldSeq)
+        ) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        charactersLoadedRef.current = true;
+        setCharactersLoading(false);
+        if (isCharactersMissingError(error)) {
+          setCharacters(null);
+          setCharactersError('');
+          return;
+        }
+        // 读取失败不清空已加载角色候选：保留上一次成功内容，只显示局部错误。
+        setCharactersError(messageOf(error));
       }
     };
 
@@ -247,9 +365,13 @@ export default function NovelRunPage(): React.ReactElement {
         if (shouldLoadWorldArtifact(artifact.status)) {
           void readWorld(runSeq, currentArtifact, artifact);
         } else {
-          // 未到世界观阶段：作废任何在途 World 请求，不用旧候选填充。
+          // 未到世界观阶段：作废任何在途 World / Characters 请求，不用旧候选填充。
           invalidateWorld();
           setWorldLoading(false);
+          invalidateCharacters();
+          setCharactersLoading(false);
+          setCharacters(null);
+          setCharactersError('');
         }
       } catch (error) {
         if (disposed || isStaleResponse(currentArtifact, artifactSeq)) {
@@ -268,6 +390,10 @@ export default function NovelRunPage(): React.ReactElement {
           setConceptError('');
           invalidateWorld();
           setWorldLoading(false);
+          invalidateCharacters();
+          setCharactersLoading(false);
+          setCharacters(null);
+          setCharactersError('');
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
@@ -284,6 +410,7 @@ export default function NovelRunPage(): React.ReactElement {
       runController?.abort();
       artifactController?.abort();
       invalidateWorld();
+      invalidateCharacters();
       const current = ++seq;
       // 新一轮 run 读取开始即作废旧 artifact 在途请求。
       artifactSeq += 1;
@@ -323,7 +450,7 @@ export default function NovelRunPage(): React.ReactElement {
         clearTimer();
         return;
       }
-      // 恢复可见：立即拉取一次（run + concept + world），并重置 1s → 2s → 5s 退避。
+      // 恢复可见：立即拉取一次（run + concept + world + characters），并重置 1s → 2s → 5s 退避。
       attempt = 0;
       void tick();
     };
@@ -335,9 +462,11 @@ export default function NovelRunPage(): React.ReactElement {
       seq += 1;
       artifactSeq += 1;
       worldSeq += 1;
+      charactersSeq += 1;
       runController?.abort();
       artifactController?.abort();
       worldController?.abort();
+      charactersController?.abort();
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -486,6 +615,58 @@ export default function NovelRunPage(): React.ReactElement {
     }
   };
 
+  const handleCharactersDecision = async (
+    decision: ChapterCharactersDecisionValue,
+  ): Promise<void> => {
+    if (
+      run === null ||
+      characters === null ||
+      charactersDeciding !== null ||
+      charactersDecisionInFlightRef.current
+    ) {
+      return;
+    }
+    if (!canDecideCharactersArtifact(run.status, characters)) {
+      return;
+    }
+
+    charactersDecisionInFlightRef.current = true;
+    setCharactersDeciding(decision);
+    setCharactersDecisionError('');
+    setNotice('');
+    try {
+      const result = await decideCharactersArtifact(runId, characters.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: characters.revisionNo,
+        decision,
+      });
+      // 只更新状态 / 决定字段，不覆盖其它候选内容；随后由轮询重读服务端事实。
+      setCharacters((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(charactersDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setCharactersDecisionError(messageOf(error));
+      if (isCharactersDecisionConflict(error)) {
+        // 409 / stale：提示后重新读取 run + concept + world + characters。
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      charactersDecisionInFlightRef.current = false;
+      setCharactersDeciding(null);
+    }
+  };
+
   const handleCancel = async (): Promise<void> => {
     if (run === null || cancelling || cancelInFlightRef.current) {
       return;
@@ -527,6 +708,9 @@ export default function NovelRunPage(): React.ReactElement {
   const conceptApproved = concept !== null && shouldLoadWorldArtifact(concept.status);
   const canDecideWorld =
     run !== null && world !== null && canDecideWorldArtifact(run.status, world);
+  const worldApproved = world !== null && shouldLoadCharactersArtifact(world.status);
+  const canDecideCharacters =
+    run !== null && characters !== null && canDecideCharactersArtifact(run.status, characters);
 
   return (
     <main className="page">
@@ -914,6 +1098,211 @@ export default function NovelRunPage(): React.ReactElement {
                   {worldDecisionError === '' ? null : (
                     <p className="error" role="alert" data-testid="novel-world-decision-error">
                       {worldDecisionError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {conceptApproved && !worldApproved ? (
+            <p className="hint" role="status" data-testid="novel-characters-waiting">
+              {CHARACTERS_WAITING_NOTICE}
+            </p>
+          ) : null}
+
+          {worldApproved ? (
+            <section className="card" data-testid="novel-characters-card">
+              <h2>人物候选</h2>
+              {charactersLoading ? (
+                <p className="hint" role="status" data-testid="novel-characters-loading">
+                  正在读取人物候选…
+                </p>
+              ) : null}
+
+              {charactersError === '' ? null : (
+                <>
+                  <p className="error" role="alert" data-testid="novel-characters-error">
+                    {charactersError}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setPollNonce((value) => value + 1);
+                    }}
+                    data-testid="novel-characters-retry"
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
+
+              {characters === null ? (
+                charactersLoading || charactersError !== '' ? null : (
+                  <p className="hint" data-testid="novel-characters-empty">
+                    还没有人物候选
+                  </p>
+                )
+              ) : (
+                <div data-testid="novel-characters-detail">
+                  <p data-testid="novel-characters-status">
+                    {charactersStatusLabel(characters.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-characters-status-notice">
+                    {charactersStatusNotice(characters.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-characters-world-provenance">
+                    {charactersWorldProvenanceText(characters)}
+                  </p>
+
+                  <div data-testid="novel-characters-list">
+                    {characters.content.characters.map((character) => (
+                      <article
+                        key={character.characterKey}
+                        className="card"
+                        data-testid="novel-character-card"
+                      >
+                        <div className="toolbar">
+                          <h3 style={PLAIN_TEXT_STYLE} data-testid="novel-character-name">
+                            {character.name}
+                          </h3>
+                          <span className="badge" data-testid="novel-character-role">
+                            {characterRoleLabel(character.role)}
+                          </span>
+                        </div>
+                        <p className="hint" data-testid="novel-character-key">
+                          {character.characterKey}
+                        </p>
+
+                        <p>
+                          <strong>身份：</strong>
+                          <span data-testid="novel-character-identity" style={PLAIN_TEXT_STYLE}>
+                            {character.identity}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>外貌：</strong>
+                          <span data-testid="novel-character-appearance" style={PLAIN_TEXT_STYLE}>
+                            {character.appearance}
+                          </span>
+                        </p>
+
+                        <div data-testid="novel-character-personality">
+                          <strong>性格：</strong>
+                          <ul>
+                            {character.personality.map((trait, index) => (
+                              <li key={`${index}-${trait}`} style={PLAIN_TEXT_STYLE}>
+                                {trait}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <p>
+                          <strong>核心目标：</strong>
+                          <span data-testid="novel-character-core-goal" style={PLAIN_TEXT_STYLE}>
+                            {character.coreGoal}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>动机：</strong>
+                          <span data-testid="novel-character-motivation" style={PLAIN_TEXT_STYLE}>
+                            {character.motivation}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>内心冲突：</strong>
+                          <span
+                            data-testid="novel-character-inner-conflict"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {character.innerConflict}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>故事内秘密：</strong>
+                          <span data-testid="novel-character-secret" style={PLAIN_TEXT_STYLE}>
+                            {characterSecretText(character.secret)}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>成长弧线：</strong>
+                          <span data-testid="novel-character-growth-arc" style={PLAIN_TEXT_STYLE}>
+                            {character.growthArc}
+                          </span>
+                        </p>
+
+                        <div data-testid="novel-character-relationships">
+                          <strong>关系：</strong>
+                          <ul>
+                            {character.relationships.map((relationship, index) => (
+                              <li
+                                key={`${index}-${relationship.targetKey}`}
+                                style={PLAIN_TEXT_STYLE}
+                                data-testid="novel-character-relationship"
+                              >
+                                <strong data-testid="novel-character-relationship-target">
+                                  {resolveRelationshipTargetName(
+                                    relationship.targetKey,
+                                    characters.content.characters,
+                                  )}
+                                </strong>
+                                <span>
+                                  ：{relationship.relation}（{relationship.tension}）
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  <p className="hint" data-testid="novel-characters-version">
+                    {charactersVersionText(characters)}
+                  </p>
+                  {characters.decision === null ? null : (
+                    <p className="hint" data-testid="novel-characters-decided-at">
+                      决定于 {formatDateTime(characters.decision.decidedAt)}
+                    </p>
+                  )}
+                  {characters.status === 'pending_approval' && !canDecideCharacters ? (
+                    <p className="hint" data-testid="novel-characters-awaiting-run">
+                      人物候选已就绪，等待创作流程进入确认阶段。
+                    </p>
+                  ) : null}
+
+                  {canDecideCharacters ? (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void handleCharactersDecision('approved');
+                        }}
+                        disabled={charactersDeciding !== null}
+                        data-testid="novel-characters-approve"
+                      >
+                        {charactersDeciding === 'approved' ? '提交中…' : '批准这些人物'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void handleCharactersDecision('rejected');
+                        }}
+                        disabled={charactersDeciding !== null}
+                        data-testid="novel-characters-reject"
+                      >
+                        {charactersDeciding === 'rejected' ? '提交中…' : '退回重做'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {charactersDecisionError === '' ? null : (
+                    <p className="error" role="alert" data-testid="novel-characters-decision-error">
+                      {charactersDecisionError}
                     </p>
                   )}
                 </div>

@@ -983,3 +983,21 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-268 | web DTO | `parseChapterCharactersArtifact` / `parseChapterCharactersContent` 拒绝未知字段、空 / 超长、数量越界、非法 role / key、revision 不一致、schema / source agent 固定值、decision 与状态不自洽、非法 UUID / 时间戳；`fetchCharactersArtifact` 保留 404 错误码，畸形响应映射 `INTERNAL_ERROR` | `apps/web/test/novel-characters-client.test.ts` |
 | AT-WF-269 | 无 UI | 本卡不修改页面，不新增浏览器 E2E；E2E 回归保持 **182** | 三段 Playwright |
 | AT-WF-270 | 迁移与测试数 | **不新增 migration**：空库保持 **18 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow 601、web 538、全量 **1457**；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 三段 Playwright + 空库迁移检查 |
+
+## 36. Characters 候选 UI 验收（C1-B-B2-C）
+
+> 对应 `docs/07` C1-B-B2-C、`docs/08` 第 36.16 节、任务卡
+> `docs/tasks/C1-B-B2-C-characters-ui-e2e.md`。
+> 本轮只做作者可见的 Characters 纵向切片：**不新增 migration、不改后端契约**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-271 | decision client | `decideCharactersArtifact` POST 到通用 decision 路由，请求体只有 `expectedVersion` / `revisionNo` / `decision`；响应要求 `status === decision`、两个 UUID、正 revision / runVersion、合法时间戳、boolean `deduplicated`；未知字段与畸形响应收敛 `INTERNAL_ERROR`，409 稳定码原样保留 | `apps/web/test/novel-characters-client.test.ts` |
+| AT-WF-272 | 状态 / 角色 / 版本文案 | 四状态标签与说明、protagonist / antagonist / supporting → 主角 / 反派 / 配角、`版本 vN · revision N`、`基于世界观版本 vN`、secret 为 null 显示「未填写故事内秘密」 | `apps/web/test/novel-characters-view.test.ts` |
+| AT-WF-273 | 按钮双门禁 | 只有 run `waiting_approval` + artifact `pending_approval` 才显示批准 / 退回；run 未到确认点显示等待说明；draft / approved / rejected 均不显示按钮 | 同上 + `@characters` E2E「按钮只在正确…」 |
+| AT-WF-274 | World 门禁 | World 未 approved 时只显示固定等待态，**不发起 Characters 请求**；World approved 后才读取 Characters | 同上 + `@characters` E2E「World 未批准…」 |
+| AT-WF-275 | 角色卡展示 | 2..12 张按服务端顺序；role 徽章、name / characterKey、identity、appearance、personality、coreGoal、motivation、innerConflict、secret、growthArc、relationships 全部可见；`targetKey` 解析成同候选 name，未知显示「未知角色」；不显示 prompt / provider / model / stateSummary / step decision / 租约 / Key | `@characters` E2E + view 单测 |
+| AT-WF-276 | 批准 / 退回 / 冲突 | 批准后 run 结束；退回后 revision + 1 并再次待确认；双击 / 同时点两个按钮只发一个 POST；409 / stale 提示后重新读取 run + Concept + World + Characters，不清空已有候选 | `@characters` E2E |
+| AT-WF-277 | 请求隔离与生命周期 | run / Concept / World / Characters 各自独立单调序号 + AbortController；Characters 响应须同时通过四路序号与当前 approved World `artifactId + revisionNo` 校验；迟到旧响应不覆盖新状态；hidden 暂停、visible 立即刷新四处；卸载 abort 并清 timer / listener | `@characters` E2E「旧 run / World / Characters…」「页面隐藏…」 |
+| AT-WF-278 | 信息态 / 安全 / 窄屏 | Characters 404 显示「还没有人物候选」而非错误；读取失败保留已有候选并提供局部重试；所有字段按纯文本渲染（script / img onerror 只显示原文，无 `dangerouslySetInnerHTML`）；375 宽无横向溢出 | view 单测 + `@characters` E2E |
+| AT-WF-279 | 迁移与测试数 | **不新增 migration**：空库保持 **18 / 29 / 27 / 87**；web **559**、workflow 601、全量 **1478**；四段 E2E **196**（160 + 10 + 12 + 14）；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 四段 Playwright + 空库迁移检查 |
