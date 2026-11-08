@@ -70,8 +70,8 @@
 | **C1-B-B2-A** | Characters artifact 与 Agent | characters artifact / schema、`novel.characters`、approved World 依赖、Mock、服务层；不接 API/UI | REV-01 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B2-B** | Characters Coordinator 与 API | `characters.generate`、运行时门禁、通用审批、GET / decision API | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B2-C** | Characters 候选 UI 与 E2E | 角色候选展示、批准 / 退回、请求隔离与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地已实现，待复审 |
-| **C1-B-B3-B** | Plot Coordinator 与 API | `plot.generate`、动态 allowedTools、通用审批与 GET API | 待 B3-A 复审通过 |
+| **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地复审通过（未推送 / 未过远端 CI） |
+| **C1-B-B3-B** | Plot Coordinator 与 API | `plot.generate`、动态 allowedTools、通用审批与 GET API | 下一阶段 |
 | **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 待 B3-B |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3-C |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
@@ -203,3 +203,4 @@
 | 2026-11-08 | C1-B-B2-B 本地复审通过：1.2 工具契约冻结，1.3 三阶段 allowedTools、Characters ToolWorkflow、通用审批、GET API、Mock 与严格 DTO 均通过；workflow 601、web 538、全量 1457、E2E 182、空库计数、静态检查与 build 通过。下一步 C1-B-B2-C Characters UI + E2E |
 | 2026-11-08 | C1-B-B2-C 本地完成（未推送 / 待复审）：Characters decision client（三字段请求体、严格响应 / 409 保留）、`novel-characters-view` 状态 / role / 版本 / 双门禁 / 冲突策略、`/novel-runs/[runId]` Characters 卡（World approved 才请求，四状态 + 404 / 局部重试与 2..12 角色卡）、run / Concept / World / Characters 四路序号 + abort 与 approved World `artifactId + revisionNo` 依赖校验、XSS 纯文本与 14 条 `@characters` E2E、四段编排（`mock-questions` / `mock-concept` / `mock-world` / `mock-characters`）；web 559、workflow 601、全量 1478、四段 E2E 196；空库 18 / 29 / 27 / 87 不变；两项灵敏度均捕获目标失败 |
 | 2026-11-08 | C1-B-B2-C 本地复审通过：Characters decision client、角色卡与关系解析、World approved 门禁、四路请求隔离、409 重读、XSS 与 14 条 `@characters` E2E 均成立；全量 1478、四段 E2E 196、空库计数、静态检查与 build 通过。Plot 拆为 B3-A（artifact + Agent）、B3-B（Coordinator + API）、B3-C（UI + E2E），先发 B3-A |
+| 2026-11-08 | C1-B-B3-A 本地复审通过：plot artifact / approved Characters 依赖、严格 Agent 引用校验、approved 前置投影、Mock、服务层双 fence / 幂等 / typed reader / 脱敏遥测均通过；workflow 651、全量 1528、空库 19 / 29 / 27 / 87、静态检查与 build 通过。下一步 B3-B Plot Coordinator 与 API |
