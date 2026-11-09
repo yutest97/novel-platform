@@ -10,7 +10,8 @@
   C1-B-B2-C 本地复审通过；
   C1-B-B3-A 本地复审通过；
   C1-B-B3-B 本地复审通过；
-  C1-B-B3-C 本地复审通过；下一步 C1-B-C-A Master Outline artifact 与 Agent；
+  C1-B-B3-C 本地复审通过；
+  C1-B-C-A 本地复审通过；下一步 C1-B-C-B 分卷 / 章节大纲（待拆卡）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -636,6 +637,41 @@
   五段 E2E **210**、空库 **19 / 29 / 27 / 87**、format / lint / typecheck /
   build 与 whitespace check 全部通过。
 
+### C1-B-C-A：Master Outline artifact、Agent 与服务层（本地复审通过）
+
+- 新增 migration `20261109091000_c1b_c_a_master_outline_artifact`：
+  `novel_artifacts_type_check` 扩展为
+  `concept | world | characters | plot | master_outline`；revision schema CHECK
+  扩展为五个 `@1.0.0`；revision guard 增加 master_outline 分支：必须依赖
+  **同一 run / author、已 approved、current_revision 匹配**的 plot，直接依赖
+  concept / world / characters 被拒绝；空库
+  **20 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- Agent：`packages/workflow/src/novel/master-outline-agent.ts`，`novel.outline.master`、
+  `1.0.0`、`master_outline@1.0.0`、工具名 `outline.master.generate`（不注册）；
+  输入只含 `requestText` / `authorFocus` / 四类 approved 当前 revision；
+  输出 `title / logline / themes / centralQuestion / characterArcs / acts /
+  ending / openQuestions`，acts 3..7、arcs 1..8、themes 1..6、questions 0..6；
+  代码侧校验 ordinal 连续、characterKey 命中所属 approved Characters 且去重、
+  act title / theme / question 去重、危险文本拒绝（含正文片段、章节场景表、
+  逐章计划、Volume / Chapter Outline、Story Bible）；
+- Mock：`master-outline-mock.ts` 固定 3 幕、按 approved key 生成 1..3 条弧、
+  2 条问题，只引用 characterKey，不复制上游正文 / 请求 / focus；组合
+  `createNovelMockProvider` 按 `你是 novel.outline.master` 分派；
+- 服务层：`master-outline-service.ts` prepare / commit / request / decide /
+  read；prepare 读取 approved plot 当前 revision 并沿 approved revision
+  重新校验 characters → world → concept；commit 行锁 + `state_version` +
+  `current_revision` 双 fence；同内容幂等；rejected 后 revision N+1；
+  approved 终态；typed reader 只接受 master_outline 且校验 schema / source；
+  旧 Worker 晚返回只写脱敏遥测；`artifact-approval.ts` 与
+  `novel-mock-provider.ts` 增加 master_outline 分派；
+- 测试：`novel-master-outline-agent.test.ts`（21）、
+  `novel-master-outline-service.test.ts`（23）；workflow **714**（新增 44）、
+  db 10、web 597、worker 66、全量 **1633**；五段 E2E **210** 回归不变；
+- 灵敏度见 §6；
+- **未做**：Coordinator / Runtime / ToolWorkflow 接线、HTTP API、UI / 浏览器
+  E2E、Work 绑定、分卷 / 章节大纲 / 逐章计划、Story Bible / 正式 Entity、
+  RAG / 图谱、新表 / 新列、推送远端。
+
 ---
 
 ## 2. 当前冻结决策
@@ -714,7 +750,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B3-B | Plot Coordinator 与 API | 本地复审通过：Coordinator 1.4 / 1.3 冻结、四链 allowedTools、`plot.generate`、通用审批、`mock-plot` 与 GET API；workflow 670 / 全量 1554 / E2E 196 |
 | C1-B-B3-C | Plot 候选 UI 与 E2E | 本地复审通过：严格 DTO / content、五路隔离、两段门禁、批准退回、404 / 局部错误、XSS / 窄屏与 14 条 `@plot` E2E；全量 1585 / E2E 210 |
 | C1-B-C | 三级大纲 | 全书 / 分卷 / 章节大纲候选与确认门禁；先拆 C1-B-C-A |
-| C1-B-C-A | Master Outline artifact 与 Agent | 待实现：全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
+| C1-B-C-A | Master Outline artifact 与 Agent | 本地复审通过：`master_outline` 候选域、`novel.outline.master` / `master_outline@1.0.0`、approved Plot 直接依赖 + approved 链二次校验、确定性 Mock、服务层与 44 条单测；workflow 714 / 全量 1633 / 空库 20 / E2E 210 不变 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
@@ -853,7 +889,16 @@ C1-B-B3-B 卡：
 C1-B-B3-C 卡：
 `docs/tasks/C1-B-B3-C-plot-ui-e2e.md`（本地复审通过）。
 C1-B-C-A 卡：
-`docs/tasks/C1-B-C-A-master-outline-artifact-agent.md`（待实现）。
+`docs/tasks/C1-B-C-A-master-outline-artifact-agent.md`（本地复审通过）。
+
+当前下一步：
+
+- C1-B-C-B：分卷 / 章节大纲候选（待拆卡）。必须先有 approved `master_outline`
+  当前 revision，再按同一套 artifact / revision / decision / 服务层模式实现；
+  仍不允许未确认大纲驱动写作；
+- C1-B-C-C：Master Outline 候选 UI 与浏览器 E2E（待 C1-B-C-B 后再拆）；
+- 在 C1-B-D 之前不绑定 Work，不写回 Story Bible / 正式 Entity。
+
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -1194,6 +1239,26 @@ C1-B-B3-C 的两处灵敏度验证：
 2. 临时移除 `readPlot` 的 `abort` 与五路序号判定
    → 「迟到旧 Plot / run 响应晚返回不覆盖新状态」E2E 失败
    （旧响应覆盖后显示「旧版剧情前提」）；恢复后全绿。
+
+C1-B-C-A 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1629**（web 597 / workflow 714 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **210**（凭据与回归 160 + Concept 10 + World 12 + Characters 14 + Plot 14；本卡无 UI 变更，回归沿用） |
+| migrations | **20** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+| CHECK 约束 | **87** |
+
+C1-B-C-A 的两处灵敏度验证：
+
+1. 临时移除 `loadApprovedPlot` 的 `status = 'approved'` 过滤与 commit 阶段
+   `plotRevisionNo` 复核 → 「draft / rejected Plot 不能生成 Master Outline」
+   与「commit 阶段 Plot revision 变化被拒绝」用例失败；恢复后全绿；
+2. 临时移除 `readMasterOutlineArtifact` / `readMasterOutlineArtifactByRun` 的
+   `artifact_type = 'master_outline'` 条件与 revision 身份断言
+   → 「typed reader 拒绝同 run 的 plot artifact」用例失败；恢复后全绿。
 
 C1-B-B2-A-REV-01 完成后的历史数字：
 

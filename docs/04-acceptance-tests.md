@@ -1066,3 +1066,23 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-313 | parser 拒绝与名称解析 | ordinal 非连续、第 11 个转折、悬空 characterKey 均显示局部错误且不回显原始内容；合法 characterKey 解析为人物名，界面不回显原始 key（未知 key 回退「未知角色」由单测覆盖） | 同上 |
 | AT-WF-314 | 迁移与测试数 | **不新增 migration**：空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **670**、web **597**（新增 31）、worker 66、全量 **1585**；五段浏览器 E2E **210**（196 + 14 `@plot`）；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
 | AT-WF-315 | 边界 | 不改 Server / Coordinator / Runtime / API / 表结构；不生成 Work、章节 / 分卷 / 全书大纲、Story Bible 或正式 Entity；不引入新依赖；不推送远端 | 代码审查 + `git diff` |
+
+## 40. Master Outline artifact、Agent 与服务层验收（C1-B-C-A）
+
+> 对应 `docs/07` C1-B-C-A、`docs/08` 第 36.20 节、任务卡
+> `docs/tasks/C1-B-C-A-master-outline-artifact-agent.md`。
+> 本轮只做 Master Outline 候选域、`novel.outline.master`、Mock 与服务层；
+> **不接 Coordinator / Runtime / HTTP / UI / 新 E2E，不新增表。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-316 | 数据库约束 | `novel_artifacts_type_check` 只允许 `concept / world / characters / plot / master_outline`；schema CHECK 只允许五个 `@1.0.0`；master_outline artifact 写入非 `master_outline@1.0.0` revision 整体回滚；`UNIQUE(run_id, artifact_type)`、append-only、decision 一致性、`current_revision = MAX`、approved 终态、复合外键均未放宽 | `packages/workflow/test/novel-master-outline-service.test.ts` |
+| AT-WF-317 | master_outline 依赖 | master_outline revision 必须记录依赖；依赖只能是同一 run / author 的 approved plot 当前 revision；依赖 draft / rejected / 旧 plot revision、concept / world / characters 等异类型 artifact 均被数据库拒绝并整体回滚 | 同上 |
+| AT-WF-318 | 依赖门禁 | 无 / draft / rejected / pending_approval Plot 时 prepare 拒绝且不调用模型、不写 master_outline；approved Plot 的 characters → world → concept 间接依赖链在 prepare 阶段重新校验，断点返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` | 同上 |
+| AT-WF-319 | 输入投影 | 模型输入只含 `requestText` / `authorFocus` / 四类 approved 当前 revision（concept / world / characters / plot）；只读 approved 当前 revision，draft / rejected / 旧 revision 不进入模型；不含 prompt / provider / model / Key / 数据层字段 | 同上 + `novel-master-outline-agent.test.ts` |
+| AT-WF-320 | Agent / Mock 契约 | 合法输出通过同一 Schema + 语义校验；拒绝未知字段、trim 空、ordinal 不从 1 连续、acts 3..7 / characterArcs 1..8 / themes 1..6 / openQuestions 0..6 越界、悬空 / 重复 characterKey、重复 act title / theme / question、HTML / Markdown / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 / 写库意图 / 正文片段 / 章节场景表 / 逐章计划 / Volume / Chapter Outline / Story Bible；错误不回显内容；Mock 确定性、固定 3 幕、只引用 approved characterKey、不复制上游正文 / requestText / focus；组合 Mock Provider 按 `你是 novel.outline.master` 分派 | `packages/workflow/test/novel-master-outline-agent.test.ts` |
+| AT-WF-321 | revision / 幂等 / 终态 | 首次生成 revision 1 且记录 approved plot 依赖；同内容 `deduplicated=true` 不新增 revision；rejected 后可生成 revision 2 且仍依赖同一 plot；approved 后禁止继续生成（`NOVEL_ARTIFACT_ALREADY_APPROVED`） | `novel-master-outline-service.test.ts` |
+| AT-WF-322 | 审批 / 隔离 / reader | 申请确认 `draft → pending_approval` + run `waiting_approval`；决定 `pending_approval → approved / rejected` 与 run `queued` 同事务；同决定幂等、不同决定 `NOVEL_ARTIFACT_ALREADY_DECIDED`、旧 revision / 非 waiting 状态 stale、`expectedVersion` 冲突；typed reader 只接受 `artifact_type='master_outline'` 且校验 `master_outline@1.0.0` / `novel.outline.master`，同 run 的 plot id、随机 id、跨 run、跨作者均 404；by-run 只返回 master_outline | 同上 |
+| AT-WF-323 | 旧 Worker / 遥测 / 不写实体 | 模型调用期间 run 状态或 plot 当前 revision 变化：旧 Worker commit 返回 `NOVEL_ARTIFACT_VERSION_CONFLICT` / `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不写 master_outline / step / run，只保留 `call_kind='tool'` 脱敏遥测；成功与非法输出各写一条遥测（失败保留 provider / model / usage / 错误码），不存 prompt / 原始输出 / Key；不创建 Work、不写正式 Entity / Story Bible / Volume / Chapter Outline | 同上 |
+| AT-WF-324 | 迁移与测试数 | 新增 `20261109091000_c1b_c_a_master_outline_artifact`：空库 **20 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **714**（新增 44）、db 10、web 597、worker 66、全量 **1629**；五段浏览器 E2E 回归 **210** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
+| AT-WF-325 | 边界 | 不接 Coordinator / ToolWorkflow / HTTP / UI / 新 E2E；不创建 Work；不写回正式 Entity / Story Bible；不生成全书 / 分卷 / 章节大纲 / 逐章计划；不引入 RAG / 图谱；不新增表 / 列；不推送远端 | 代码审查 |

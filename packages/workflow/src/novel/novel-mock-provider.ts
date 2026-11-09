@@ -1,15 +1,17 @@
 /**
- * C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B：单实例小说 Mock Provider。
+ * C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B / C1-B-C-A：单实例小说 Mock Provider。
  *
- * 同一个 Provider 同时承载 Coordinator / Concept / World / Characters / Plot 五个 Agent；
+ * 同一个 Provider 同时承载 Coordinator / Concept / World / Characters / Plot /
+ * Master Outline 六个 Agent；
  * 分派依据是 **Agent 的 system prompt 身份标识**（请求内容），而不是调用次数或全局状态：
  * - 含 `novel.concept` → 返回严格 Schema 的 Concept 输出；
  * - 含 `novel.world` → 返回严格 Schema 的 World 输出；
  * - 含 `novel.characters` → 返回严格 Schema 的 Characters 输出；
  * - 含 `novel.plot` → 返回严格 Schema 的 Plot 输出；
+ * - 含 `novel.outline.master` → 返回严格 Schema 的 Master Outline 输出；
  * - 含 Coordinator 身份 → 返回 Coordinator 1.4 action。
  *
- * 五套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
+ * 六套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
  * 不会静默回落到某个默认输出。
  */
 
@@ -18,12 +20,13 @@ import { ModelProviderError } from '../model-types.js';
 import { createNovelCharactersMockProvider } from './characters-mock.js';
 import { createNovelConceptMockProvider } from './concept-mock.js';
 import { createNovelCoordinatorMockProvider } from './coordinator-mock-provider.js';
+import { createNovelMasterOutlineMockProvider } from './master-outline-mock.js';
 import { createNovelPlotMockProvider } from './plot-mock.js';
 import { createNovelWorldMockProvider } from './world-mock.js';
 
 function agentKindOf(
   input: ModelJsonInput,
-): 'coordinator' | 'concept' | 'world' | 'characters' | 'plot' | null {
+): 'coordinator' | 'concept' | 'world' | 'characters' | 'plot' | 'master_outline' | null {
   const system = input.messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
@@ -40,6 +43,9 @@ function agentKindOf(
   if (system.includes('你是 novel.plot')) {
     return 'plot';
   }
+  if (system.includes('你是 novel.outline.master')) {
+    return 'master_outline';
+  }
   if (system.includes('唯一语义调度中心')) {
     return 'coordinator';
   }
@@ -52,7 +58,7 @@ export interface NovelMockProviderOptions {
   readonly latencyMs?: number;
 }
 
-/** 创建 Coordinator + Concept + World + Characters + Plot 的组合 Mock Provider。 */
+/** 创建 Coordinator + Concept + World + Characters + Plot + Master Outline 的组合 Mock Provider。 */
 export function createNovelMockProvider(options: NovelMockProviderOptions = {}): ModelProvider {
   const coordinator = createNovelCoordinatorMockProvider(
     options.latencyMs === undefined
@@ -63,6 +69,7 @@ export function createNovelMockProvider(options: NovelMockProviderOptions = {}):
   const world = createNovelWorldMockProvider();
   const characters = createNovelCharactersMockProvider();
   const plot = createNovelPlotMockProvider();
+  const masterOutline = createNovelMasterOutlineMockProvider();
 
   return {
     name: 'mock',
@@ -83,6 +90,9 @@ export function createNovelMockProvider(options: NovelMockProviderOptions = {}):
       }
       if (kind === 'plot') {
         return plot.generateJson(input);
+      }
+      if (kind === 'master_outline') {
+        return masterOutline.generateJson(input);
       }
       throw new ModelProviderError('MODEL_INVALID_RESPONSE', 'Mock Provider 无法识别 Agent 请求');
     },

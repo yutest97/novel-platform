@@ -665,15 +665,18 @@ C1-A 只跑单 Coordinator Agent 的问答与结束，不创建 Work、章节或
 > `20261107120000_c1b_b1a_world_artifact`、
 > `20261108090000_c1b_b2a_characters_artifact`、
 > `20261108091000_c1b_b3a_plot_artifact`、
+> `20261109091000_c1b_c_a_master_outline_artifact`、
 > `packages/workflow/src/novel/concept-service.ts`、
 > `packages/workflow/src/novel/world-service.ts`、
-> `packages/workflow/src/novel/characters-service.ts` 与
-> `packages/workflow/src/novel/plot-service.ts` 为准。
+> `packages/workflow/src/novel/characters-service.ts`、
+> `packages/workflow/src/novel/plot-service.ts` 与
+> `packages/workflow/src/novel/master-outline-service.ts` 为准。
 > C1-B-A1 建立「故事候选」数据域与内部服务；C1-B-B1-A 在**同一套表**上增加
 > world artifact 类型与 approved concept 依赖；C1-B-B2-A 继续在同一套表上增加
 > characters artifact 类型与 approved world 依赖；C1-B-B3-A 再增加 plot 类型与
-> approved characters 依赖；均不新建表、不接 Coordinator / API / UI、
-> 不创建 Work。`work_id` 仍恒为 NULL。
+> approved characters 依赖；C1-B-C-A 再增加 master_outline 类型与 approved plot
+> 依赖；均不新建表、不接 Coordinator / API / UI、不创建 Work。
+> `work_id` 仍恒为 NULL。
 
 **状态机**
 
@@ -689,7 +692,7 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | run_id / author_id | uuid | 归属；author 必须等于 run 的 author |
 | work_id | uuid NULL | C1-B-A1 固定 NULL（CHECK `work_id IS NULL`） |
-| artifact_type | text | `concept` / `world` / `characters` / `plot`（CHECK `novel_artifacts_type_check`） |
+| artifact_type | text | `concept` / `world` / `characters` / `plot` / `master_outline`（CHECK `novel_artifacts_type_check`） |
 | status | text | `draft` / `pending_approval` / `approved` / `rejected` |
 | current_revision | integer | `>= 1`，必须等于 revision 最大编号 |
 | created_at / updated_at | timestamptz | |
@@ -724,11 +727,11 @@ draft → pending_approval → approved（终态）
 | id | uuid PK | |
 | artifact_id / run_id / author_id | uuid | 归属三件套，冗余存列用于复合外键 |
 | revision_no | integer | `>= 1`，`UNIQUE(artifact_id, revision_no)` |
-| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0` / `characters@1.0.0` / `plot@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`），且必须与所属 artifact 的 `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`、`characters → characters@1.0.0`、`plot → plot@1.0.0`，由 revision guard 强制） |
+| schema_version | text | 只允许 `concept@1.0.0` / `world@1.0.0` / `characters@1.0.0` / `plot@1.0.0` / `master_outline@1.0.0`（CHECK `novel_artifact_revisions_schema_version_check`），且必须与所属 artifact 的 `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`、`characters → characters@1.0.0`、`plot → plot@1.0.0`、`master_outline → master_outline@1.0.0`，由 revision guard 强制） |
 | content | jsonb | 必须是 object，序列化长度 1–131072 |
 | source_agent / source_agent_version | text | 1–120 字符 |
 | source_step_id | uuid NULL | 若存在必须属于同一 run |
-| depends_on_artifact_id | uuid NULL | world revision 依赖的 approved concept artifact；characters revision 依赖的 approved world artifact；plot revision 依赖的 approved characters artifact；concept revision 必须为 NULL |
+| depends_on_artifact_id | uuid NULL | world revision 依赖的 approved concept artifact；characters revision 依赖的 approved world artifact；plot revision 依赖的 approved characters artifact；master_outline revision 依赖的 approved plot artifact；concept revision 必须为 NULL |
 | depends_on_revision_no | integer NULL | 与 `depends_on_artifact_id` 同时存在或同时为 NULL |
 | created_at | timestamptz | |
 
@@ -743,15 +746,21 @@ draft → pending_approval → approved（终态）
   或同时非 NULL；
 - UPDATE / DELETE 一律拒绝（append-only）；
 - INSERT 时拒绝已 approved 的 artifact，且 `revision_no <= current_revision + 1`；
-- `novel_artifact_revisions_guard`（B1-A / B2-A / B3-A 扩展）：先强制 `schema_version` 与
-  `artifact_type` 一一对应（`concept → concept@1.0.0`、`world → world@1.0.0`、
-  `characters → characters@1.0.0`、`plot → plot@1.0.0`，未知 type 继续拒绝），
-  再校验 world / characters / plot revision 必须记录依赖，且 world 依赖必须是
-  **同一 run / author、已 approved、current_revision 匹配**的 concept；
-  characters 依赖必须是**同一 run / author、已 approved、current_revision 匹配**的
-  world；plot 依赖必须是**同一 run / author、已 approved、current_revision 匹配**的
-  characters；concept revision 不允许携带依赖，characters / plot 也不允许直接依赖
-  concept / world（plot 的间接 Concept / World 依赖由 approved characters revision 钉住）。
+- `novel_artifact_revisions_guard`（B1-A / B2-A / B3-A / C-A 扩展）：先强制
+  `schema_version` 与 `artifact_type` 一一对应（`concept → concept@1.0.0`、
+  `world → world@1.0.0`、`characters → characters@1.0.0`、`plot → plot@1.0.0`、
+  `master_outline → master_outline@1.0.0`，未知 type 继续拒绝），
+  再校验 world / characters / plot / master_outline revision 必须记录依赖，且
+  world 依赖必须是**同一 run / author、已 approved、current_revision 匹配**的
+  concept；characters 依赖必须是**同一 run / author、已 approved、
+  current_revision 匹配**的 world；plot 依赖必须是**同一 run / author、
+  已 approved、current_revision 匹配**的 characters；master_outline 依赖必须是
+  **同一 run / author、已 approved、current_revision 匹配**的 plot；
+  concept revision 不允许携带依赖，characters / plot 也不允许直接依赖
+  concept / world，master_outline 不允许直接依赖 concept / world / characters
+  （master_outline 的间接 Concept / World / Characters 依赖由 approved plot
+  revision 及其 approved characters 钉住，服务层在生成前沿 approved revision
+  重新校验一次）。
 
 **novel_artifact_decisions**（append-only）
 
@@ -893,6 +902,28 @@ draft → pending_approval → approved（终态）
   `novel_artifact_revisions` / `novel_artifact_decisions` / `novel_agent_calls`；
 - 审批请求体与模型输出均不携带 `artifactType`，类型由数据库 `artifact_type` 识别；
 - `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列。
+
+**C1-B-C-A（Master Outline artifact 与 Agent）：增量 migration**
+
+- 新增 `20261109091000_c1b_c_a_master_outline_artifact`，不改已验收历史迁移；
+- 空库为 **20 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_artifacts_type_check` 扩展为
+  `concept | world | characters | plot | master_outline`；
+- revision schema CHECK 扩展为
+  `concept@1.0.0 | world@1.0.0 | characters@1.0.0 | plot@1.0.0 | master_outline@1.0.0`；
+- `novel_artifact_revisions_guard` 增加 master_outline 分支：
+  - `master_outline → master_outline@1.0.0`，错误配对直接拒绝；
+  - master_outline revision 必须记录依赖，依赖必须是**同一 run / author、
+    已 approved、current_revision 匹配**的 plot；
+  - master_outline revision 不允许直接依赖 concept / world / characters；
+  - master_outline 对 Concept / World / Characters 的间接依赖由 approved plot
+    revision 及其 approved characters 自身钉住，数据库不复制整条依赖链；
+- 不放宽任何既有约束：`UNIQUE(run_id, artifact_type)`、append-only、
+  decision 一致性、`current_revision = MAX(revision_no)`、approved 终态、
+  run / author 复合外键；
+- `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列；
+- master_outline 的 `work_id` 仍为 NULL；不创建 Work / 分卷 / 章节大纲 /
+  Story Bible / 正式 Entity。
 
 ---
 

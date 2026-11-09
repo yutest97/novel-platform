@@ -3451,3 +3451,66 @@ finish           → finish
 - 本卡不含 Plot UI / 新浏览器 E2E（留给 C1-B-B3-C）；
 - 不创建 Work，不生成全书 / 分卷 / 章节大纲，不写回 Story Bible / Entity；
 - 不引入 RAG / 图谱，不新增 migration。
+
+### 36.20 C1-B-C-A：Master Outline artifact、Agent 与服务层
+
+> 实现位置：`packages/workflow/src/novel/master-outline-agent.ts` /
+> `master-outline-mock.ts` / `master-outline-service.ts`；
+> 迁移 `20261109091000_c1b_c_a_master_outline_artifact`；
+> 测试 `packages/workflow/test/novel-master-outline-agent.test.ts`（21）与
+> `novel-master-outline-service.test.ts`（23）。
+> 只做候选域 / Agent / Mock / 内部服务；**不接 Coordinator / Runtime / HTTP /
+> UI / 新 E2E，不创建 Work，不生成分卷 / 章节大纲 / 逐章计划 / Story Bible。**
+
+**Agent 契约**
+
+- `novel.outline.master`、`promptVersion 1.0.0`、schema `master_outline@1.0.0`、
+  Runtime 工具名 `outline.master.generate`（本卡**不注册**）；
+- 输入只含 `requestText`（≤2000）、`authorFocus`（≤2000，可空）与
+  `sourceRevisions`：concept / world / characters / plot 四类 approved 当前
+  revision 的安全内容；直接复用既有 `NovelConceptOutput` / `NovelWorldOutput` /
+  `NovelCharactersOutput` / `NovelPlotOutput` 强类型，不重定义近似类型；
+- 输出严格：`title` / `logline` / `themes`（1..6）/ `centralQuestion` /
+  `characterArcs`（1..8，`characterKey / startingState / desire / turningPoint /
+  endingState`）/ `acts`（3..7，`ordinal / title / purpose / conflict /
+  turningPoint / outcome`）/ `ending` / `openQuestions`（0..6）；
+- 代码侧语义校验：ordinal 从 1 连续、characterKey 必须命中 **approved
+  Characters** 的真实 key 且不重复、act title / theme / question 去重、全部文本
+  trim 非空；
+- 危险文本拒绝：HTML、Markdown、代码围栏、SQL、Prisma、路径、shell、tool 名、
+  prompt / provider / model、数据库写入意图、正文片段、章节场景表、逐章计划、
+  Volume / Chapter Outline、Story Bible；错误只报告问题数量与安全元数据，
+  不回显原始输出。
+
+**Mock**
+
+- `createNovelMasterOutlineMockProvider` 输出固定 3 幕、按 approved key 生成
+  1..3 条人物弧、2 条 openQuestions；
+- 只引用 `characterKey`，不复制上游正文、作者请求或 focus；缺省 key 使用固定
+  三个 mock key；组合 `createNovelMockProvider` 按 `你是 novel.outline.master`
+  分派，未知 Agent 仍失败。
+
+**服务层**
+
+- prepare：校验 provider / focus / run 归属 / active 状态 / artifact 非
+  approved / pending_approval / `sourceStepId`，再读取 **approved plot 当前
+  revision**，并沿 approved revision 重新校验 characters → world → concept；
+  任一断点统一 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；模型调用后立即写
+  `call_kind='tool'` 脱敏遥测；
+- commit：同一事务锁定 run + artifact，复核状态 / `state_version` /
+  `current_revision` / artifact snapshot / plot artifactId + revisionNo；同内容
+  幂等返回 `deduplicated=true`；新内容首次 revision 1、退回后 revision N+1，
+  且 master_outline revision 只钉 approved plot artifact id / revisionNo；
+- approved 为终态，不允许继续生成；rejected 后允许下一 revision；
+- `requestMasterOutlineApproval` / `decideMasterOutlineArtifact`：与通用
+  artifact 审批同一状态机；同决定幂等、不同决定
+  `NOVEL_ARTIFACT_ALREADY_DECIDED`、旧 revision / 非 waiting stale、
+  `expectedVersion` 冲突；批准 / 退回与 run `queued` 同事务；
+- `readMasterOutlineArtifact` / `readMasterOutlineArtifactByRun`：typed reader
+  只接受 `artifact_type='master_outline'` 且校验 `master_outline@1.0.0` /
+  `novel.outline.master`；异类型 id、随机 id、跨 run、跨作者统一 404；
+- 旧 Worker 晚返回：`state_version` + `current_revision` 双 fence，只保留
+  脱敏遥测，不写 artifact / step / run；
+- `artifact-approval.ts` 与 `novel-mock-provider.ts` 增加 master_outline 分派；
+- 不创建 Work（`workId` 恒 NULL），不写正式 Entity，不生成分卷 / 章节 /
+  逐章大纲 / Story Bible，不接 Coordinator / ToolWorkflow / API / UI。

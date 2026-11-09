@@ -589,6 +589,61 @@ export {
 } from './novel/plot-service.js';
 
 export {
+  MAX_MASTER_OUTLINE_ACTS,
+  MAX_MASTER_OUTLINE_CHARACTER_ARCS,
+  MAX_MASTER_OUTLINE_FOCUS_CHARS,
+  MAX_MASTER_OUTLINE_OPEN_QUESTIONS,
+  MAX_MASTER_OUTLINE_REQUEST_CHARS,
+  MAX_MASTER_OUTLINE_THEMES,
+  MIN_MASTER_OUTLINE_ACTS,
+  NOVEL_MASTER_OUTLINE_AGENT,
+  NOVEL_MASTER_OUTLINE_INPUT_SCHEMA,
+  NOVEL_MASTER_OUTLINE_OUTPUT_SCHEMA,
+  NOVEL_MASTER_OUTLINE_SCHEMA_VERSION,
+  NOVEL_MASTER_OUTLINE_TOOL_NAME,
+  runNovelMasterOutline,
+  validateNovelMasterOutlineOutput,
+  type NovelMasterOutlineAct,
+  type NovelMasterOutlineCharacterArc,
+  type NovelMasterOutlineInput,
+  type NovelMasterOutlineIssue,
+  type NovelMasterOutlineOutput,
+  type NovelMasterOutlineSourceRevision,
+  type NovelMasterOutlineSourceRevisions,
+} from './novel/master-outline-agent.js';
+
+export {
+  NOVEL_MASTER_OUTLINE_MOCK_CHARACTER_KEYS,
+  NOVEL_MASTER_OUTLINE_MOCK_OUTPUT,
+  buildNovelMasterOutlineMockOutput,
+  createNovelMasterOutlineMockProvider,
+  type NovelMasterOutlineMockOptions,
+} from './novel/master-outline-mock.js';
+
+export {
+  NOVEL_ARTIFACT_TYPE_MASTER_OUTLINE,
+  commitMasterOutlineApproval,
+  commitMasterOutlineCandidate,
+  createMasterOutlineCandidate,
+  decideMasterOutlineArtifact,
+  decideMasterOutlineArtifactInTx,
+  prepareMasterOutlineCandidate,
+  readMasterOutlineArtifact,
+  readMasterOutlineArtifactByRun,
+  requestMasterOutlineApproval,
+  type CommitMasterOutlineCandidateInput,
+  type CreateMasterOutlineCandidateInput,
+  type CreateMasterOutlineCandidateResult,
+  type DecideMasterOutlineArtifactInput,
+  type DecideMasterOutlineArtifactTxInput,
+  type MasterOutlineApprovalResult,
+  type MasterOutlineDecisionResult,
+  type NovelMasterOutlineArtifactView,
+  type PreparedMasterOutlineCandidate,
+  type RequestMasterOutlineApprovalInput,
+} from './novel/master-outline-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHARACTERS,
   commitCharactersApproval,
   commitCharactersCandidate,
