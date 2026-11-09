@@ -1043,3 +1043,26 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-299 | decision HTTP | 批准 / 退回 Plot 201 且 run queued 与 decision 同事务；重复同决定 200 幂等；不同决定 / 旧 revision / 旧 expectedVersion 409；伪造型 / 未知字段 / 缺 decision 400；401 / 403 / 404 / 错误 Origin 403；并发同决定只产生一个 decision、run 只推进一次 | 同上 |
 | AT-WF-300 | 不回归 | Concept / World / Characters 既有链路、审批与 UI 语义不变；Characters approved 后 allowedTools 从旧的 `ask_user` / `finish` 变为 `ask_user` / `plot.generate` / `finish`（1.4 契约变化，已同步用例） | `packages/workflow/test/novel-characters-runtime.test.ts` + 全量 |
 | AT-WF-301 | 迁移与测试数 | **不新增 migration**：空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **670**、web **566**、worker 66、全量 **1554**（db 10）；四段浏览器 E2E 回归 **196** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 四段 Playwright + 空库迁移检查 |
+
+## 39. Plot 候选 UI 与浏览器 E2E 验收（C1-B-B3-C）
+
+> 对应 `docs/07` C1-B-B3-C、`docs/08` 第 36.19 节、任务卡
+> `docs/tasks/C1-B-B3-C-plot-ui-e2e.md`。
+> 本轮只做前端 Plot 候选卡与浏览器 E2E；**不改 Server / Runtime / API / 表结构**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-302 | content 严格解析 | 只接受 `premise / centralConflict / stakes / turningPoints / climax / resolution / subplots / foreshadowing / openQuestions`；未知字段、空白、超长（前提 300、转折描述 400 等）拒绝；转折 3..10、支线 ≤6、伏笔 ≤10、问题 ≤6；ordinal 为整数且从 1 连续递增；characterKeys 1..6、去重、引用当前 approved Characters | `apps/web/test/novel-plot-client.test.ts` |
+| AT-WF-303 | DTO / decision 解析 | 只接受 12 个白名单字段；`currentRevision === revisionNo`、`plot@1.0.0`、`novel.plot`、UUID / 时间戳合法；approved / rejected 必须与 decision 值自洽，draft / pending 必须无 decision；畸形响应映射 `INTERNAL_ERROR` 500；decision 成功响应 status 必须等于 decision | 同上 |
+| AT-WF-304 | decision client | `decidePlotArtifact` 只发送 `expectedVersion / revisionNo / decision` 三个字段；404 保留 `NOVEL_ARTIFACT_NOT_FOUND`；409 保留冲突码；畸形成功响应收敛 `INTERNAL_ERROR`；`fetchPlotArtifact` 校验 characterKeys 并带 `no-store` 读取 | 同上 |
+| AT-WF-305 | 状态 / 版本 / 来源文案 | 四状态标签与说明固定；`版本 vN · revision N` 直接取服务端值；来源为 `基于人物候选版本 vN`；批准 / 退回提示区分；等待态文案不虚构候选 | `apps/web/test/novel-plot-view.test.ts` |
+| AT-WF-306 | 门禁与按键 | 只有 Characters approved 才请求 Plot；按钮必须同时满足 run `waiting_approval` 与 Plot `pending_approval`；run 未到确认点显示等待说明；Plot 非 pending 时按钮消失 | 同上 + `e2e/novel-plot-flow.spec.ts` |
+| AT-WF-307 | 五路请求隔离 | Plot 与 run / Concept / World / Characters 各自独立序号 + AbortController；旧 Plot / 旧 run 响应晚返回被抛弃；Plot 必须匹配当前 approved Characters 的 artifactId + revisionNo；依赖不匹配不展示 | `e2e/novel-plot-flow.spec.ts` |
+| AT-WF-308 | 可见性生命周期 | 页面隐藏时五路全部暂停；恢复可见立即补一次并重置退避；隐藏期间请求数不增长 | 同上 |
+| AT-WF-309 | 信息态 / 局部错误 | 404 显示「还没有 Plot 候选」而非错误；读取失败保留已有候选并显示局部错误；重新读取后恢复且不清空内容 | 同上 |
+| AT-WF-310 | 纯文本与窄屏 | `<script>` / `<img onerror>` 只作为文本显示，不注入节点、不执行；375 × 800 无横向溢出 | 同上 + `novel-plot-view.test.ts` |
+| AT-WF-311 | 真实闭环 | 真实 web + `mock-plot` Worker：Concept → World → Characters → Plot 全字段展示（前提 / 冲突 / 赌注 / 转折 / 高潮 / 收束 / 支线 / 伏笔 / 问题 / 版本 / 来源），批准后 run 结束 | `e2e/novel-plot-flow.spec.ts` |
+| AT-WF-312 | 退回与并发 | 退回后新 revision v2 再确认与批准；双击 / 同时点批准退回只发一个 decision；409 / stale 提示后重读五路再批准成功 | 同上 |
+| AT-WF-313 | parser 拒绝与名称解析 | ordinal 非连续、第 11 个转折、悬空 characterKey 均显示局部错误且不回显原始内容；合法 characterKey 解析为人物名，界面不回显原始 key（未知 key 回退「未知角色」由单测覆盖） | 同上 |
+| AT-WF-314 | 迁移与测试数 | **不新增 migration**：空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；workflow **670**、web **597**（新增 31）、worker 66、全量 **1585**；五段浏览器 E2E **210**（196 + 14 `@plot`）；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
+| AT-WF-315 | 边界 | 不改 Server / Coordinator / Runtime / API / 表结构；不生成 Work、章节 / 分卷 / 全书大纲、Story Bible 或正式 Entity；不引入新依赖；不推送远端 | 代码审查 + `git diff` |

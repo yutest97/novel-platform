@@ -3367,6 +3367,73 @@ finish           → finish
 - 作者决策继续使用 `POST /api/novel-runs/:runId/artifacts/:artifactId/decision`，
   请求体只允许 `{ expectedVersion, revisionNo, decision }`，服务端识别四类候选。
 
+### 36.19 C1-B-B3-C：Plot 候选 UI 与浏览器 E2E
+
+**前端 API 与严格解析**
+
+- `apps/web/src/lib/api.ts` 新增 Plot 段：`ChapterPlotArtifact` /
+  `ChapterPlotContent` / `ChapterPlotDecisionResult` 等类型、`parseChapterPlotContent`、
+  `parseChapterPlotArtifact`、`parseChapterPlotDecisionResult`、`fetchPlotArtifact`、
+  `decidePlotArtifact`；
+- DTO 只接受 12 个白名单字段；`currentRevision === revisionNo`、
+  `schemaVersion = plot@1.0.0`、`sourceAgent = novel.plot`、UUID / 时间戳合法；
+  `approved / rejected` 必须与 decision 值自洽，`draft / pending_approval` 必须无 decision；
+- content 只接受 `premise / centralConflict / stakes / turningPoints / climax /
+  resolution / subplots / foreshadowing / openQuestions`；
+- turningPoints 3..10，ordinal 为整数且从 1 连续递增；subplots 0..6、
+  foreshadowing 0..10、openQuestions 0..6；所有文本 trim 非空并受长度上限
+  （前提 / 冲突 / 赌注 / 高潮 / 收束 300，转折 title 80 / description 400 /
+  intendedChange 300，支线 title 80 / description 300 / payoff 300，
+  伏笔 label 60 / setupHint 300 / plannedPayoff 300）；
+- characterKeys 1..6、合法 slug、去重，并必须命中页面传入的当前 approved
+  Characters 真实 key；悬空 key 直接拒绝；
+- 畸形 DTO / content 统一收敛 `ApiError('INTERNAL_ERROR', 500)`，不回显原始内容；
+  404 保留 `NOVEL_ARTIFACT_NOT_FOUND`；决定请求体只有
+  `{ expectedVersion, revisionNo, decision }`，不发送 `artifactType`。
+
+**`novel-plot-view.ts` 展示策略**
+
+- 四状态标签 / 说明、`PLOT_WAITING_NOTICE`、`版本 vN · revision N`、
+  `基于人物候选版本 vN`、批准 / 退回提示；
+- `shouldLoadPlotArtifact` 只认 Characters `approved`；
+- `canDecidePlotArtifact` 必须同时满足 run `waiting_approval` 与 Plot
+  `pending_approval`；
+- 404 / 冲突码判定、旧序号判定、转折按 ordinal 升序稳定排序；
+- `resolvePlotCharacterName` 用当前 Characters 解析人物名，未知 key 返回
+  「未知角色」；`matchesApprovedCharacters` 同时比较 artifactId 与 revisionNo。
+
+**`/novel-runs/[runId]` Plot 卡**
+
+- run / Concept / World / Characters / Plot 五路独立单调序号 + AbortController；
+  任何一路序号被替换都整体丢弃旧响应；
+- Concept / World / Characters 任一未 approved、缺失或读取 404 时，作废在途
+  Plot 请求并清空 Plot 状态；
+- Characters approved 才请求 Plot；Plot 与当前 Characters 的
+  artifactId + revisionNo 不匹配时不展示；
+- 展示：状态、说明、人物来源、前提、核心冲突、赌注、转折（序号 / 标题 / 描述 /
+  预期改变 / 涉及人物名）、高潮、收束、支线（标题 / 描述 / 回收 / 涉及人物）、
+  伏笔（标签 / 铺垫 / 计划回收）、待解答问题、版本、决定时间；
+- 批准 / 退回按钮只在 run `waiting_approval` + Plot `pending_approval` 出现；
+  run 未到确认点时显示等待说明；
+- 同候选双击 / 同时点两个按钮由 in-flight ref 保证只发一个请求；
+  409 / stale 提示后触发五路重读；404 为信息态；读取失败保留已有候选；
+- 页面隐藏暂停全部请求，恢复可见立即补一次；所有 Plot 文本按纯文本渲染。
+
+**测试与编排**
+
+- 单测：`apps/web/test/novel-plot-client.test.ts`（17）、
+  `novel-plot-view.test.ts`（14）；
+- E2E：`apps/web/e2e/novel-plot-flow.spec.ts` 14 条 `@plot`（真实批准 /
+  退回 v2 / 双击去重 / 409 重读五路 / 404 / 局部失败保留 / XSS / 隐藏暂停 /
+  迟到旧 Plot + run / 375 窄屏 / Characters 未批准不请求 / 按钮门禁 /
+  名称解析 / parser 拒绝）；
+- 编排扩为五段 `.tmp/run-e2e-b3c.ps1`：
+  `mock-questions`（排除 `@concept|@world|@characters|@plot`）、
+  `mock-concept`、`mock-world`、`mock-characters`、`mock-plot`；
+- 不改 Server / Coordinator / Runtime / ToolWorkflow / API / 表结构 / Worker；
+- **未做**：Work 绑定、全书 / 分卷 / 章节大纲、Story Bible / Entity 写回、
+  RAG / 图谱、推送远端。
+
 **位置**
 
 - Coordinator：`packages/workflow/src/novel/coordinator-agent.ts`；

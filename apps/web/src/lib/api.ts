@@ -2591,3 +2591,496 @@ export async function decideCharactersArtifact(
     throw error;
   }
 }
+
+/* -------------------------------------------- Plot 候选（C1-B-B3-C） */
+
+/** Plot 候选状态（与 `novel_artifacts` 状态机一致）。 */
+export type ChapterPlotStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected';
+
+const CHAPTER_PLOT_STATUSES: readonly ChapterPlotStatus[] = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+];
+
+export type ChapterPlotDecisionValue = 'approved' | 'rejected';
+
+export interface ChapterPlotTurningPoint {
+  readonly ordinal: number;
+  readonly title: string;
+  readonly description: string;
+  readonly characterKeys: readonly string[];
+  readonly intendedChange: string;
+}
+
+export interface ChapterPlotSubplot {
+  readonly title: string;
+  readonly description: string;
+  readonly characterKeys: readonly string[];
+  readonly payoff: string;
+}
+
+export interface ChapterPlotForeshadowing {
+  readonly label: string;
+  readonly setupHint: string;
+  readonly plannedPayoff: string;
+}
+
+/** Plot Agent 的结构化内容（与 `NOVEL_PLOT_OUTPUT_SCHEMA` 一致）。 */
+export interface ChapterPlotContent {
+  readonly premise: string;
+  readonly centralConflict: string;
+  readonly stakes: string;
+  readonly turningPoints: readonly ChapterPlotTurningPoint[];
+  readonly climax: string;
+  readonly resolution: string;
+  readonly subplots: readonly ChapterPlotSubplot[];
+  readonly foreshadowing: readonly ChapterPlotForeshadowing[];
+  readonly openQuestions: readonly string[];
+}
+
+export interface ChapterPlotDecision {
+  readonly value: ChapterPlotDecisionValue;
+  readonly decidedAt: string;
+}
+
+/** GET /api/novel-runs/:runId/artifacts/plot 的只读 DTO。 */
+export interface ChapterPlotArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: ChapterPlotStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: ChapterPlotContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly charactersArtifactId: string;
+  readonly charactersRevisionNo: number;
+  readonly decision: ChapterPlotDecision | null;
+}
+
+/** POST decision 的成功响应（与通用 decision 契约一致）。 */
+export interface ChapterPlotDecisionResult {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly revisionNo: number;
+  readonly decision: ChapterPlotDecisionValue;
+  readonly status: ChapterPlotStatus;
+  readonly decidedAt: string;
+  readonly runVersion: number;
+  readonly deduplicated: boolean;
+}
+
+const PLOT_SCHEMA_VERSION = 'plot@1.0.0';
+const PLOT_SOURCE_AGENT = 'novel.plot';
+const PLOT_TEXT_LIMITS = {
+  premise: 300,
+  centralConflict: 300,
+  stakes: 300,
+  climax: 300,
+  resolution: 300,
+  openQuestion: 300,
+  turningTitle: 80,
+  turningDescription: 400,
+  turningChange: 300,
+  subplotTitle: 80,
+  subplotDescription: 300,
+  subplotPayoff: 300,
+  foreshadowingLabel: 60,
+  foreshadowingSetup: 300,
+  foreshadowingPayoff: 300,
+} as const;
+const PLOT_MIN_TURNING_POINTS = 3;
+const PLOT_MAX_TURNING_POINTS = 10;
+const PLOT_MAX_SUBPLOTS = 6;
+const PLOT_MAX_FORESHADOWING = 10;
+const PLOT_MAX_OPEN_QUESTIONS = 6;
+const PLOT_MAX_CHARACTER_KEYS = 6;
+
+class PlotPayloadError extends Error {
+  constructor() {
+    super('Plot 候选响应不合法');
+    this.name = 'PlotPayloadError';
+  }
+}
+
+function plotFail(): never {
+  throw new PlotPayloadError();
+}
+
+function plotObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    plotFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      plotFail();
+    }
+  }
+  return raw;
+}
+
+function plotText(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > maxLength) {
+    plotFail();
+  }
+  return value;
+}
+
+function plotInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    plotFail();
+  }
+  return value;
+}
+
+function plotUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    plotFail();
+  }
+  return value;
+}
+
+function plotTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 64 || Number.isNaN(Date.parse(value))) {
+    plotFail();
+  }
+  return value;
+}
+
+function isPlotStatus(value: unknown): value is ChapterPlotStatus {
+  return typeof value === 'string' && (CHAPTER_PLOT_STATUSES as readonly string[]).includes(value);
+}
+
+/**
+ * 解析 characterKeys：1..6、合法 slug、去重，并必须引用当前已批准 Characters 的真实 key。
+ *
+ * 该集合由页面从当前展示的 approved Characters 候选装配；空集合表示没有可引用人物，
+ * 任何 key 都会被拒绝（服务端本身也会做同样的校验）。
+ */
+function parsePlotCharacterKeys(
+  value: unknown,
+  approvedCharacterKeys: ReadonlySet<string>,
+): readonly string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > PLOT_MAX_CHARACTER_KEYS) {
+    plotFail();
+  }
+  const keys: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !CHARACTER_KEY_PATTERN.test(item)) {
+      plotFail();
+    }
+    if (keys.includes(item)) {
+      plotFail();
+    }
+    if (!approvedCharacterKeys.has(item)) {
+      plotFail();
+    }
+    keys.push(item);
+  }
+  return keys;
+}
+
+function parsePlotTurningPoint(
+  value: unknown,
+  index: number,
+  approvedCharacterKeys: ReadonlySet<string>,
+): ChapterPlotTurningPoint {
+  const raw = plotObject(value, [
+    'ordinal',
+    'title',
+    'description',
+    'characterKeys',
+    'intendedChange',
+  ]);
+  const ordinal = plotInteger(raw['ordinal']);
+  // ordinal 必须从 1 连续递增：3..10 个转折，第 i 项的 ordinal 必须等于 i + 1。
+  if (ordinal !== index + 1) {
+    plotFail();
+  }
+  return {
+    ordinal,
+    title: plotText(raw['title'], PLOT_TEXT_LIMITS.turningTitle),
+    description: plotText(raw['description'], PLOT_TEXT_LIMITS.turningDescription),
+    characterKeys: parsePlotCharacterKeys(raw['characterKeys'], approvedCharacterKeys),
+    intendedChange: plotText(raw['intendedChange'], PLOT_TEXT_LIMITS.turningChange),
+  };
+}
+
+function parsePlotSubplot(
+  value: unknown,
+  approvedCharacterKeys: ReadonlySet<string>,
+): ChapterPlotSubplot {
+  const raw = plotObject(value, ['title', 'description', 'characterKeys', 'payoff']);
+  return {
+    title: plotText(raw['title'], PLOT_TEXT_LIMITS.subplotTitle),
+    description: plotText(raw['description'], PLOT_TEXT_LIMITS.subplotDescription),
+    characterKeys: parsePlotCharacterKeys(raw['characterKeys'], approvedCharacterKeys),
+    payoff: plotText(raw['payoff'], PLOT_TEXT_LIMITS.subplotPayoff),
+  };
+}
+
+function parsePlotForeshadowing(value: unknown): ChapterPlotForeshadowing {
+  const raw = plotObject(value, ['label', 'setupHint', 'plannedPayoff']);
+  return {
+    label: plotText(raw['label'], PLOT_TEXT_LIMITS.foreshadowingLabel),
+    setupHint: plotText(raw['setupHint'], PLOT_TEXT_LIMITS.foreshadowingSetup),
+    plannedPayoff: plotText(raw['plannedPayoff'], PLOT_TEXT_LIMITS.foreshadowingPayoff),
+  };
+}
+
+function parsePlotStringArray(
+  value: unknown,
+  maxItems: number,
+  maxChars: number,
+): readonly string[] {
+  if (!Array.isArray(value) || value.length > maxItems) {
+    plotFail();
+  }
+  return value.map((item) => plotText(item, maxChars));
+}
+
+/**
+ * 严格解析 Plot 内容：数量、类型、长度、ordinal 连续性与 characterKeys 引用都校验。
+ */
+export function parseChapterPlotContent(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+): ChapterPlotContent {
+  const raw = plotObject(value, [
+    'premise',
+    'centralConflict',
+    'stakes',
+    'turningPoints',
+    'climax',
+    'resolution',
+    'subplots',
+    'foreshadowing',
+    'openQuestions',
+  ]);
+  const approvedKeys = new Set(approvedCharacterKeys);
+
+  const turningPoints = raw['turningPoints'];
+  if (
+    !Array.isArray(turningPoints) ||
+    turningPoints.length < PLOT_MIN_TURNING_POINTS ||
+    turningPoints.length > PLOT_MAX_TURNING_POINTS
+  ) {
+    plotFail();
+  }
+
+  const subplots = raw['subplots'];
+  if (!Array.isArray(subplots) || subplots.length > PLOT_MAX_SUBPLOTS) {
+    plotFail();
+  }
+
+  const foreshadowing = raw['foreshadowing'];
+  if (!Array.isArray(foreshadowing) || foreshadowing.length > PLOT_MAX_FORESHADOWING) {
+    plotFail();
+  }
+
+  return {
+    premise: plotText(raw['premise'], PLOT_TEXT_LIMITS.premise),
+    centralConflict: plotText(raw['centralConflict'], PLOT_TEXT_LIMITS.centralConflict),
+    stakes: plotText(raw['stakes'], PLOT_TEXT_LIMITS.stakes),
+    turningPoints: turningPoints.map((item, index) =>
+      parsePlotTurningPoint(item, index, approvedKeys),
+    ),
+    climax: plotText(raw['climax'], PLOT_TEXT_LIMITS.climax),
+    resolution: plotText(raw['resolution'], PLOT_TEXT_LIMITS.resolution),
+    subplots: subplots.map((item) => parsePlotSubplot(item, approvedKeys)),
+    foreshadowing: foreshadowing.map((item) => parsePlotForeshadowing(item)),
+    openQuestions: parsePlotStringArray(
+      raw['openQuestions'],
+      PLOT_MAX_OPEN_QUESTIONS,
+      PLOT_TEXT_LIMITS.openQuestion,
+    ),
+  };
+}
+
+function parsePlotDecision(value: unknown): ChapterPlotDecision | null {
+  if (value === null) {
+    return null;
+  }
+  const raw = plotObject(value, ['value', 'decidedAt']);
+  if (!isDecisionValue(raw['value'])) {
+    plotFail();
+  }
+  return {
+    value: raw['value'],
+    decidedAt: plotTimestamp(raw['decidedAt']),
+  };
+}
+
+/**
+ * 严格解析 GET DTO（12 字段）。
+ *
+ * 除字段形状外校验状态枚举、`currentRevision === revisionNo`、固定 schema /
+ * source agent、approved / rejected 与 decision 自洽、三个 UUID、
+ * characters 依赖版本、decidedAt 与无未知字段。
+ */
+export function parseChapterPlotArtifact(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+): ChapterPlotArtifact {
+  const raw = plotObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'charactersArtifactId',
+    'charactersRevisionNo',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isPlotStatus(status)) {
+    plotFail();
+  }
+  const currentRevision = plotInteger(raw['currentRevision']);
+  const revisionNo = plotInteger(raw['revisionNo']);
+  if (revisionNo !== currentRevision) {
+    plotFail();
+  }
+  const schemaVersion = plotText(raw['schemaVersion'], 64);
+  if (schemaVersion !== PLOT_SCHEMA_VERSION) {
+    plotFail();
+  }
+  const sourceAgent = plotText(raw['sourceAgent'], 64);
+  if (sourceAgent !== PLOT_SOURCE_AGENT) {
+    plotFail();
+  }
+  const decision = parsePlotDecision(raw['decision']);
+  if (status === 'approved') {
+    if (decision === null || decision.value !== 'approved') {
+      plotFail();
+    }
+  } else if (status === 'rejected') {
+    if (decision === null || decision.value !== 'rejected') {
+      plotFail();
+    }
+  } else if (decision !== null) {
+    plotFail();
+  }
+
+  return {
+    artifactId: plotUuid(raw['artifactId']),
+    runId: plotUuid(raw['runId']),
+    status,
+    currentRevision,
+    revisionNo,
+    schemaVersion,
+    content: parseChapterPlotContent(raw['content'], approvedCharacterKeys),
+    sourceAgent,
+    sourceAgentVersion: plotText(raw['sourceAgentVersion'], 64),
+    charactersArtifactId: plotUuid(raw['charactersArtifactId']),
+    charactersRevisionNo: plotInteger(raw['charactersRevisionNo']),
+    decision,
+  };
+}
+
+/** 严格解析 Plot decision 成功响应。 */
+export function parseChapterPlotDecisionResult(value: unknown): ChapterPlotDecisionResult {
+  const raw = plotObject(value, [
+    'artifactId',
+    'runId',
+    'revisionNo',
+    'decision',
+    'status',
+    'decidedAt',
+    'runVersion',
+    'deduplicated',
+  ]);
+  const decision = raw['decision'];
+  if (!isDecisionValue(decision)) {
+    plotFail();
+  }
+  const status = raw['status'];
+  if (!isPlotStatus(status) || status !== decision) {
+    plotFail();
+  }
+  if (typeof raw['deduplicated'] !== 'boolean') {
+    plotFail();
+  }
+  return {
+    artifactId: plotUuid(raw['artifactId']),
+    runId: plotUuid(raw['runId']),
+    revisionNo: plotInteger(raw['revisionNo']),
+    decision,
+    status,
+    decidedAt: plotTimestamp(raw['decidedAt']),
+    runVersion: plotInteger(raw['runVersion']),
+    deduplicated: raw['deduplicated'],
+  };
+}
+
+/**
+ * 读取当前作者的 Plot 候选（404 保留 `NOVEL_ARTIFACT_NOT_FOUND`）。
+ *
+ * `approvedCharacterKeys` 来自页面当前展示的已批准 Characters，用于校验
+ * characterKeys 不悬空；它不是 HTTP 参数，也不会写入 URL。
+ */
+export async function fetchPlotArtifact(
+  runId: string,
+  input: {
+    readonly approvedCharacterKeys: readonly string[];
+    readonly signal?: AbortSignal;
+  },
+): Promise<ChapterPlotArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/plot`,
+    input.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: input.signal },
+  );
+  try {
+    return parseChapterPlotArtifact(body, input.approvedCharacterKeys);
+  } catch (error) {
+    if (error instanceof PlotPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/**
+ * 批准 / 退回当前 Plot revision（请求体只有三个字段，不发送 `artifactType`）。
+ */
+export async function decidePlotArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: ChapterPlotDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ChapterPlotDecisionResult> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(
+      artifactId,
+    )}/decision`,
+    {
+      method: 'POST',
+      body: {
+        expectedVersion: input.expectedVersion,
+        revisionNo: input.revisionNo,
+        decision: input.decision,
+      },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  try {
+    return parseChapterPlotDecisionResult(body);
+  } catch (error) {
+    if (error instanceof PlotPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}

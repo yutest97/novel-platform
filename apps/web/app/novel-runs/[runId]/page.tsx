@@ -2,12 +2,12 @@
 
 /**
  * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）+ 世界观候选确认（C1-B-B1-B2）
- * + 人物候选确认（C1-B-B2-C）。
+ * + 人物候选确认（C1-B-B2-C）+ Plot 候选确认（C1-B-B3-C）。
  *
  * 行为边界：
  * - 轮询节奏 1s → 2s → 5s；页面隐藏时暂停，重新可见时立即刷新并重置退避；
- * - run / Concept / World / Characters 使用**各自独立的单调序号 + AbortController**：
- *   旧响应晚返回不得覆盖新 run / 新 revision / 新 World / 新 Characters 候选；
+ * - run / Concept / World / Characters / Plot 使用**各自独立的单调序号 +
+ *   AbortController**：旧响应晚返回不得覆盖新 run / 新 revision / 新候选；
  * - 回答 / 决策提交使用服务端 `version` 与 `revisionNo` 乐观并发：
  *   冲突只提示并重新拉取，不用本地输入覆盖服务端状态；
  * - 决策按钮只在 run `waiting_approval` + 候选 `pending_approval` 时出现；
@@ -25,10 +25,12 @@ import {
   cancelNovelRun,
   decideCharactersArtifact,
   decideConceptArtifact,
+  decidePlotArtifact,
   decideWorldArtifact,
   fetchCharactersArtifact,
   fetchConceptArtifact,
   fetchNovelRun,
+  fetchPlotArtifact,
   fetchWorldArtifact,
   formatDateTime,
   messageOf,
@@ -37,6 +39,8 @@ import {
   type ChapterCharactersDecisionValue,
   type ChapterConceptArtifact,
   type ChapterConceptDecisionValue,
+  type ChapterPlotArtifact,
+  type ChapterPlotDecisionValue,
   type ChapterWorldArtifact,
   type ChapterWorldDecisionValue,
   type NovelRunView,
@@ -80,6 +84,22 @@ import {
   worldStatusNotice,
   worldVersionText,
 } from '@/lib/novel-world-view';
+import {
+  PLOT_WAITING_NOTICE,
+  canDecidePlotArtifact,
+  isPlotDecisionConflict,
+  isPlotMissingError,
+  isStalePlotResponse,
+  matchesApprovedCharacters,
+  plotCharactersProvenanceText,
+  plotDecisionNotice,
+  plotStatusLabel,
+  plotStatusNotice,
+  plotVersionText,
+  resolvePlotCharacterName,
+  shouldLoadPlotArtifact,
+  sortPlotTurningPoints,
+} from '@/lib/novel-plot-view';
 import {
   canCancelNovelRun,
   isPageHidden,
@@ -125,6 +145,11 @@ export default function NovelRunPage(): React.ReactElement {
   const [charactersError, setCharactersError] = useState('');
   const charactersLoadedRef = useRef(false);
 
+  const [plot, setPlot] = useState<ChapterPlotArtifact | null>(null);
+  const [plotLoading, setPlotLoading] = useState(false);
+  const [plotError, setPlotError] = useState('');
+  const plotLoadedRef = useRef(false);
+
   const [deciding, setDeciding] = useState<ChapterConceptDecisionValue | null>(null);
   const [decisionError, setDecisionError] = useState('');
   const decisionInFlightRef = useRef(false);
@@ -137,6 +162,10 @@ export default function NovelRunPage(): React.ReactElement {
     useState<ChapterCharactersDecisionValue | null>(null);
   const [charactersDecisionError, setCharactersDecisionError] = useState('');
   const charactersDecisionInFlightRef = useRef(false);
+
+  const [plotDeciding, setPlotDeciding] = useState<ChapterPlotDecisionValue | null>(null);
+  const [plotDecisionError, setPlotDecisionError] = useState('');
+  const plotDecisionInFlightRef = useRef(false);
 
   const [answer, setAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -158,6 +187,7 @@ export default function NovelRunPage(): React.ReactElement {
     let artifactController: AbortController | null = null;
     let worldController: AbortController | null = null;
     let charactersController: AbortController | null = null;
+    let plotController: AbortController | null = null;
     let attempt = 0;
     /** run 请求序号。 */
     let seq = 0;
@@ -167,6 +197,8 @@ export default function NovelRunPage(): React.ReactElement {
     let worldSeq = 0;
     /** Characters 请求序号：与前三者独立，旧 Characters 响应不能覆盖新候选。 */
     let charactersSeq = 0;
+    /** Plot 请求序号：与 run / Concept / World / Characters 独立。 */
+    let plotSeq = 0;
 
     const invalidateWorld = (): void => {
       worldController?.abort();
@@ -176,6 +208,11 @@ export default function NovelRunPage(): React.ReactElement {
     const invalidateCharacters = (): void => {
       charactersController?.abort();
       charactersSeq += 1;
+    };
+
+    const invalidatePlot = (): void => {
+      plotController?.abort();
+      plotSeq += 1;
     };
 
     const clearTimer = (): void => {
@@ -237,11 +274,15 @@ export default function NovelRunPage(): React.ReactElement {
         if (shouldLoadCharactersArtifact(artifact.status)) {
           void readCharacters(runSeq, artifactSeqAtRead, currentWorld, artifact);
         } else {
-          // 世界观未批准：作废在途人物请求，不用旧候选填充。
+          // 世界观未批准：作废在途人物 / Plot 请求，不用旧候选填充。
           invalidateCharacters();
           setCharactersLoading(false);
           setCharacters(null);
           setCharactersError('');
+          invalidatePlot();
+          setPlotLoading(false);
+          setPlot(null);
+          setPlotError('');
         }
       } catch (error) {
         if (
@@ -267,6 +308,10 @@ export default function NovelRunPage(): React.ReactElement {
           setCharactersLoading(false);
           setCharacters(null);
           setCharactersError('');
+          invalidatePlot();
+          setPlotLoading(false);
+          setPlot(null);
+          setPlotError('');
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
@@ -311,6 +356,15 @@ export default function NovelRunPage(): React.ReactElement {
         setCharactersError('');
         charactersLoadedRef.current = true;
         setCharactersLoading(false);
+        if (shouldLoadPlotArtifact(artifact.status)) {
+          void readPlot(runSeq, artifactSeqAtRead, worldSeqAtRead, currentCharacters, artifact);
+        } else {
+          // 人物未批准：作废在途 Plot 请求，不用旧候选填充。
+          invalidatePlot();
+          setPlotLoading(false);
+          setPlot(null);
+          setPlotError('');
+        }
       } catch (error) {
         if (
           disposed ||
@@ -332,10 +386,85 @@ export default function NovelRunPage(): React.ReactElement {
         if (isCharactersMissingError(error)) {
           setCharacters(null);
           setCharactersError('');
+          invalidatePlot();
+          setPlotLoading(false);
+          setPlot(null);
+          setPlotError('');
           return;
         }
         // 读取失败不清空已加载角色候选：保留上一次成功内容，只显示局部错误。
         setCharactersError(messageOf(error));
+      }
+    };
+
+    const readPlot = async (
+      runSeq: number,
+      artifactSeqAtRead: number,
+      worldSeqAtRead: number,
+      charactersSeqAtRead: number,
+      charactersView: ChapterCharactersArtifact,
+    ): Promise<void> => {
+      if (isPageHidden()) {
+        return;
+      }
+      plotController?.abort();
+      const currentPlot = ++plotSeq;
+      plotController = new AbortController();
+      if (!plotLoadedRef.current) {
+        setPlotLoading(true);
+      }
+      try {
+        const artifact = await fetchPlotArtifact(runId, {
+          approvedCharacterKeys: charactersView.content.characters.map(
+            (character) => character.characterKey,
+          ),
+          signal: plotController.signal,
+        });
+        // 五路序号判定：Plot、run、Concept、World、Characters 任一被替换都整体丢弃。
+        if (
+          disposed ||
+          isStalePlotResponse(currentPlot, plotSeq) ||
+          isStaleResponse(runSeq, seq) ||
+          isStaleResponse(artifactSeqAtRead, artifactSeq) ||
+          isStalePlotResponse(worldSeqAtRead, worldSeq) ||
+          isStalePlotResponse(charactersSeqAtRead, charactersSeq)
+        ) {
+          return;
+        }
+        // Plot 必须依赖当前展示的已批准 Characters 版本，不能展示旧依赖的候选。
+        if (!matchesApprovedCharacters(artifact, charactersView)) {
+          return;
+        }
+        setPlot(artifact);
+        setPlotError('');
+        plotLoadedRef.current = true;
+        setPlotLoading(false);
+      } catch (error) {
+        if (
+          disposed ||
+          isStalePlotResponse(currentPlot, plotSeq) ||
+          isStaleResponse(runSeq, seq) ||
+          isStaleResponse(artifactSeqAtRead, artifactSeq) ||
+          isStalePlotResponse(worldSeqAtRead, worldSeq) ||
+          isStalePlotResponse(charactersSeqAtRead, charactersSeq)
+        ) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        plotLoadedRef.current = true;
+        setPlotLoading(false);
+        if (isPlotMissingError(error)) {
+          setPlot(null);
+          setPlotError('');
+          return;
+        }
+        // 读取失败不清空已加载 Plot 候选：保留上一次成功内容，只显示局部错误。
+        setPlotError(messageOf(error));
       }
     };
 
@@ -372,6 +501,10 @@ export default function NovelRunPage(): React.ReactElement {
           setCharactersLoading(false);
           setCharacters(null);
           setCharactersError('');
+          invalidatePlot();
+          setPlotLoading(false);
+          setPlot(null);
+          setPlotError('');
         }
       } catch (error) {
         if (disposed || isStaleResponse(currentArtifact, artifactSeq)) {
@@ -394,6 +527,10 @@ export default function NovelRunPage(): React.ReactElement {
           setCharactersLoading(false);
           setCharacters(null);
           setCharactersError('');
+          invalidatePlot();
+          setPlotLoading(false);
+          setPlot(null);
+          setPlotError('');
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
@@ -411,6 +548,7 @@ export default function NovelRunPage(): React.ReactElement {
       artifactController?.abort();
       invalidateWorld();
       invalidateCharacters();
+      invalidatePlot();
       const current = ++seq;
       // 新一轮 run 读取开始即作废旧 artifact 在途请求。
       artifactSeq += 1;
@@ -450,7 +588,7 @@ export default function NovelRunPage(): React.ReactElement {
         clearTimer();
         return;
       }
-      // 恢复可见：立即拉取一次（run + concept + world + characters），并重置 1s → 2s → 5s 退避。
+      // 恢复可见：立即拉取一次（run + concept + world + characters + plot），并重置 1s → 2s → 5s 退避。
       attempt = 0;
       void tick();
     };
@@ -463,10 +601,12 @@ export default function NovelRunPage(): React.ReactElement {
       artifactSeq += 1;
       worldSeq += 1;
       charactersSeq += 1;
+      plotSeq += 1;
       runController?.abort();
       artifactController?.abort();
       worldController?.abort();
       charactersController?.abort();
+      plotController?.abort();
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -667,6 +807,51 @@ export default function NovelRunPage(): React.ReactElement {
     }
   };
 
+  const handlePlotDecision = async (decision: ChapterPlotDecisionValue): Promise<void> => {
+    if (run === null || plot === null || plotDeciding !== null || plotDecisionInFlightRef.current) {
+      return;
+    }
+    if (!canDecidePlotArtifact(run.status, plot)) {
+      return;
+    }
+
+    plotDecisionInFlightRef.current = true;
+    setPlotDeciding(decision);
+    setPlotDecisionError('');
+    setNotice('');
+    try {
+      const result = await decidePlotArtifact(runId, plot.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: plot.revisionNo,
+        decision,
+      });
+      // 只更新状态 / 决定字段，不覆盖其它候选内容；随后由轮询重读服务端事实。
+      setPlot((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(plotDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setPlotDecisionError(messageOf(error));
+      if (isPlotDecisionConflict(error)) {
+        // 409 / stale：提示后重新读取 run + concept + world + characters + plot。
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      plotDecisionInFlightRef.current = false;
+      setPlotDeciding(null);
+    }
+  };
+
   const handleCancel = async (): Promise<void> => {
     if (run === null || cancelling || cancelInFlightRef.current) {
       return;
@@ -711,6 +896,8 @@ export default function NovelRunPage(): React.ReactElement {
   const worldApproved = world !== null && shouldLoadCharactersArtifact(world.status);
   const canDecideCharacters =
     run !== null && characters !== null && canDecideCharactersArtifact(run.status, characters);
+  const charactersApproved = characters !== null && shouldLoadPlotArtifact(characters.status);
+  const canDecidePlot = run !== null && plot !== null && canDecidePlotArtifact(run.status, plot);
 
   return (
     <main className="page">
@@ -1303,6 +1490,269 @@ export default function NovelRunPage(): React.ReactElement {
                   {charactersDecisionError === '' ? null : (
                     <p className="error" role="alert" data-testid="novel-characters-decision-error">
                       {charactersDecisionError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {worldApproved && !charactersApproved ? (
+            <p className="hint" role="status" data-testid="novel-plot-waiting">
+              {PLOT_WAITING_NOTICE}
+            </p>
+          ) : null}
+
+          {charactersApproved ? (
+            <section className="card" data-testid="novel-plot-card">
+              <h2>Plot 候选</h2>
+              {plotLoading ? (
+                <p className="hint" role="status" data-testid="novel-plot-loading">
+                  正在读取 Plot 候选…
+                </p>
+              ) : null}
+
+              {plotError === '' ? null : (
+                <>
+                  <p className="error" role="alert" data-testid="novel-plot-error">
+                    {plotError}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setPollNonce((value) => value + 1);
+                    }}
+                    data-testid="novel-plot-retry"
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
+
+              {plot === null ? (
+                plotLoading || plotError !== '' ? null : (
+                  <p className="hint" data-testid="novel-plot-empty">
+                    还没有 Plot 候选
+                  </p>
+                )
+              ) : (
+                <div data-testid="novel-plot-detail">
+                  <p data-testid="novel-plot-status">{plotStatusLabel(plot.status)}</p>
+                  <p className="hint" data-testid="novel-plot-status-notice">
+                    {plotStatusNotice(plot.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-plot-characters-provenance">
+                    {plotCharactersProvenanceText(plot)}
+                  </p>
+
+                  <p>
+                    <strong>故事前提：</strong>
+                    <span data-testid="novel-plot-premise" style={PLAIN_TEXT_STYLE}>
+                      {plot.content.premise}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>核心冲突：</strong>
+                    <span data-testid="novel-plot-central-conflict" style={PLAIN_TEXT_STYLE}>
+                      {plot.content.centralConflict}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>赌注：</strong>
+                    <span data-testid="novel-plot-stakes" style={PLAIN_TEXT_STYLE}>
+                      {plot.content.stakes}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-plot-turning-points">
+                    <strong>转折点：</strong>
+                    {sortPlotTurningPoints(plot.content.turningPoints).map((point) => (
+                      <article
+                        key={point.ordinal}
+                        className="card"
+                        data-testid="novel-plot-turning-point"
+                      >
+                        <p className="hint" data-testid="novel-plot-turning-ordinal">
+                          第 {point.ordinal} 个转折
+                        </p>
+                        <h3 data-testid="novel-plot-turning-title" style={PLAIN_TEXT_STYLE}>
+                          {point.title}
+                        </h3>
+                        <p data-testid="novel-plot-turning-description" style={PLAIN_TEXT_STYLE}>
+                          {point.description}
+                        </p>
+                        <p>
+                          <strong>预期改变：</strong>
+                          <span data-testid="novel-plot-turning-change" style={PLAIN_TEXT_STYLE}>
+                            {point.intendedChange}
+                          </span>
+                        </p>
+                        <p className="hint" data-testid="novel-plot-turning-characters">
+                          {point.characterKeys
+                            .map((key) =>
+                              resolvePlotCharacterName(
+                                key,
+                                characters === null ? [] : characters.content.characters,
+                              ),
+                            )
+                            .join('、')}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+
+                  <p>
+                    <strong>高潮：</strong>
+                    <span data-testid="novel-plot-climax" style={PLAIN_TEXT_STYLE}>
+                      {plot.content.climax}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>收束：</strong>
+                    <span data-testid="novel-plot-resolution" style={PLAIN_TEXT_STYLE}>
+                      {plot.content.resolution}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-plot-subplots">
+                    <strong>支线：</strong>
+                    {plot.content.subplots.length === 0 ? (
+                      <p className="hint" data-testid="novel-plot-subplots-empty">
+                        没有支线候选
+                      </p>
+                    ) : (
+                      plot.content.subplots.map((subplot, index) => (
+                        <article
+                          key={`${index}-${subplot.title}`}
+                          className="card"
+                          data-testid="novel-plot-subplot"
+                        >
+                          <h3 data-testid="novel-plot-subplot-title" style={PLAIN_TEXT_STYLE}>
+                            {subplot.title}
+                          </h3>
+                          <p data-testid="novel-plot-subplot-description" style={PLAIN_TEXT_STYLE}>
+                            {subplot.description}
+                          </p>
+                          <p>
+                            <strong>回收方式：</strong>
+                            <span data-testid="novel-plot-subplot-payoff" style={PLAIN_TEXT_STYLE}>
+                              {subplot.payoff}
+                            </span>
+                          </p>
+                          <p className="hint" data-testid="novel-plot-subplot-characters">
+                            {subplot.characterKeys
+                              .map((key) =>
+                                resolvePlotCharacterName(
+                                  key,
+                                  characters === null ? [] : characters.content.characters,
+                                ),
+                              )
+                              .join('、')}
+                          </p>
+                        </article>
+                      ))
+                    )}
+                  </div>
+
+                  <div data-testid="novel-plot-foreshadowing">
+                    <strong>伏笔：</strong>
+                    {plot.content.foreshadowing.length === 0 ? (
+                      <p className="hint" data-testid="novel-plot-foreshadowing-empty">
+                        没有伏笔候选
+                      </p>
+                    ) : (
+                      plot.content.foreshadowing.map((item, index) => (
+                        <article
+                          key={`${index}-${item.label}`}
+                          className="card"
+                          data-testid="novel-plot-foreshadowing-item"
+                        >
+                          <h3 data-testid="novel-plot-foreshadowing-label" style={PLAIN_TEXT_STYLE}>
+                            {item.label}
+                          </h3>
+                          <p data-testid="novel-plot-foreshadowing-setup" style={PLAIN_TEXT_STYLE}>
+                            {item.setupHint}
+                          </p>
+                          <p>
+                            <strong>计划回收：</strong>
+                            <span
+                              data-testid="novel-plot-foreshadowing-payoff"
+                              style={PLAIN_TEXT_STYLE}
+                            >
+                              {item.plannedPayoff}
+                            </span>
+                          </p>
+                        </article>
+                      ))
+                    )}
+                  </div>
+
+                  <div data-testid="novel-plot-open-questions">
+                    <strong>待解答问题：</strong>
+                    {plot.content.openQuestions.length === 0 ? (
+                      <p className="hint" data-testid="novel-plot-open-questions-empty">
+                        没有待解答问题
+                      </p>
+                    ) : (
+                      <ul>
+                        {plot.content.openQuestions.map((question, index) => (
+                          <li
+                            key={`${index}-${question}`}
+                            data-testid="novel-plot-open-question"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {question}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <p className="hint" data-testid="novel-plot-version">
+                    {plotVersionText(plot)}
+                  </p>
+                  {plot.decision === null ? null : (
+                    <p className="hint" data-testid="novel-plot-decided-at">
+                      决定于 {formatDateTime(plot.decision.decidedAt)}
+                    </p>
+                  )}
+                  {plot.status === 'pending_approval' && !canDecidePlot ? (
+                    <p className="hint" data-testid="novel-plot-awaiting-run">
+                      Plot 候选已就绪，等待创作流程进入确认阶段。
+                    </p>
+                  ) : null}
+
+                  {canDecidePlot ? (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void handlePlotDecision('approved');
+                        }}
+                        disabled={plotDeciding !== null}
+                        data-testid="novel-plot-approve"
+                      >
+                        {plotDeciding === 'approved' ? '提交中…' : '批准这版 Plot'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void handlePlotDecision('rejected');
+                        }}
+                        disabled={plotDeciding !== null}
+                        data-testid="novel-plot-reject"
+                      >
+                        {plotDeciding === 'rejected' ? '提交中…' : '退回重做'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {plotDecisionError === '' ? null : (
+                    <p className="error" role="alert" data-testid="novel-plot-decision-error">
+                      {plotDecisionError}
                     </p>
                   )}
                 </div>
