@@ -3502,8 +3502,9 @@ finish           → finish
   幂等返回 `deduplicated=true`；新内容首次 revision 1、退回后 revision N+1，
   且 master_outline revision 只钉 approved plot artifact id / revisionNo；
 - approved 为终态，不允许继续生成；rejected 后允许下一 revision；
-- `requestMasterOutlineApproval` / `decideMasterOutlineArtifact`：与通用
-  artifact 审批同一状态机；同决定幂等、不同决定
+- `requestMasterOutlineApproval` / `decideMasterOutlineArtifact`：复用通用 artifact
+  的状态与事务语义，但本卡**不接入** `artifact-approval.ts` / 既有 HTTP decision
+  分派；同决定幂等、不同决定
   `NOVEL_ARTIFACT_ALREADY_DECIDED`、旧 revision / 非 waiting stale、
   `expectedVersion` 冲突；批准 / 退回与 run `queued` 同事务；
 - `readMasterOutlineArtifact` / `readMasterOutlineArtifactByRun`：typed reader
@@ -3511,6 +3512,8 @@ finish           → finish
   `novel.outline.master`；异类型 id、随机 id、跨 run、跨作者统一 404；
 - 旧 Worker 晚返回：`state_version` + `current_revision` 双 fence，只保留
   脱敏遥测，不写 artifact / step / run；
-- `artifact-approval.ts` 与 `novel-mock-provider.ts` 增加 master_outline 分派；
+- 仅 `novel-mock-provider.ts` 增加 Master Outline Agent 身份分派；
+  `artifact-approval.ts` 与既有 HTTP decision route 继续只支持
+  concept / world / characters / plot，master_outline 接入留给 C1-B-C-B；
 - 不创建 Work（`workId` 恒 NULL），不写正式 Entity，不生成分卷 / 章节 /
   逐章大纲 / Story Bible，不接 Coordinator / ToolWorkflow / API / UI。

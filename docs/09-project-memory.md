@@ -11,7 +11,7 @@
   C1-B-B3-A 本地复审通过；
   C1-B-B3-B 本地复审通过；
   C1-B-B3-C 本地复审通过；
-  C1-B-C-A 本地复审通过；下一步 C1-B-C-B 分卷 / 章节大纲（待拆卡）；
+  C1-B-C-A 复审不通过，C1-B-C-A-REV-01 待修复；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -637,7 +637,7 @@
   五段 E2E **210**、空库 **19 / 29 / 27 / 87**、format / lint / typecheck /
   build 与 whitespace check 全部通过。
 
-### C1-B-C-A：Master Outline artifact、Agent 与服务层（本地复审通过）
+### C1-B-C-A：Master Outline artifact、Agent 与服务层（复审不通过，REV-01 待执行）
 
 - 新增 migration `20261109091000_c1b_c_a_master_outline_artifact`：
   `novel_artifacts_type_check` 扩展为
@@ -666,11 +666,16 @@
   `novel-mock-provider.ts` 增加 master_outline 分派；
 - 测试：`novel-master-outline-agent.test.ts`（21）、
   `novel-master-outline-service.test.ts`（23）；workflow **714**（新增 44）、
-  db 10、web 597、worker 66、全量 **1633**；五段 E2E **210** 回归不变；
+  db 10、web 597、worker 66、全量 **1629**；五段 E2E **210** 回归不变；
 - 灵敏度见 §6；
 - **未做**：Coordinator / Runtime / ToolWorkflow 接线、HTTP API、UI / 浏览器
   E2E、Work 绑定、分卷 / 章节大纲 / 逐章计划、Story Bible / 正式 Entity、
   RAG / 图谱、新表 / 新列、推送远端。
+- **Codex 本地复审不通过（2026-11-09）**：实现主体、全量 **1629**、
+  五段 E2E **210**、空库 **20 / 29 / 27 / 87**、静态检查与 build 均通过；
+  但 `artifact-approval.ts` 提前把 `master_outline` 接入既有 HTTP decision
+  分派，违反本卡“不接 HTTP API”边界；此外 docs/07、docs/09 提前声称复审通过，
+  且把全量 1629 错写为 1633。两者由 `C1-B-C-A-REV-01` 修复。
 
 ---
 
@@ -749,8 +754,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B3-A | Plot artifact 与 Agent | 本地复审通过：plot 候选域、`novel.plot` / `plot@1.0.0`、approved Characters 依赖链、确定性 Mock、服务层与 50 条单测；workflow 651 / 全量 1528 / E2E 196 |
 | C1-B-B3-B | Plot Coordinator 与 API | 本地复审通过：Coordinator 1.4 / 1.3 冻结、四链 allowedTools、`plot.generate`、通用审批、`mock-plot` 与 GET API；workflow 670 / 全量 1554 / E2E 196 |
 | C1-B-B3-C | Plot 候选 UI 与 E2E | 本地复审通过：严格 DTO / content、五路隔离、两段门禁、批准退回、404 / 局部错误、XSS / 窄屏与 14 条 `@plot` E2E；全量 1585 / E2E 210 |
-| C1-B-C | 三级大纲 | 全书 / 分卷 / 章节大纲候选与确认门禁；先拆 C1-B-C-A |
-| C1-B-C-A | Master Outline artifact 与 Agent | 本地复审通过：`master_outline` 候选域、`novel.outline.master` / `master_outline@1.0.0`、approved Plot 直接依赖 + approved 链二次校验、确定性 Mock、服务层与 44 条单测；workflow 714 / 全量 1633 / 空库 20 / E2E 210 不变 |
+| C1-B-C | 三级大纲 | 全书 / 分卷 / 章节大纲候选与确认门禁；C1-B-C-A-REV-01 待修复 |
+| C1-B-C-A | Master Outline artifact 与 Agent | 复审不通过，REV-01 待执行：候选域 / Agent / Mock / 服务层主体成立；需移除提前接入的 HTTP decision 分派并纠正文档状态 / 数字 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
@@ -827,7 +832,9 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B3-C` 本地复审通过：Plot 严格 DTO / content、五路请求隔离、
   Characters approved 门禁、批准 / 退回、409 重读五路、404 / 局部错误、XSS /
   窄屏与 14 条 `@plot` E2E；web 597、全量 1585、五段 E2E 210；
-- 当前下一步：`C1-B-C-A` Master Outline artifact 与 Agent；其后依次做
+- `C1-B-C-A` 首次复审不通过：实现主体与全量 / E2E / build 均通过，
+  但提前接入既有 HTTP decision 分派并写错复审状态 / 1629 数字；
+- 当前下一步：`C1-B-C-A-REV-01`；修复并复审通过后，再拆
   Volume / Chapter Outline、Coordinator/API/UI；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
@@ -889,14 +896,16 @@ C1-B-B3-B 卡：
 C1-B-B3-C 卡：
 `docs/tasks/C1-B-B3-C-plot-ui-e2e.md`（本地复审通过）。
 C1-B-C-A 卡：
-`docs/tasks/C1-B-C-A-master-outline-artifact-agent.md`（本地复审通过）。
+`docs/tasks/C1-B-C-A-master-outline-artifact-agent.md`（复审不通过）。
+C1-B-C-A-REV-01 卡：
+`docs/tasks/C1-B-C-A-REV-01-remove-premature-http-dispatch.md`（待执行）。
 
 当前下一步：
 
-- C1-B-C-B：分卷 / 章节大纲候选（待拆卡）。必须先有 approved `master_outline`
-  当前 revision，再按同一套 artifact / revision / decision / 服务层模式实现；
-  仍不允许未确认大纲驱动写作；
-- C1-B-C-C：Master Outline 候选 UI 与浏览器 E2E（待 C1-B-C-B 后再拆）；
+- 先执行 `C1-B-C-A-REV-01`：移除 `artifact-approval.ts` 中提前接入的
+  master_outline 分派，确保既有 HTTP decision route 在本卡阶段仍只支持
+  concept / world / characters / plot；同时纠正状态和 1629 数字；
+- REV-01 复审通过后，才拆 C1-B-C-B（分卷 / 章节大纲候选）；
 - 在 C1-B-D 之前不绑定 Work，不写回 Story Bible / 正式 Entity。
 
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
