@@ -10,7 +10,7 @@
   C1-B-B2-C 本地复审通过；
   C1-B-B3-A 本地复审通过；
   C1-B-B3-B 本地复审通过；
-  C1-B-B3-C 本地实现完成，待复审；下一步 C1-B-C 三级大纲；
+  C1-B-B3-C 本地复审通过；下一步 C1-B-C-A Master Outline artifact 与 Agent；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -593,7 +593,7 @@
   空库 19 / 29 / 27 / 87、静态检查与 build 通过；全量首跑的一次
   Plot runtime 测试抢 run 竞态在单独重跑 workflow 后消失。
 
-### C1-B-B3-C：Plot 候选 UI 与浏览器 E2E（本地实现完成，待复审）
+### C1-B-B3-C：Plot 候选 UI 与浏览器 E2E（本地复审通过）
 
 - **无新增 migration**：空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；
   不改 Server / Coordinator / Runtime / ToolWorkflow / API / Worker；
@@ -630,6 +630,11 @@
 - 灵敏度见 §8；
 - **未做**：Work 绑定、全书 / 分卷 / 章节大纲、Story Bible / Entity 写回、
   RAG / 图谱、新 migration、推送远端。
+- **Codex 本地复审通过（2026-11-09）**：严格 DTO / content parser、五路序号与
+  abort、Characters approved 门禁、按钮双门禁、409 重读、404 / 局部错误、
+  XSS 纯文本、窄屏与 14 条 `@plot` E2E 均成立；独立复核全量 **1585**、
+  五段 E2E **210**、空库 **19 / 29 / 27 / 87**、format / lint / typecheck /
+  build 与 whitespace check 全部通过。
 
 ---
 
@@ -707,8 +712,9 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B2-C | Characters 候选 UI 与 E2E | 本地复审通过：角色卡、批准 / 退回、冲突重读、四路请求隔离、World 依赖校验与 14 条 `@characters` E2E；web 559 / 全量 1478 / E2E 196 |
 | C1-B-B3-A | Plot artifact 与 Agent | 本地复审通过：plot 候选域、`novel.plot` / `plot@1.0.0`、approved Characters 依赖链、确定性 Mock、服务层与 50 条单测；workflow 651 / 全量 1528 / E2E 196 |
 | C1-B-B3-B | Plot Coordinator 与 API | 本地复审通过：Coordinator 1.4 / 1.3 冻结、四链 allowedTools、`plot.generate`、通用审批、`mock-plot` 与 GET API；workflow 670 / 全量 1554 / E2E 196 |
-| C1-B-B3-C | Plot 候选 UI 与 E2E | 本地完成待复审：严格 DTO / content、五路隔离、两段门禁、批准退回、404 / 局部错误、XSS / 窄屏与 14 条 `@plot` E2E；全量 1585 / E2E 210 |
-| C1-B-C | 三级大纲 | 待 C1-B-B3-C：全书 / 分卷 / 章节大纲候选与确认门禁 |
+| C1-B-B3-C | Plot 候选 UI 与 E2E | 本地复审通过：严格 DTO / content、五路隔离、两段门禁、批准退回、404 / 局部错误、XSS / 窄屏与 14 条 `@plot` E2E；全量 1585 / E2E 210 |
+| C1-B-C | 三级大纲 | 全书 / 分卷 / 章节大纲候选与确认门禁；先拆 C1-B-C-A |
+| C1-B-C-A | Master Outline artifact 与 Agent | 待实现：全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
@@ -782,10 +788,11 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B2-C` 本地复审通过：Characters decision client、候选卡、
   批准 / 退回、409 重读、四路请求隔离、World 依赖校验、XSS 纯文本与 14 条
   `@characters` E2E；web 559、全量 1478、四段 E2E 196；
-- `C1-B-B3-C` 本地实现完成（待复审）：Plot 严格 DTO / content、五路请求隔离、
+- `C1-B-B3-C` 本地复审通过：Plot 严格 DTO / content、五路请求隔离、
   Characters approved 门禁、批准 / 退回、409 重读五路、404 / 局部错误、XSS /
   窄屏与 14 条 `@plot` E2E；web 597、全量 1585、五段 E2E 210；
-- 当前下一步：`C1-B-C` 三级大纲（全书 / 分卷 / 章节）；
+- 当前下一步：`C1-B-C-A` Master Outline artifact 与 Agent；其后依次做
+  Volume / Chapter Outline、Coordinator/API/UI；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -844,7 +851,9 @@ C1-B-B3-A 卡：
 C1-B-B3-B 卡：
 `docs/tasks/C1-B-B3-B-plot-runtime-api.md`（本地复审通过）。
 C1-B-B3-C 卡：
-`docs/tasks/C1-B-B3-C-plot-ui-e2e.md`（本地实现完成，待复审）。
+`docs/tasks/C1-B-B3-C-plot-ui-e2e.md`（本地复审通过）。
+C1-B-C-A 卡：
+`docs/tasks/C1-B-C-A-master-outline-artifact-agent.md`（待实现）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -1552,6 +1561,10 @@ D-055 `characters.generate` 只在同一 run / author 的 world 已 approved 且
 D-056 characters 的 request approval / decision 走与 concept / world 相同的
       类型无关单一路由；类型只取数据库 `artifact_type`，请求体不接受类型。
       批准 / 退回 characters 只推进 characters artifact 与 run，不修改 concept / world。
+D-057 Master Outline 是全书高层结构候选，只依赖同 run / author 的 approved Plot
+      当前 revision，并沿依赖链读取 approved Concept / World / Characters；输出不得
+      包含正文、逐章场景计划、Volume / Chapter Outline 或 Story Bible。其候选、
+      revision、decision 继续复用 append-only artifact 域，作者确认是唯一签发门禁。
 ```
 
 ---
