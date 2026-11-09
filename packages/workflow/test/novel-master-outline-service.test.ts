@@ -31,6 +31,7 @@ import {
   NOVEL_MASTER_OUTLINE_SCHEMA_VERSION,
   NOVEL_PLOT_MOCK_OUTPUT,
   NOVEL_WORLD_MOCK_OUTPUT,
+  commitArtifactApprovalInTx,
   createCharactersCandidate,
   createConceptCandidate,
   createMasterOutlineCandidate,
@@ -41,6 +42,7 @@ import {
   createNovelWorldMockProvider,
   createPlotCandidate,
   createWorldCandidate,
+  decideArtifact,
   decideCharactersArtifact,
   decideConceptArtifact,
   decideMasterOutlineArtifact,
@@ -1043,6 +1045,76 @@ describe('master_outline 读取与隔离', () => {
       readMasterOutlineArtifactByRun(db, { authorId, runId: run.runId }),
       'NOVEL_ARTIFACT_NOT_FOUND',
     );
+  });
+});
+
+describe('master_outline 不接入通用审批 / HTTP decision 分派（REV-01）', () => {
+  it('通用 commitArtifactApprovalInTx 拒绝 master_outline draft，且不改变 run / artifact', async () => {
+    const run = await startRun();
+    await approveFullChain(run.runId);
+    const master = await createMaster(run.runId);
+    const before = await db.novelRun.findUnique({
+      where: { id: run.runId },
+      select: { status: true, stateVersion: true },
+    });
+
+    await expectAuthError(
+      db.$transaction((tx) =>
+        commitArtifactApprovalInTx(tx, {
+          authorId,
+          runId: run.runId,
+          artifactId: master.artifactId,
+          revisionNo: 1,
+          expectedRunVersion: before!.stateVersion,
+        }),
+      ),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+
+    expect((await masterArtifactRow(run.runId))?.status).toBe('draft');
+    const after = await db.novelRun.findUnique({
+      where: { id: run.runId },
+      select: { status: true, stateVersion: true },
+    });
+    expect(after).toEqual(before);
+  });
+
+  it('通用 decideArtifact 拒绝 master_outline pending_approval，且不生成 decision', async () => {
+    const run = await startRun();
+    await approveFullChain(run.runId);
+    const master = await createMaster(run.runId);
+    const version = await currentRunVersion(run.runId);
+    await requestMasterOutlineApproval(db, {
+      authorId,
+      runId: run.runId,
+      artifactId: master.artifactId,
+      revisionNo: 1,
+      expectedRunVersion: version,
+    });
+    const waitingVersion = await currentRunVersion(run.runId);
+
+    await expectAuthError(
+      decideArtifact(db, {
+        authorId,
+        runId: run.runId,
+        artifactId: master.artifactId,
+        revisionNo: 1,
+        expectedRunVersion: waitingVersion,
+        decision: 'approved',
+      }),
+      'NOVEL_ARTIFACT_NOT_FOUND',
+    );
+
+    expect((await masterArtifactRow(run.runId))?.status).toBe('pending_approval');
+    expect(await db.novelArtifactDecision.count({ where: { artifactId: master.artifactId } })).toBe(
+      0,
+    );
+    const after = await db.novelRun.findUnique({
+      where: { id: run.runId },
+      select: { status: true, stateVersion: true },
+    });
+    expect(after?.status).toBe('waiting_approval');
+    expect(after?.stateVersion).toBe(waitingVersion);
   });
 });
 

@@ -1,10 +1,12 @@
 /**
- * C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B / C1-B-C-A：类型无关的通用 artifact 审批 / 决策路由。
+ * C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B：类型无关的通用 artifact 审批 / 决策路由。
  *
  * 边界：
  * - 候选类型永远来自数据库里的 `artifact_type`，不接受模型输出或请求体自报；
- * - 先锁 run 再按 id 锁 artifact，与 concept / world / characters / plot /
- *   master_outline 自身加锁顺序一致；
+ * - 先锁 run 再按 id 锁 artifact，与 concept / world / characters / plot
+ *   自身加锁顺序一致；
+ * - 仅支持 concept / world / characters / plot 四类；其它 artifact 类型只提
+ *   供 direct service，不接入本模块与既有 HTTP decision 分派；
  * - 跨作者、随机 artifactId、错 run 统一 `NOVEL_ARTIFACT_NOT_FOUND`（404）；
  * - Concept / World / Characters / Plot 既有行为、状态码与响应字段保持不变。
  */
@@ -32,12 +34,6 @@ import {
   decidePlotArtifactInTx,
   type PlotDecisionResult,
 } from './plot-service.js';
-import {
-  NOVEL_ARTIFACT_TYPE_MASTER_OUTLINE,
-  commitMasterOutlineApproval,
-  decideMasterOutlineArtifactInTx,
-  type MasterOutlineDecisionResult,
-} from './master-outline-service.js';
 import {
   NOVEL_ARTIFACT_TYPE_WORLD,
   commitWorldApproval,
@@ -69,8 +65,7 @@ export interface ArtifactApprovalResult extends ConceptApprovalResult {
     | typeof NOVEL_ARTIFACT_TYPE_CONCEPT
     | typeof NOVEL_ARTIFACT_TYPE_WORLD
     | typeof NOVEL_ARTIFACT_TYPE_CHARACTERS
-    | typeof NOVEL_ARTIFACT_TYPE_PLOT
-    | typeof NOVEL_ARTIFACT_TYPE_MASTER_OUTLINE;
+    | typeof NOVEL_ARTIFACT_TYPE_PLOT;
 }
 
 /**
@@ -111,17 +106,12 @@ export async function commitArtifactApprovalInTx(
     const result = await commitPlotApproval(tx, input);
     return { ...result, artifactType: NOVEL_ARTIFACT_TYPE_PLOT };
   }
-  if (artifact.artifact_type === NOVEL_ARTIFACT_TYPE_MASTER_OUTLINE) {
-    const result = await commitMasterOutlineApproval(tx, input);
-    return { ...result, artifactType: NOVEL_ARTIFACT_TYPE_MASTER_OUTLINE };
-  }
-
-  // 数据库里出现未注册类型时按不存在处理，不回显内部值。
+  // 数据库里出现本模块未支持的类型时按不存在处理，不回显内部值。
   throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
 }
 
 /**
- * 作者决定：服务端按数据库类型分派 concept / world / characters / plot / master_outline 决策。
+ * 作者决定：服务端按数据库类型分派 concept / world / characters / plot 决策。
  *
  * 返回字段与单类型决策一致，因此既有 Concept 响应保持原样。
  */
@@ -129,11 +119,7 @@ export async function decideArtifact(
   db: PrismaClient,
   input: DecideConceptArtifactInput,
 ): Promise<
-  | ConceptDecisionResult
-  | WorldDecisionResult
-  | CharactersDecisionResult
-  | PlotDecisionResult
-  | MasterOutlineDecisionResult
+  ConceptDecisionResult | WorldDecisionResult | CharactersDecisionResult | PlotDecisionResult
 > {
   const runId = normalizeLookupUuid(input.runId);
   const artifactId = normalizeLookupUuid(input.artifactId);
@@ -172,9 +158,6 @@ export async function decideArtifact(
     }
     if (artifact.artifact_type === NOVEL_ARTIFACT_TYPE_PLOT) {
       return decidePlotArtifactInTx(tx, normalized);
-    }
-    if (artifact.artifact_type === NOVEL_ARTIFACT_TYPE_MASTER_OUTLINE) {
-      return decideMasterOutlineArtifactInTx(tx, normalized);
     }
 
     throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');

@@ -73,8 +73,8 @@
 | **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-B** | Plot Coordinator 与 API | Coordinator 1.4、`plot.generate`、四链动态 allowedTools、通用审批与 Plot GET API | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-A-REV-01 待修复 |
-| **C1-B-C-A** | Master Outline artifact 与 Agent | 全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 复审不通过（REV-01 待执行） |
+| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-A-REV-01 待复审 |
+| **C1-B-C-A** | Master Outline artifact 与 Agent | 全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | REV-01 已执行，待复审 |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
@@ -211,3 +211,4 @@
 | 2026-11-09 | C1-B-B3-C 本地复审通过：Plot 严格 DTO / content、五路请求隔离、双门禁、冲突重读、404 / 局部错误 / XSS / 窄屏与 14 条 `@plot` E2E 均成立；独立复核全量 1585、五段 E2E 210、空库 19 / 29 / 27 / 87、静态检查和 build 通过。下一步 C1-B-C-A Master Outline artifact 与 Agent |
 | 2026-11-09 | C1-B-C-A 本地完成（未推送 / 待复审）：master_outline artifact / `novel.outline.master` / `master_outline@1.0.0`、approved Plot 直接依赖与 approved 链二次校验、严格 Schema + 危险文本拒绝、确定性 Mock、服务层双 fence / 幂等 / 审批 / typed reader / 脱敏遥测；workflow 714、全量 1629、空库 20 / 29 / 27 / 87、静态检查与 build 通过。下一步等待本地复审 |
 | 2026-11-09 | C1-B-C-A 本地复审不通过：主体实现与 1629 全量、210 E2E、空库 20 / 29 / 27 / 87、静态检查 / build 均通过；但 `artifact-approval.ts` 提前把 master_outline 接入既有 HTTP decision 分派，超出“不接 HTTP API”边界，且 docs/07、docs/09 提前写成复审通过并把 1629 错写为 1633。发 C1-B-C-A-REV-01 收敛边界与文档 |
+| 2026-11-09 | C1-B-C-A-REV-01 本地完成（未推送 / 待复审）：撤回 `artifact-approval.ts` 的 master_outline 分派，HTTP decision route 仍只支持 concept / world / characters / plot；direct service 与四个审批函数保留；新增 2 条边界测试证明通用审批 / decision 对 master_outline 返回 404 且零副作用；workflow 716、全量 1631、五段 E2E 210、空库 20 / 29 / 27 / 87、静态检查与 build 通过。下一步等待 REV-01 复审 |
