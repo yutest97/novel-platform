@@ -71,8 +71,8 @@
 | **C1-B-B2-B** | Characters Coordinator 与 API | `characters.generate`、运行时门禁、通用审批、GET / decision API | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B2-C** | Characters 候选 UI 与 E2E | 角色候选展示、批准 / 退回、请求隔离与浏览器 E2E | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-B3-B** | Plot Coordinator 与 API | Coordinator 1.4、`plot.generate`、四链动态 allowedTools、通用审批与 Plot GET API | 本地实现完成，待复审（未推送） |
-| **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 待 B3-B 复审 |
+| **C1-B-B3-B** | Plot Coordinator 与 API | Coordinator 1.4、`plot.generate`、四链动态 allowedTools、通用审批与 Plot GET API | 本地复审通过（未推送 / 未过远端 CI） |
+| **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 下一阶段 |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | 待 C1-B-B3-C |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
@@ -205,3 +205,4 @@
 | 2026-11-08 | C1-B-B2-C 本地复审通过：Characters decision client、角色卡与关系解析、World approved 门禁、四路请求隔离、409 重读、XSS 与 14 条 `@characters` E2E 均成立；全量 1478、四段 E2E 196、空库计数、静态检查与 build 通过。Plot 拆为 B3-A（artifact + Agent）、B3-B（Coordinator + API）、B3-C（UI + E2E），先发 B3-A |
 | 2026-11-08 | C1-B-B3-A 本地复审通过：plot artifact / approved Characters 依赖、严格 Agent 引用校验、approved 前置投影、Mock、服务层双 fence / 幂等 / typed reader / 脱敏遥测均通过；workflow 651、全量 1528、空库 19 / 29 / 27 / 87、静态检查与 build 通过。下一步 B3-B Plot Coordinator 与 API |
 | 2026-11-08 | C1-B-B3-B 本地实现完成：Coordinator 1.4 与 1.3 冻结、四链动态 allowedTools、`plot.generate` 同事务落库、通用审批路由 Plot、`mock-plot` 确定性全链与 `GET /artifacts/plot`；全量 1554、四段 E2E 196、空库 19 / 29 / 27 / 87、静态检查与 build 通过。下一步 B3-C Plot 候选 UI 与浏览器 E2E |
+| 2026-11-08 | C1-B-B3-B 本地复审通过：1.3 契约冻结、1.4 四阶段 allowedTools、Plot ToolWorkflow、通用审批、GET API、Mock 与严格服务边界均通过；workflow 670、全量 1554、空库计数、静态检查与 build 通过。下一步 B3-C Plot UI + E2E |

@@ -9,7 +9,7 @@
   C1-B-B2-A-REV-01、C1-B-B2-B 本地复审通过；
   C1-B-B2-C 本地复审通过；
   C1-B-B3-A 本地复审通过；
-  C1-B-B3-B 本地实现完成，待复审；下一步 C1-B-B3-C Plot 候选 UI 与 E2E；
+  C1-B-B3-B 本地复审通过；下一步 C1-B-B3-C Plot 候选 UI 与 E2E；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -552,7 +552,7 @@
   approved 前置投影、幂等 / 终态、typed reader、旧 Worker fence 与遥测均成立；
   全量 1528、workflow 651、空库 19 / 29 / 27 / 87、静态检查与 build 通过。
 
-### C1-B-B3-B：Plot Coordinator 与确认 API（本地实现完成，待复审）
+### C1-B-B3-B：Plot Coordinator 与确认 API（本地复审通过）
 
 - **无新增 migration**：空库保持 **19 migrations / 29 表 / 27 触发器 / 87 CHECK**；
 - Coordinator 新增 `novel.coordinator@1.4.0`（生产 Runtime 固定 1.4）：
@@ -587,6 +587,10 @@
 - 灵敏度见 §8；
 - **未做**：Plot 候选 UI / 浏览器 E2E（B3-C）、Work 绑定、全书 / 分卷 / 章节大纲、
   正式 Story Bible / Entity 写回、RAG / 图谱、新 migration、推送远端。
+- **Codex 复审通过（2026-11-08）**：1.3 冻结、1.4 四链门禁、Plot ToolWorkflow、
+  通用审批、Plot GET API、Mock 与脱敏均成立；独立 workflow 670、全量 1554、
+  空库 19 / 29 / 27 / 87、静态检查与 build 通过；全量首跑的一次
+  Plot runtime 测试抢 run 竞态在单独重跑 workflow 后消失。
 
 ---
 
@@ -663,8 +667,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B2-B | Characters Coordinator 与 API | 本地复审通过：Coordinator 1.3、1.2 工具集合冻结、`characters.generate`、三链 allowedTools、通用审批、GET API；workflow 601 / 全量 1457 / E2E 182 |
 | C1-B-B2-C | Characters 候选 UI 与 E2E | 本地复审通过：角色卡、批准 / 退回、冲突重读、四路请求隔离、World 依赖校验与 14 条 `@characters` E2E；web 559 / 全量 1478 / E2E 196 |
 | C1-B-B3-A | Plot artifact 与 Agent | 本地复审通过：plot 候选域、`novel.plot` / `plot@1.0.0`、approved Characters 依赖链、确定性 Mock、服务层与 50 条单测；workflow 651 / 全量 1528 / E2E 196 |
-| C1-B-B3-B | Plot Coordinator 与 API | 本地实现完成，待复审：Coordinator 1.4 / 1.3 冻结、四链 allowedTools、`plot.generate`、通用审批、`mock-plot` 与 GET API；workflow 670 / 全量 1554 / E2E 196 |
-| C1-B-B3-C | Plot 候选 UI 与 E2E | 待 B3-B 复审：主线 / 转折 / 支线 / 伏笔展示与浏览器闭环 |
+| C1-B-B3-B | Plot Coordinator 与 API | 本地复审通过：Coordinator 1.4 / 1.3 冻结、四链 allowedTools、`plot.generate`、通用审批、`mock-plot` 与 GET API；workflow 670 / 全量 1554 / E2E 196 |
+| C1-B-B3-C | Plot 候选 UI 与 E2E | 下一阶段：主线 / 转折 / 支线 / 伏笔展示与浏览器闭环 |
 | C1-B-C | 三级大纲 | 待 C1-B-B3-C：全书 / 分卷 / 章节大纲候选与确认门禁 |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
@@ -739,7 +743,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 - `C1-B-B2-C` 本地复审通过：Characters decision client、候选卡、
   批准 / 退回、409 重读、四路请求隔离、World 依赖校验、XSS 纯文本与 14 条
   `@characters` E2E；web 559、全量 1478、四段 E2E 196；
-- 当前下一步：`C1-B-B3-C` Plot 候选 UI / 浏览器 E2E（B3-B 本地实现完成，待复审）；
+- 当前下一步：`C1-B-B3-C` Plot 候选 UI / 浏览器 E2E；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -796,7 +800,9 @@ C1-B-B2-C 卡：
 C1-B-B3-A 卡：
 `docs/tasks/C1-B-B3-A-plot-artifact-agent.md`（本地复审通过）。
 C1-B-B3-B 卡：
-`docs/tasks/C1-B-B3-B-plot-runtime-api.md`（本地实现完成，待复审）。
+`docs/tasks/C1-B-B3-B-plot-runtime-api.md`（本地复审通过）。
+C1-B-B3-C 卡：
+`docs/tasks/C1-B-B3-C-plot-ui-e2e.md`（下一阶段）。
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
 C1 的默认产品路径是“核心创意 → 世界观 → 人物 → 剧情 → 全书/分卷/章节大纲 →
@@ -1098,7 +1104,7 @@ C1-B-B3-A 的两处灵敏度验证：
 2. 临时移除 approved Plot 终态门禁
    → 「approved 后禁止继续生成」失败；恢复后全绿。
 
-C1-B-B3-B 完成后的当前数字：
+C1-B-B3-B 完成并复审通过后的当前数字：
 
 | 项目 | 数量 |
 | --- | --- |
@@ -1307,8 +1313,8 @@ C1-B-B2-A 的灵敏度验证（两次）：
     approved revision，禁止把 draft / rejected / pending_approval 当成设定。
 51. （已缓解，C1-B-A3）decision UI 已可用：作者可在候选卡上批准 / 退回；
     提交后以服务端重读为准。真实误操作代价仍需样本验证。
-52. （已缓解，C1-B-B2-B）动态 allowedTools 已覆盖 concept / world / characters；
-    新增 Plot / Outline 类型时仍必须扩展映射并补对应回归。
+52. （已缓解，C1-B-B3-B）动态 allowedTools 已覆盖 concept / world / characters /
+    plot；新增 Outline 类型时仍必须扩展映射并补对应回归。
 53. Concept UI 的 artifact 读取与 run 轮询同 tick 发起：单作者可接受，但多标签页
     或长时间停留会增加只读请求；页面隐藏会暂停，恢复可见立即刷新 run + artifact。
 54. 当前 E2E 使用四段 Worker 模式：`mock-questions`、`mock-concept`、`mock-world`、
@@ -1327,10 +1333,10 @@ C1-B-B2-A 的灵敏度验证（两次）：
     灵敏度验证会捕获两条错误配对用例。
 59. （已缓解，C1-B-B3-A）approved Characters 现在由 Plot Agent 只读消费；
     draft / rejected / pending 前置不会进入后续 Agent。approved Plot 尚未被
-    Outline 消费；Coordinator 1.3 只按数据库状态开放工具，真实模型是否总能选择
+    Outline 消费；Coordinator 1.4 只按数据库状态开放工具，真实模型是否总能选择
     正确下一阶段仍需样本验证。
-60. 动态 allowedTools 当前覆盖 concept / world / characters；新增 Plot / Outline
-    时必须继续扩展映射并补对应回归，不能复用一份宽松白名单。
+60. 动态 allowedTools 当前覆盖 concept / world / characters / plot；新增
+    Outline 时必须继续扩展映射并补对应回归，不能复用一份宽松白名单。
 61. ~~（C1-B-B1-B1 复审失败）历史 Coordinator 1.1 的输出 Schema 使用全局
     `NOVEL_ALLOWED_TOOLS`，增加 `world.generate` 后 1.1 Schema 也被扩宽；
     `AgentRunner` 可接受 1.1 `call_tool + world.generate`。~~
