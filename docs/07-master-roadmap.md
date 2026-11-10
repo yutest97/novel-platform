@@ -73,13 +73,14 @@
 | **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-B** | Plot Coordinator 与 API | Coordinator 1.4、`plot.generate`、四链动态 allowedTools、通用审批与 Plot GET API | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-E 本地完成（未推送 / 待复审） |
+| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-E 本地复审通过 |
 | **C1-B-C-A** | Master Outline artifact 与 Agent | 全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | REV-01 本地复审通过 |
 | **C1-B-C-B** | Volume Outline artifact 与 Agent | 分卷结构候选、approved Master Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
-| **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地完成（未推送 / 待复审） |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
+| **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-A 待实现 |
+| **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 待实现 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -224,3 +225,4 @@
 | 2026-11-10 | C1-B-C-D 本地完成（未推送 / 待复审）：Coordinator 1.5（1.4 工具集合冻结）、`outline.master.generate` / `outline.volume.generate` / `outline.chapter.generate` 三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、`mock-outlines` 确定性全链；未做大纲 UI / 浏览器 E2E、未绑定 Work、未改表；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87、静态检查与 build 通过；两项灵敏度均捕获目标失败 |
 | 2026-11-10 | C1-B-C-D 本地复审通过：Coordinator 1.5 与 1.4 冻结、三工具、七层 allowedTools、事务提交 / fence / 幂等、七类审批、三个白名单 GET API 和 `mock-outlines` 全链均成立；独立复核全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87、静态检查与 build 通过。下一步 C1-B-C-E 三级大纲候选 UI 与浏览器 E2E |
 | 2026-11-10 | C1-B-C-E 本地完成（未推送 / 待复审）：三类严格 DTO / content parser、三张大纲卡、依赖链与按钮双门禁、八路请求隔离、404 / 局部错误 / XSS / 窄屏与 17 条 `@outlines` E2E；全量 1775、六段 E2E 227（160 + 10 + 12 + 14 + 14 + 17）、空库 22 / 29 / 27 / 87 不变；两处灵敏度分别捕获按钮门禁与依赖不匹配用例；静态检查与 build 通过。未做 Work 绑定 / Story Bible / 正文 |
+| 2026-11-10 | C1-B-C-E 本地复审通过：三类 DTO / content parser、三张大纲卡、逐层依赖与按钮双门禁、八路请求隔离、409 / 404 / XSS / 窄屏与 17 条 `@outlines` E2E 均成立；独立复核全量 1775、六段 E2E 227、空库 22 / 29 / 27 / 87、静态检查与 build 通过。C1-B-D 拆为先做 D-A 一次性 Work 绑定核心 |
