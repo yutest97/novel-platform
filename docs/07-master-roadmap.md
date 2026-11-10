@@ -79,15 +79,16 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-D 本地实现完成待复审；下一步 Story Bible UI / E2E 独立卡 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-D 首次复审不通过；REV-01 待修复；UI 暂缓 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
-| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、UI / E2E；不把后端、API、界面塞进同一卡 | A / B / C-REV-01 本地复审通过；D client 本地实现完成待复审 |
+| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、UI / E2E；不把后端、API、界面塞进同一卡 | A / B / C-REV-01 本地复审通过；D client REV-01 待修复 |
 | **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | REV-01 本地复审通过 |
 | **C1-B-D-C-B** | Story Bible 只读 HTTP API | 当前 / 历史 manifest 与 nodes 的白名单 GET；不接 revision POST/UI | 本地复审通过 |
 | **C1-B-D-C-C** | Story Bible 写入 HTTP API | Work 级 revision POST、严格请求体、201/200/409 与并发；不接 UI | REV-01 本地复审通过 |
 | **C1-B-D-C-C-REV-01** | 请求体字符 / 字节上限修复 | 分离 32MiB 字符上限与 96MiB wire-byte 上限、严格 Content-Length；CJK 正反例 | 本地复审通过 |
-| **C1-B-D-C-D** | Story Bible web client | 严格 manifest / version / nodes / revision DTO、fetch 与请求构造；不含 UI/E2E | 本地实现完成，待复审 |
+| **C1-B-D-C-D** | Story Bible web client | 严格 manifest / version / nodes / revision DTO、fetch 与请求构造；不含 UI/E2E | 首次复审不通过，REV-01 待修复 |
+| **C1-B-D-C-D-REV-01** | client 契约边界与 canonical text | nodes / nodeCount 1..1000、request key/text 与 service 一致；不含 UI | 待修复 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -248,3 +249,4 @@
 | 2026-11-11 | C1-B-D-C-C-REV-01 本地实现完成（待复审）：`MAX_REVISION_TEXT_CHARS=32MiB` 只给 `readJsonObject`，`MAX_REVISION_WIRE_BYTES=96MiB` 只给严格解析的 Content-Length；新增 620×18k 中文正例（字符 <32M、UTF-8 >32MiB，整链 201 并读回 620 个 v3 节点）、96MiB+1 与 `abc` / `-1` / `1.5` 负例且零事务；14 条 route handler、web 661、全量 1847、六段 E2E 227、空库 24 / 33 / 35 / 101；两项灵敏度分别捕获阈值回退与预检删除。UI / client 仍未开始 |
 | 2026-11-11 | C1-B-D-C-C-REV-01 本地复审通过：字符 / wire-byte 两套上限分离；14 条真实 PostgreSQL / route handler 用例与 web typecheck 独立复跑通过；CJK 620 × 18k 中文在 11.2M 字符 / 33.6MB wire bytes 下返回 201，96MiB+1 与畸形 Content-Length 均 400。下一步 C1-B-D-C-D web client，不提前接 UI |
 | 2026-11-11 | C1-B-D-C-D 本地实现完成待复审：10 个严格 DTO、7 个 parser、4 个 GET + 1 个 POST；request builder 只发 `expectedCurrentVersion` 与 7 字段 node，非法本地参数不发请求；21 条纯单测，web 682 / 全量 1868 / 六段 E2E 227；无 migration，空库 24 / 33 / 35 / 101。下一步 Story Bible UI / E2E 独立卡 |
+| 2026-11-11 | C1-B-D-C-D 首次本地复审不通过：21 条现有用例通过，主 DTO / fetch / 请求最小化成立；但 revision result 接受 `nodeCount=0` 与 `1001`，nodes response 接受空集合；request builder 未按 service trim `nodeKey/parentKey`，合法 `" premise "` + child `"premise"` 被本地误拒绝。发 REV-01 统一 1..1000 边界与 canonical key/text；UI 暂缓 |

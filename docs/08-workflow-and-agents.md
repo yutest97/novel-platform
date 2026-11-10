@@ -4225,3 +4225,13 @@ scene / foreshadowing / question`。
 - 未做：Story Bible 页面 / 编辑器 / 版本历史 UI；浏览器 E2E；自动 revision /
   自动采纳 / 后台重写；decision / Coordinator / Runtime / ToolWorkflow；
   Entity / WorkSetting / Chapter / 正文；RAG / 图谱；新 migration。
+
+**首次 Codex 本地复审不通过（2026-11-11）**
+
+- 21 条现有 mock-fetch 用例通过，主 DTO / fetch / 请求最小化成立；
+- revision result 的 `nodeCount` 当前按 0..1,000,000 解析，服务端完整节点集
+  实际恒为 1..1000；额外复现 `0` 被接受；
+- `parseStoryBibleNodes` 当前接受空 nodes 集合，也会接受超过 1000 个节点；
+- request builder 的 `nodeKey` / `parentKey` 未按 service 先 trim：
+  合法 `" premise "` + child parent `"premise"` 被本地误拒绝；
+- 发 `C1-B-D-C-D-REV-01`，统一 1..1000 边界与 canonical key/text；UI 暂缓。
