@@ -4123,3 +4123,15 @@ finish           → finish
 - 仍不提供 client parser / UI / 版本历史 / diff / 撤销 / 恢复、自动 revision /
   自动采纳 / 后台重写、decision / Coordinator / Runtime / ToolWorkflow、
   Entity / WorkSetting / Chapter / 正文、RAG / 图谱或新 migration。
+
+**首次 Codex 本地复审不通过（2026-11-11）**
+
+- 11 条 route handler 真实 PostgreSQL 用例独立复跑通过；201 / 200 / 409、
+  归属、请求体白名单、并发、零写入与重复 query 收紧成立；
+- 但 `Content-Length` 的单位是 wire bytes，`readJsonObject` 的单位是 UTF-16
+  text length；当前代码把两者都与同一个 `32 * 1024 * 1024` 比较；
+- 实测约 620 个合法节点、每节点 18k 中文字符时，raw JSON 为
+  **<32M 字符但约 34MB UTF-8 bytes**，路由在进入服务前返回 400；
+- 发 `C1-B-D-C-C-REV-01`：分离 `MAX_REVISION_TEXT_CHARS` 与
+  `MAX_REVISION_WIRE_BYTES`，CJK 用例如实通过，并纠正提交中提前写成
+  “本地复审通过”的状态。

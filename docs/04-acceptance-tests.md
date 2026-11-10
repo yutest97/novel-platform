@@ -1265,7 +1265,7 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-437 | revision POST 201 | `POST /api/works/:id/story-bible/revisions` 提交完整节点集 → 201，响应恰为 `storyBibleId / versionNo / sourceDigest / nodeCount / deduplicated` 五字段，`versionNo=2`、`deduplicated=false`；header `currentVersion` 推进到 2；v1 节点行与 `sourceDigest` 原样保留；`Cache-Control: no-store` | `apps/web/test/story-bible-revision-post-api.test.ts` |
 | AT-WF-438 | revision POST 200 幂等 | 同内容以 `expectedCurrentVersion=2` 重试 → 200、`deduplicated=true`、`versionNo=2`；version 仍 `[1,2]`，node 行数不变，header `updatedAt` 不变 | 同上 |
 | AT-WF-439 | stale 与并发 409 | v1 上 `expectedCurrentVersion=2` → 409 `NOVEL_STORY_BIBLE_CONFLICT`，header / version / node 零写入；两个并发请求同 expected=1 → 恰好一个 201、一个 409，只新增一套 v2 | 同上 |
-| AT-WF-440 | 请求体与节点校验 | 顶层 `authorId` / `storyBibleId` / `sources` / `versionNo` → 400 `VALIDATION_FAILED` 零写入；node 未知字段 / 重复 `nodeKey` / 悬空 `parentKey` / 危险文本 → 400 零写入；畸形 JSON / 非 object / 非 JSON Content-Type / `Content-Length` 与真实文本超限 → 400，不进入事务 | 同上 |
+| AT-WF-440 | 请求体与节点校验 | 顶层 `authorId` / `storyBibleId` / `sources` / `versionNo` → 400 `VALIDATION_FAILED` 零写入；node 未知字段 / 重复 `nodeKey` / 悬空 `parentKey` / 危险文本 → 400 零写入；畸形 JSON / 非 object / 非 JSON Content-Type / `Content-Length` 与真实文本超限 → 400，不进入事务。**首次复审不通过：Content-Length 是字节，却被直接与 32MB 字符阈值比较；合法 CJK 节点集可被提前 400。由 REV-01 修复** | 同上 |
 | AT-WF-441 | POST 鉴权与 Origin | 未登录 401；管理员 403；不可信 Origin 与缺失 Origin 均 403 `INVALID_ORIGIN`；Origin 校验先于会话 | 同上 |
 | AT-WF-442 | POST 统一 404 | 跨作者、畸形 `workId`、Work 不存在、Work 无 Story Bible 均 `NOVEL_STORY_BIBLE_NOT_FOUND` 404，错误体逐字节一致 | 同上 |
 | AT-WF-443 | source manifest 不可改 | 成功创建 v2 后，七类 sources 的 artifact id / revision 共 14 列与 v1 完全一致且非空；请求体不能提交或覆盖 sources | 同上 |

@@ -16,8 +16,9 @@
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
-  C1-B-D-C-A-REV-01、C1-B-D-C-B、C1-B-D-C-C 本地复审通过；
-  下一步 Story Bible 编辑 UI / E2E；
+  C1-B-D-C-A-REV-01、C1-B-D-C-B 本地复审通过；C1-B-D-C-C 首次复审不通过，
+  REV-01 待修复；
+  下一步 C1-B-D-C-C-REV-01 请求体字节 / 字符上限修复；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1003,7 +1004,7 @@
   历史 nodes 隔离、DTO 白名单、401 / 403 / 统一 404、`no-store` 与零写入成立。
   非阻塞残余：重复 `versionNo` query 当前取首个值，由 C1-B-D-C-C 统一收紧。
 
-### C1-B-D-C-C：Story Bible revision 写入 HTTP API
+### C1-B-D-C-C：Story Bible revision 写入 HTTP API（首次复审不通过，REV-01 待修复）
 
 - 无 migration，不改表；空库仍 **24 migrations / 33 表 / 35 触发器 / 101 CHECK**；
 - 新增 `POST /api/works/:workId/story-bible/revisions`：
@@ -1029,6 +1030,15 @@
 - 未做：client parser / UI / 版本历史 / diff / 撤销 / 恢复；自动 revision /
   自动采纳 / 后台重写；decision / Coordinator / Runtime / ToolWorkflow；
   Entity / WorkSetting / Chapter / 正文；RAG / 图谱；新 migration；推送远端。
+- **首次 Codex 本地复审不通过（2026-11-11）**：
+  - 11 条 route handler 用例独立复跑通过；201 / 200 / 409、归属、白名单、
+    并发、零写入与重复 query 收紧成立；
+  - `Content-Length` 表示 UTF-8 wire bytes，`readJsonObject` 限制的是
+    UTF-16 text length；当前把两者都与同一个 `32 * 1024 * 1024` 比较；
+  - 复审构造 620 个合法节点（每节点 18k 中文字符），raw JSON 约
+    11.6M 字符、约 34MB UTF-8，小于服务契约但 Content-Length 预检返回 400；
+  - 发 `C1-B-D-C-C-REV-01`，分离字符 / 字节上限；修正提交中提前写成的
+    “本地复审通过”状态；UI 暂缓。
 
 ---
 
@@ -1113,13 +1123,13 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-B 本地复审通过；revision 服务与只读 API 完成；下一步 revision POST |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-C 首次复审不通过；REV-01 待修复；UI 未开始 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；写入 API 已完成 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；写入 API REV-01 待修复 |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
-| C1-B-D-C-C | Story Bible 写入 HTTP API | 本地复审通过：Work 级 revision POST、32MB 上限、严格顶层白名单、201/200/409 与并发；不含 UI |
+| C1-B-D-C-C | Story Bible 写入 HTTP API | 首次复审不通过，REV-01 待修复：Content-Length 字节与 32MB 字符阈值混用；201/200/409 与并发主流程成立 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1217,7 +1227,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：Story Bible 编辑 UI / E2E；
+- 当前下一步：`C1-B-D-C-C-REV-01` 分离请求体字符与 wire-byte 上限；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1303,7 +1313,9 @@ C1-B-D-C-A-REV-01 卡：
 C1-B-D-C-B 卡：
 `docs/tasks/C1-B-D-C-B-story-bible-read-api.md`（本地复审通过）。
 C1-B-D-C-C 卡：
-`docs/tasks/C1-B-D-C-C-story-bible-revision-post-api.md`（本地复审通过）。
+`docs/tasks/C1-B-D-C-C-story-bible-revision-post-api.md`（首次复审不通过）。
+C1-B-D-C-C-REV-01 卡：
+`docs/tasks/C1-B-D-C-C-REV-01-body-limit-units.md`（待修复）。
 
 当前下一步：
 
@@ -1322,8 +1334,8 @@ C1-B-D-C-C 卡：
   版本列表 / 历史 manifest / nodes、DTO 白名单、统一 404 与零写入；
   9 条真实 PostgreSQL route handler 测试与 web typecheck 通过；
   web 647、全量 1833；
-- 下一阶段：Story Bible 编辑 UI / E2E；只消费既有只读 GET 与 revision POST，
-  不新增 client 信任边界；
+- 下一阶段：`C1-B-D-C-C-REV-01`；复审通过后才进入 Story Bible 编辑 UI / E2E，
+  只消费既有只读 GET 与 revision POST，不新增 client 信任边界；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2069,6 +2081,10 @@ C1-B-B2-A 的灵敏度验证（两次）：
 73. （C1-B-D-C-C 后续卡）Story Bible 写入 API 已就绪，但尚无 client parser /
     UI / 版本历史 / diff / 撤销 / 恢复。后续 UI 卡必须复用严格 DTO 与 5 字段
     响应，不把 node body 写入 URL / localStorage / 日志。
+74. （C1-B-D-C-C 复审失败，REV-01 待修复）`Content-Length` 是 UTF-8 wire
+    bytes，`readJsonObject` 的 `maxLength` 是 UTF-16 text length；当前把两者
+    都与同一个 32MB 阈值比较。中文节点集因此可能在服务契约内却被 400 拒绝。
+    REV-01 必须使用独立字符 / 字节阈值与 CJK 正反用例。
 
 ---
 
@@ -2277,6 +2293,10 @@ D-069 Story Bible 写入 API 单独作为 C1-B-D-C-C：只接
       幂等 200，stale / dependency 冲突 409。成功响应只回
       storyBibleId / versionNo / sourceDigest / nodeCount / deduplicated；
       不接 client parser / UI。重复 query 参数统一拒绝，避免代理与应用歧义。
+D-070 Story Bible revision 请求必须分开计量字符与 wire bytes：
+      `readJsonObject` 限制解码后的 UTF-16 text length；`Content-Length`
+      只用于独立 byte 上限预检，不得复用同一常量或互相替代。合法 CJK 大节点集
+      不得因 UTF-8 字节更多而被当成“字符超限”；同时仍必须有独立的绝对字节上限。
 ```
 
 ---
