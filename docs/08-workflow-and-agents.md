@@ -4062,9 +4062,12 @@ finish           → finish
 1. `assertTrustedOrigin(request, authConfig())`：不可信或缺失 Origin 一律 403
    `INVALID_ORIGIN`，先于会话校验；
 2. `requireAuthorSession(request)`：未登录 401，管理员 403；
-3. 有 `Content-Length` 时先比较 **32 * 1024 * 1024** 字符上限，超限直接 400；
-   `readJsonObject(request, { maxLength: 32 * 1024 * 1024 })` 负责 Content-Type、
-   文本长度、JSON 解析与 object 形状；
+3. `Content-Length` 存在时先做 wire-byte 预检：严格按非负十进制整数解析，
+   畸形值（`abc` / `-1` / `1.5`）→ 400，超过
+   `MAX_REVISION_WIRE_BYTES = 96 * 1024 * 1024` → 400；
+   `readJsonObject(request, { maxLength: MAX_REVISION_TEXT_CHARS })` 负责
+   Content-Type、UTF-16 文本长度（`32 * 1024 * 1024`）、JSON 解析与 object
+   形状。两个常量是不同指标，不能互相替代；
 4. 顶层只允许 `expectedCurrentVersion` / `nodes`；出现 `authorId` /
    `storyBibleId` / `versionNo` / `sources` / owner / source artifact / revision
    等未知字段 → 400 `VALIDATION_FAILED`；
@@ -4115,10 +4118,11 @@ finish           → finish
 
 **测试与回归**
 
-- `apps/web/test/story-bible-revision-post-api.test.ts` 11 条真实 PostgreSQL /
+- `apps/web/test/story-bible-revision-post-api.test.ts` 14 条真实 PostgreSQL /
   route handler 用例：201 / 200 / 409 / 400 / 401 / 403 / 404、零写入、并发、
-  sources 继承与重复 query；
-- web **658**、全量 **1844**、workflow 仍 **868**；六段浏览器 E2E **227**；
+  sources 继承、重复 query，以及 REV-01 的 CJK 620 × 18k 正例、96MiB+1 与
+  畸形 Content-Length 负例；
+- web **661**、全量 **1847**、workflow 仍 **868**；六段浏览器 E2E **227**；
 - 空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；
 - 仍不提供 client parser / UI / 版本历史 / diff / 撤销 / 恢复、自动 revision /
   自动采纳 / 后台重写、decision / Coordinator / Runtime / ToolWorkflow、
@@ -4135,3 +4139,17 @@ finish           → finish
 - 发 `C1-B-D-C-C-REV-01`：分离 `MAX_REVISION_TEXT_CHARS` 与
   `MAX_REVISION_WIRE_BYTES`，CJK 用例如实通过，并纠正提交中提前写成
   “本地复审通过”的状态。
+
+**REV-01 本地实现（2026-11-11，待复审）**
+
+- 路由使用两个独立常量：字符上限仍为 32MiB（交给 `readJsonObject`），
+  wire-byte 上限为 96MiB（只用于 `Content-Length`）；
+- `Content-Length` 严格匹配 `^[0-9]+$`，再用 `BigInt` 与 96MiB 比较，畸形值
+  不再退化为“未提供”；
+- 新增用例：620 × 18k 中文先断言字符 / 字节区间，再带精确 `Content-Length`
+  整链 201 并读回 620 个 v3 节点；96MiB+1 与 `abc` / `-1` / `1.5` 均 400
+  且零事务；
+- 灵敏度：wire-byte 上限改回 32MiB → CJK 正例失败；删除 Content-Length
+  预检 → 96MiB+1 与畸形值用例失败；恢复后 14/14 通过；
+- 当前状态仍为“C1-B-D-C-C 首次复审不通过；REV-01 本地实现完成待复审”，
+  UI / client 不得开始。

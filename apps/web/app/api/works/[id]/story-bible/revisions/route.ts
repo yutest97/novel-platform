@@ -12,11 +12,27 @@ import { requireAuthorSession } from '@/work-guard';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/** 完整节点集可用 32MB 字符；普通表单接口仍使用 8KB 默认上限。 */
-const MAX_REVISION_BODY_LENGTH = 32 * 1024 * 1024;
+/**
+ * 两个上限是不同指标，不能互相替代：
+ * - `readJsonObject` 的 maxLength 计的是 `request.text()` 的 UTF-16 字符数；
+ * - `Content-Length` 计的是 UTF-8 wire bytes。
+ * 一个中文字符约 3 bytes，因此 32M 字符的合法请求可以有约 96MB wire bytes。
+ */
+const MAX_REVISION_TEXT_CHARS = 32 * 1024 * 1024;
+const MAX_REVISION_WIRE_BYTES = 96 * 1024 * 1024;
 
 /** 请求体顶层只允许这两项；归属、storyBibleId、sources 一律由会话与数据库推导。 */
 const ALLOWED_BODY_KEYS = new Set(['expectedCurrentVersion', 'nodes']);
+
+/** Content-Length 只接受非负十进制整数；畸形值不能退化为"未提供"。 */
+function assertContentLength(raw: string): void {
+  if (!/^[0-9]+$/.test(raw)) {
+    throw new AuthError('VALIDATION_FAILED', 'Content-Length 必须是非负十进制整数');
+  }
+  if (BigInt(raw) > BigInt(MAX_REVISION_WIRE_BYTES)) {
+    throw new AuthError('VALIDATION_FAILED', '请求体过大');
+  }
+}
 
 /**
  * POST /api/works/:id/story-bible/revisions —— 作者提交完整节点集生成新版本。
@@ -38,11 +54,11 @@ export async function POST(
     const { id } = await context.params;
 
     const contentLength = request.headers.get('content-length');
-    if (contentLength !== null && Number(contentLength) > MAX_REVISION_BODY_LENGTH) {
-      throw new AuthError('VALIDATION_FAILED', '请求体过大');
+    if (contentLength !== null) {
+      assertContentLength(contentLength);
     }
 
-    const body = await readJsonObject(request, { maxLength: MAX_REVISION_BODY_LENGTH });
+    const body = await readJsonObject(request, { maxLength: MAX_REVISION_TEXT_CHARS });
     for (const key of Object.keys(body)) {
       if (!ALLOWED_BODY_KEYS.has(key)) {
         throw new AuthError('VALIDATION_FAILED', `未知字段 ${key}`);

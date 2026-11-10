@@ -44,7 +44,9 @@ import { GET as getNodesRoute } from '../app/api/works/[id]/story-bible/nodes/ro
 import { POST as postRevisionRoute } from '../app/api/works/[id]/story-bible/revisions/route.js';
 
 const ORIGIN = 'http://127.0.0.1:3000';
-const MAX_BODY_LENGTH = 32 * 1024 * 1024;
+/** 字符上限（request.text().length）与 wire byte 上限（Content-Length）是不同指标。 */
+const MAX_TEXT_CHARS = 32 * 1024 * 1024;
+const MAX_WIRE_BYTES = 96 * 1024 * 1024;
 
 let db: PrismaClient;
 
@@ -718,13 +720,13 @@ describe('Story Bible revision POST API（C1-B-D-C-C）', () => {
           expectedCurrentVersion: 2,
           nodes: revisedNodes(mainBible.v1Nodes, 'POST v2'),
         }),
-        { headers: { 'content-length': String(MAX_BODY_LENGTH + 1) } },
+        { headers: { 'content-length': String(MAX_WIRE_BYTES + 1) } },
       ),
       workContext(mainBible.workId),
     );
     expect(declaredTooLarge.status).toBe(400);
 
-    const oversized = 'x'.repeat(MAX_BODY_LENGTH + 16);
+    const oversized = 'x'.repeat(MAX_TEXT_CHARS + 16);
     const actualTooLarge = await postRevisionRoute(
       postRawRequest(mainBible.workId, `{"expectedCurrentVersion":2,"nodes":"${oversized}"}`),
       workContext(mainBible.workId),
@@ -831,5 +833,89 @@ describe('Story Bible revision POST API（C1-B-D-C-C）', () => {
       workContext(mainBible.workId),
     );
     expect(single.status).toBe(200);
+  });
+
+  it('620 × 18k 中文：字符数未超 32M、wire bytes 超 32MiB 但未超 96MiB → 201 且新版本可读', async () => {
+    const nodes = Array.from({ length: 620 }, (_, index) => ({
+      nodeType: 'location',
+      nodeKey: `cjk-node-${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `节点 ${index + 1}`,
+      body: '海'.repeat(18_000),
+      metadata: {},
+    }));
+    const rawBody = JSON.stringify({ expectedCurrentVersion: 2, nodes });
+    const wireBytes = Buffer.byteLength(rawBody, 'utf8');
+
+    // 先证明单位分离：字符不超限，但 UTF-8 字节数超过旧的 32MB 预检。
+    expect(rawBody.length).toBeLessThan(MAX_TEXT_CHARS);
+    expect(wireBytes).toBeGreaterThan(32 * 1024 * 1024);
+    expect(wireBytes).toBeLessThanOrEqual(MAX_WIRE_BYTES);
+
+    const response = await postRevisionRoute(
+      postRawRequest(mainBible.workId, rawBody, {
+        headers: { 'content-length': String(wireBytes) },
+      }),
+      workContext(mainBible.workId),
+    );
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body['versionNo']).toBe(3);
+    expect(body['nodeCount']).toBe(620);
+    expect(body['deduplicated']).toBe(false);
+
+    const version = await readStoryBibleNodes(db, {
+      authorId: author.id,
+      storyBibleId: mainBible.storyBibleId,
+      versionNo: 3,
+    });
+    expect(version.nodes).toHaveLength(620);
+    expect(version.nodes[0]?.body.length).toBe(18_000);
+
+    const header = await db.storyBible.findUniqueOrThrow({
+      where: { id: mainBible.storyBibleId },
+      select: { currentVersion: true },
+    });
+    expect(header.currentVersion).toBe(3);
+  }, 180_000);
+
+  it('Content-Length = 96MiB + 1 → 400，合法 body 也不会进入事务', async () => {
+    const before = await scopedCounts(staleBible.storyBibleId);
+    const response = await postRevisionRoute(
+      postRawRequest(
+        staleBible.workId,
+        JSON.stringify({
+          expectedCurrentVersion: 1,
+          nodes: revisedNodes(staleBible.v1Nodes, 'wire-limit'),
+        }),
+        { headers: { 'content-length': String(MAX_WIRE_BYTES + 1) } },
+      ),
+      workContext(staleBible.workId),
+    );
+    expect(response.status).toBe(400);
+    expect(await readErrorCode(response)).toBe('VALIDATION_FAILED');
+    expect(await scopedCounts(staleBible.storyBibleId)).toEqual(before);
+  });
+
+  it('Content-Length 非数字 / 负数 / 小数 → 400，不退化为未提供', async () => {
+    const before = await scopedCounts(staleBible.storyBibleId);
+    const rawBody = JSON.stringify({
+      expectedCurrentVersion: 1,
+      nodes: revisedNodes(staleBible.v1Nodes, 'bad-content-length'),
+    });
+
+    for (const value of ['abc', '-1', '1.5']) {
+      const response = await postRevisionRoute(
+        postRawRequest(staleBible.workId, rawBody, {
+          headers: { 'content-length': value },
+        }),
+        workContext(staleBible.workId),
+      );
+      expect(response.status).toBe(400);
+      expect(await readErrorCode(response)).toBe('VALIDATION_FAILED');
+    }
+
+    expect(await scopedCounts(staleBible.storyBibleId)).toEqual(before);
   });
 });
