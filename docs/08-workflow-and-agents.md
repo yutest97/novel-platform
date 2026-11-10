@@ -3923,3 +3923,51 @@ finish           → finish
   `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 409；
 - 本卡不接 Coordinator：投影不在 `ToolWorkflow`、不进入 `allowedTools`、
   不暴露 HTTP 路由；编辑、v2、Entity 写回与页面后置。
+
+---
+
+### 36.27 C1-B-D-C-A：Story Bible revision 服务
+
+> 实现位置：`packages/workflow/src/novel/story-bible-service.ts`，测试
+> `packages/workflow/test/novel-story-bible-service.test.ts`。
+> 只做「作者提交完整节点集 → append-only 新版本 + 版本历史读取」；
+> **无新 migration**，不接 HTTP API / DTO / client、不做 UI / diff / 撤销 /
+> 恢复、不接 Coordinator / Runtime / ToolWorkflow、不写 Entity / 正文。**
+
+**服务边界**
+
+- `createStoryBibleRevision(db, { authorId, storyBibleId,
+  expectedCurrentVersion, nodes[] })`：
+  - 输入只有四个字段；node 只有 `nodeType / nodeKey / parentKey / ordinal /
+    title / body / metadata` 七个字段；未知字段、`versionNo` / `source` /
+    `prompt` / `provider` / `model` / 原始响应等一律 `VALIDATION_FAILED`；
+  - 完整节点集 1..1000；`nodeType` 命中 16 类白名单；`nodeKey` trim 后
+    1..120 且提交内唯一；parent 必须指向同提交节点（禁止悬空 / 自指 / 环）；
+    `ordinal` 0..1,000,000 整数；`title` trim 1..200；`body` 规范化换行后
+    trim 1..20,000；拒绝 HTML / script / `javascript:`；
+  - `metadata` 必须是 JSON object、规范 JSON UTF-8 ≤4096 bytes，递归拒绝
+    `__proto__` / `constructor` / `prototype` 与 prompt / provider / model /
+    raw response / key / API key / Cookie / token / password / secret；
+    错误只含路径与固定原因，不回显正文或 metadata；
+  - 事务外只读 header 取 workId（不存在 / 畸形 / 跨作者统一 404）→ 事务内
+    `lockWork` → 重读 header / current version / current nodes →
+    `expectedCurrentVersion !== currentVersion` → `NOVEL_STORY_BIBLE_CONFLICT`
+    且零写入 → 七类 source 仍须 approved / 当前 revision / 属于同一 run →
+    失败映射 `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`；
+  - 新版本原样继承当前七类 source；digest 覆盖 sources + 完整节点集（稳定
+    排序，不含目标 versionNo）；与当前 sources + nodes 重算结果相同 →
+    返回当前版本且 `deduplicated=true`；不同 → 同事务插入
+    `versionNo + 1` 的完整节点副本并更新 header `currentVersion`；
+  - v1 旧 digest 不回写；旧 version / node 永不改写；并发同 expected 只有
+    一个成功，后到者 stale conflict；
+- `listStoryBibleVersions(db, { authorId, storyBibleId })`：
+  - 按 `versionNo` 倒序返回 `StoryBibleVersionView[]`；
+  - 只含 `storyBibleId / versionNo / sourceDigest / sources / createdAt`，
+    不含 node title / body / prompt；
+- 复用 `readStoryBibleVersion` / `readStoryBibleNodes` 读取历史版本；
+- 稳定错误码：`VALIDATION_FAILED`、`NOVEL_STORY_BIBLE_NOT_FOUND`、
+  `NOVEL_STORY_BIBLE_CONFLICT`、`NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，
+  不新增错误码；
+- 本卡不接 Coordinator：revision 不在 `ToolWorkflow`、不进入 `allowedTools`、
+  不暴露 HTTP 路由；HTTP API / DTO / client、UI 版本历史 / diff / 撤销 / 恢复、
+  Entity / 正文写回均后置。

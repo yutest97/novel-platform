@@ -1147,6 +1147,39 @@ created_at timestamptz not null default clock_timestamp()
   ChapterVersion / 正文；不修改 binding、`novel_artifacts.work_id` 或 artifact
   状态。
 
+**C1-B-D-C-A（Story Bible revision 服务）：无 migration**
+
+- 不新增 / 修改表、列、索引或触发器，复用 `story_bibles` /
+  `story_bible_versions` / `story_bible_nodes`；
+- `createStoryBibleRevision(db, { authorId, storyBibleId,
+  expectedCurrentVersion, nodes })`：
+  - `nodes` 是**完整节点集**（1..1000），不是 patch；每个 node 只允许
+    `nodeType / nodeKey / parentKey / ordinal / title / body / metadata`
+    七个字段，未知字段（含 `versionNo` / `source` / `prompt` / `provider` /
+    `model` / 原始响应）一律 `VALIDATION_FAILED`；
+  - `nodeKey` trim 后 1..120 且提交内唯一；`parentKey` 为 `null` 或指向同一
+    提交的节点，禁止自指与环；`ordinal` 为 0..1,000,000 整数；`title` trim
+    后 1..200；`body` 规范化 CRLF 后 trim 1..20,000；标题 / 正文 / metadata
+    字符串拒绝 HTML 标签与 `javascript:`；
+  - `metadata` 必须是 JSON object，规范 JSON UTF-8 ≤4096 bytes；递归拒绝
+    `__proto__` / `constructor` / `prototype` 以及 prompt / provider / model /
+    raw response / key / API key / Cookie / token / password / secret 等键；
+  - 新版本原样继承当前版本七类 `(artifact_id, revision_no)`，调用方不能通过
+    入参修改 source；
+  - digest 只覆盖七类 sources + 完整节点集（节点按 `nodeType / ordinal /
+    nodeKey` 稳定排序），**不含目标 versionNo**；v1 旧 digest 不回写，比较时
+    从 current sources + current nodes 重新计算；
+  - 输入规范化后与当前版本 digest 相同 → 返回当前版本且
+    `deduplicated=true`，零写入；不同 → 同事务插入 `version_no + 1` 的完整
+    node 副本并更新 `current_version`；
+  - 旧 version / node 永不改写；并发同 `expectedCurrentVersion` 只有一个
+    事务成功，后到者得到 `NOVEL_STORY_BIBLE_CONFLICT`；
+- `listStoryBibleVersions(db, { authorId, storyBibleId })` 按 `version_no`
+  倒序返回 manifest 白名单，不含 node title / body / prompt；
+- 错误码复用：`VALIDATION_FAILED`、`NOVEL_STORY_BIBLE_NOT_FOUND` 404、
+  `NOVEL_STORY_BIBLE_CONFLICT` 409、
+  `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 409；错误不回显节点正文或 metadata。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

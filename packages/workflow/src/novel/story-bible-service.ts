@@ -18,7 +18,7 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { lockWork } from '@novel/works';
 
 import { AgentOutputInvalidError } from '../agent.js';
-import { contentHashOf } from './artifact-support.js';
+import { contentHashOf, stableStringify } from './artifact-support.js';
 import {
   NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION,
   validateNovelChapterOutlineOutput,
@@ -198,6 +198,39 @@ export interface ProjectStoryBibleV1Result {
   readonly deduplicated: boolean;
 }
 
+/** 作者提交的完整节点集中的一个节点；只允许七个字段。 */
+export interface StoryBibleRevisionNodeInput {
+  readonly nodeType: StoryBibleNodeType;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata?: Record<string, unknown>;
+}
+
+export interface CreateStoryBibleRevisionInput {
+  readonly authorId: string;
+  readonly storyBibleId: string;
+  readonly expectedCurrentVersion: number;
+  /** 完整节点集（非 patch）；服务负责规范排序并写入 version + 1。 */
+  readonly nodes: readonly StoryBibleRevisionNodeInput[];
+}
+
+export interface CreateStoryBibleRevisionResult {
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly nodeCount: number;
+  /** 输入内容与当前版本一致时为 true；本次没有新增 version / node。 */
+  readonly deduplicated: boolean;
+}
+
+export interface ListStoryBibleVersionsInput {
+  readonly authorId: string;
+  readonly storyBibleId: string;
+}
+
 export interface ReadStoryBibleInput {
   readonly authorId: string;
   readonly storyBibleId: string;
@@ -326,28 +359,43 @@ function toVersionView(row: VersionRow): StoryBibleVersionView {
     storyBibleId: row.storyBibleId,
     versionNo: row.versionNo,
     sourceDigest: row.sourceDigest,
-    sources: {
-      concept: { artifactId: row.conceptArtifactId, revisionNo: row.conceptRevisionNo },
-      world: { artifactId: row.worldArtifactId, revisionNo: row.worldRevisionNo },
-      characters: {
-        artifactId: row.charactersArtifactId,
-        revisionNo: row.charactersRevisionNo,
-      },
-      plot: { artifactId: row.plotArtifactId, revisionNo: row.plotRevisionNo },
-      master_outline: {
-        artifactId: row.masterOutlineArtifactId,
-        revisionNo: row.masterOutlineRevisionNo,
-      },
-      volume_outline: {
-        artifactId: row.volumeOutlineArtifactId,
-        revisionNo: row.volumeOutlineRevisionNo,
-      },
-      chapter_outline: {
-        artifactId: row.chapterOutlineArtifactId,
-        revisionNo: row.chapterOutlineRevisionNo,
-      },
-    },
+    sources: sourcesOfVersion(row),
     createdAt: row.createdAt,
+  };
+}
+
+/** 七类来源键的稳定顺序；digest 与 guard 都使用它。 */
+const SOURCE_KEYS = [
+  'concept',
+  'world',
+  'characters',
+  'plot',
+  'master_outline',
+  'volume_outline',
+  'chapter_outline',
+] as const;
+
+function sourcesOfVersion(row: VersionRow): StoryBibleSourcesView {
+  return {
+    concept: { artifactId: row.conceptArtifactId, revisionNo: row.conceptRevisionNo },
+    world: { artifactId: row.worldArtifactId, revisionNo: row.worldRevisionNo },
+    characters: {
+      artifactId: row.charactersArtifactId,
+      revisionNo: row.charactersRevisionNo,
+    },
+    plot: { artifactId: row.plotArtifactId, revisionNo: row.plotRevisionNo },
+    master_outline: {
+      artifactId: row.masterOutlineArtifactId,
+      revisionNo: row.masterOutlineRevisionNo,
+    },
+    volume_outline: {
+      artifactId: row.volumeOutlineArtifactId,
+      revisionNo: row.volumeOutlineRevisionNo,
+    },
+    chapter_outline: {
+      artifactId: row.chapterOutlineArtifactId,
+      revisionNo: row.chapterOutlineRevisionNo,
+    },
   };
 }
 
@@ -1039,6 +1087,425 @@ function digestOf(chain: ApprovedStoryChain, nodes: readonly StoryBibleNodeDraft
   });
 }
 
+/* -------------------------------------------------------------------------- */
+/* C1-B-D-C-A：revision 输入校验、规范 digest 与 source guard                  */
+/* -------------------------------------------------------------------------- */
+
+const REVISION_INPUT_KEYS = new Set([
+  'authorId',
+  'storyBibleId',
+  'expectedCurrentVersion',
+  'nodes',
+]);
+
+const REVISION_NODE_KEYS = new Set([
+  'nodeType',
+  'nodeKey',
+  'parentKey',
+  'ordinal',
+  'title',
+  'body',
+  'metadata',
+]);
+
+const MAX_REVISION_NODES = 1000;
+const MAX_NODE_KEY_LENGTH = 120;
+const MAX_TITLE_LENGTH = 200;
+const MAX_BODY_LENGTH = 20_000;
+const MAX_ORDINAL = 1_000_000;
+const MAX_METADATA_BYTES = 4096;
+const MAX_METADATA_DEPTH = 20;
+
+/** metadata 键统一去掉分隔符 / 大小写后再比对，避免 `api_key` 等绕过。 */
+const FORBIDDEN_METADATA_KEYS = new Set([
+  'proto',
+  'constructor',
+  'prototype',
+  'prompt',
+  'provider',
+  'model',
+  'rawresponse',
+  'key',
+  'apikey',
+  'cookie',
+  'token',
+  'password',
+  'secret',
+]);
+
+const UNSAFE_ACTIVE_CONTENT = [
+  // 任意 HTML / XML 标签（含 <script>、<img onerror>）
+  /<\/?[a-z][a-z0-9-]*(?:\s|\/?>)/i,
+  // javascript: 伪协议
+  /javascript\s*:/i,
+];
+
+function validationFailed(message: string): AuthError {
+  return new AuthError('VALIDATION_FAILED', message);
+}
+
+function assertSafeActiveContent(value: string, path: string): void {
+  if (UNSAFE_ACTIVE_CONTENT.some((pattern) => pattern.test(value))) {
+    // 只给路径与固定原因，不回显作者原文。
+    throw validationFailed(`${path} 包含不允许的主动内容`);
+  }
+}
+
+function normalizeMetadataKey(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function assertMetadataValue(value: unknown, path: string, depth: number): void {
+  if (depth > MAX_METADATA_DEPTH) {
+    throw validationFailed(`${path} 嵌套过深`);
+  }
+  if (value === null) {
+    return;
+  }
+  if (typeof value === 'string') {
+    assertSafeActiveContent(value, path);
+    return;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw validationFailed(`${path} 必须是有限数字`);
+    }
+    return;
+  }
+  if (typeof value === 'boolean') {
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      assertMetadataValue(item, `${path}[${index}]`, depth + 1);
+    });
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (
+        key === '__proto__' ||
+        key === 'constructor' ||
+        key === 'prototype' ||
+        FORBIDDEN_METADATA_KEYS.has(normalizeMetadataKey(key))
+      ) {
+        throw validationFailed(`${path} 包含不允许的元数据键`);
+      }
+      assertMetadataValue(item, `${path}.${key}`, depth + 1);
+    }
+    return;
+  }
+  throw validationFailed(`${path} 不是合法 JSON 值`);
+}
+
+function normalizeMetadata(raw: unknown, path: string): Record<string, unknown> {
+  if (raw === undefined) {
+    return {};
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw validationFailed(`${path} 必须是 JSON object`);
+  }
+  assertMetadataValue(raw, path, 0);
+
+  let canonical: string;
+  try {
+    canonical = stableStringify(raw);
+  } catch {
+    throw validationFailed(`${path} 不是可序列化的 JSON`);
+  }
+  if (Buffer.byteLength(canonical, 'utf8') > MAX_METADATA_BYTES) {
+    throw validationFailed(`${path} 超过 ${MAX_METADATA_BYTES} bytes`);
+  }
+  return raw as Record<string, unknown>;
+}
+
+function normalizeNodeKey(raw: unknown, path: string): string {
+  if (typeof raw !== 'string') {
+    throw validationFailed(`${path} 必须是字符串`);
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < 1 || trimmed.length > MAX_NODE_KEY_LENGTH) {
+    throw validationFailed(`${path} 长度必须在 1..${MAX_NODE_KEY_LENGTH} 之间`);
+  }
+  return trimmed;
+}
+
+function normalizeRevisionNode(raw: unknown, index: number): StoryBibleNodeDraft {
+  const path = `nodes[${index}]`;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw validationFailed(`${path} 必须是对象`);
+  }
+  const record = raw as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!REVISION_NODE_KEYS.has(key)) {
+      throw validationFailed(`${path} 包含未知字段 ${key}`);
+    }
+  }
+
+  const nodeType = record.nodeType;
+  if (
+    typeof nodeType !== 'string' ||
+    !(STORY_BIBLE_NODE_TYPES as readonly string[]).includes(nodeType)
+  ) {
+    throw validationFailed(`${path}.nodeType 不在允许范围内`);
+  }
+
+  const nodeKey = normalizeNodeKey(record.nodeKey, `${path}.nodeKey`);
+
+  const parentKeyRaw = record.parentKey;
+  let parentKey: string | null = null;
+  if (parentKeyRaw !== null && parentKeyRaw !== undefined) {
+    if (typeof parentKeyRaw !== 'string') {
+      throw validationFailed(`${path}.parentKey 必须是字符串或 null`);
+    }
+    const trimmed = parentKeyRaw.trim();
+    if (trimmed === '') {
+      throw validationFailed(`${path}.parentKey 不能为空字符串`);
+    }
+    parentKey = trimmed;
+  }
+
+  const ordinal = record.ordinal;
+  if (
+    typeof ordinal !== 'number' ||
+    !Number.isInteger(ordinal) ||
+    ordinal < 0 ||
+    ordinal > MAX_ORDINAL
+  ) {
+    throw validationFailed(`${path}.ordinal 必须是 0..${MAX_ORDINAL} 的整数`);
+  }
+
+  const titleRaw = record.title;
+  if (typeof titleRaw !== 'string') {
+    throw validationFailed(`${path}.title 必须是字符串`);
+  }
+  const title = titleRaw.trim();
+  if (title.length < 1 || title.length > MAX_TITLE_LENGTH) {
+    throw validationFailed(`${path}.title 长度必须在 1..${MAX_TITLE_LENGTH} 之间`);
+  }
+  assertSafeActiveContent(title, `${path}.title`);
+
+  const bodyRaw = record.body;
+  if (typeof bodyRaw !== 'string') {
+    throw validationFailed(`${path}.body 必须是字符串`);
+  }
+  const body = bodyRaw.replace(/\r\n?/g, '\n').trim();
+  if (body.length < 1 || body.length > MAX_BODY_LENGTH) {
+    throw validationFailed(`${path}.body 长度必须在 1..${MAX_BODY_LENGTH} 之间`);
+  }
+  assertSafeActiveContent(body, `${path}.body`);
+
+  const metadata = normalizeMetadata(record.metadata, `${path}.metadata`);
+
+  return {
+    nodeType: nodeType as StoryBibleNodeType,
+    nodeKey,
+    parentKey,
+    ordinal,
+    title,
+    body,
+    metadata,
+  };
+}
+
+function normalizeRevisionNodes(raw: unknown): StoryBibleNodeDraft[] {
+  if (!Array.isArray(raw)) {
+    throw validationFailed('nodes 必须是数组');
+  }
+  if (raw.length < 1 || raw.length > MAX_REVISION_NODES) {
+    throw validationFailed(`nodes 数量必须在 1..${MAX_REVISION_NODES} 之间`);
+  }
+
+  const nodes = raw.map((item, index) => normalizeRevisionNode(item, index));
+  const byKey = new Map<string, StoryBibleNodeDraft>();
+  for (const node of nodes) {
+    if (byKey.has(node.nodeKey)) {
+      throw validationFailed('nodeKey 在同一提交内必须唯一');
+    }
+    byKey.set(node.nodeKey, node);
+  }
+  for (const node of nodes) {
+    if (node.parentKey === null) {
+      continue;
+    }
+    if (node.parentKey === node.nodeKey) {
+      throw validationFailed('parentKey 不能指向自身');
+    }
+    if (!byKey.has(node.parentKey)) {
+      throw validationFailed('parentKey 必须指向同一提交中的节点');
+    }
+  }
+  for (const node of nodes) {
+    const seen = new Set<string>([node.nodeKey]);
+    let cursor = node.parentKey;
+    while (cursor !== null) {
+      if (seen.has(cursor)) {
+        throw validationFailed('parentKey 不能形成环');
+      }
+      seen.add(cursor);
+      cursor = byKey.get(cursor)?.parentKey ?? null;
+    }
+  }
+  return nodes;
+}
+
+function normalizeRevisionInput(input: CreateStoryBibleRevisionInput): {
+  readonly storyBibleId: string;
+  readonly expectedCurrentVersion: number;
+  readonly nodes: readonly StoryBibleNodeDraft[];
+} {
+  const record = input as unknown as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!REVISION_INPUT_KEYS.has(key)) {
+      throw validationFailed(`未知字段 ${key}`);
+    }
+  }
+
+  const storyBibleId = normalizeStoryBibleId(record.storyBibleId);
+  const expected = record.expectedCurrentVersion;
+  if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 1) {
+    throw validationFailed('expectedCurrentVersion 必须是正整数');
+  }
+
+  return {
+    storyBibleId,
+    expectedCurrentVersion: expected,
+    nodes: normalizeRevisionNodes(record.nodes),
+  };
+}
+
+interface DigestNode {
+  readonly nodeType: string;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata: unknown;
+}
+
+function digestNodeOfRow(row: NodeRow): DigestNode {
+  return {
+    nodeType: row.nodeType,
+    nodeKey: row.nodeKey,
+    parentKey: row.parentKey,
+    ordinal: row.ordinal,
+    title: row.title,
+    body: row.body,
+    metadata: row.metadata,
+  };
+}
+
+function sortedDigestNodes(nodes: readonly DigestNode[]): DigestNode[] {
+  return [...nodes].sort((left, right) => {
+    if (left.nodeType !== right.nodeType) {
+      return left.nodeType < right.nodeType ? -1 : 1;
+    }
+    if (left.ordinal !== right.ordinal) {
+      return left.ordinal - right.ordinal;
+    }
+    return left.nodeKey < right.nodeKey ? -1 : left.nodeKey > right.nodeKey ? 1 : 0;
+  });
+}
+
+/**
+ * revision digest 只覆盖七类 sources + 完整节点集，不含目标 versionNo，
+ * 因此相同内容在不同版本号下仍可幂等比较。
+ */
+function revisionDigestOf(sources: StoryBibleSourcesView, nodes: readonly DigestNode[]): string {
+  return contentHashOf({
+    sources,
+    nodes: sortedDigestNodes(nodes).map((node) => ({
+      nodeType: node.nodeType,
+      nodeKey: node.nodeKey,
+      parentKey: node.parentKey,
+      ordinal: node.ordinal,
+      title: node.title,
+      body: node.body,
+      metadata: node.metadata,
+    })),
+  });
+}
+
+/**
+ * 父节点必须先于子节点写入：数据库 parent 复合外键是立即检查的。
+ * 输入顺序不参与；先按规范顺序稳定排序，再做多轮父优先选取。
+ */
+function orderNodesForInsert(nodes: readonly StoryBibleNodeDraft[]): StoryBibleNodeDraft[] {
+  const pending = sortedForDigest(nodes);
+  const inserted = new Set<string>();
+  const ordered: StoryBibleNodeDraft[] = [];
+  while (pending.length > 0) {
+    let progressed = false;
+    for (let index = 0; index < pending.length; index += 1) {
+      const node = pending[index];
+      if (node === undefined) {
+        continue;
+      }
+      if (node.parentKey === null || inserted.has(node.parentKey)) {
+        ordered.push(node);
+        inserted.add(node.nodeKey);
+        pending.splice(index, 1);
+        index -= 1;
+        progressed = true;
+      }
+    }
+    if (!progressed) {
+      throw validationFailed('parentKey 不能形成环');
+    }
+  }
+  return ordered;
+}
+
+/**
+ * 数据库 INSERT guard 的前置校验：七类来源必须仍属于绑定 run / author、
+ * 类型正确、approved 且 revision 仍是当前 revision。失败统一 dependency。
+ */
+async function assertSourcesStillApproved(
+  tx: Prisma.TransactionClient,
+  authorId: string,
+  bindingId: string,
+  workId: string,
+  version: VersionRow,
+): Promise<void> {
+  const binding = await tx.novelRunWorkBinding.findFirst({
+    where: { id: bindingId, authorId },
+    select: { runId: true, authorId: true, workId: true },
+  });
+  if (binding === null || binding.authorId !== authorId || binding.workId !== workId) {
+    throw dependencyInvalid();
+  }
+
+  const sources = sourcesOfVersion(version);
+  const artifacts = await tx.novelArtifact.findMany({
+    where: { id: { in: SOURCE_KEYS.map((key) => sources[key].artifactId) } },
+    select: {
+      id: true,
+      artifactType: true,
+      status: true,
+      currentRevision: true,
+      runId: true,
+      authorId: true,
+    },
+  });
+  const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
+
+  for (const key of SOURCE_KEYS) {
+    const source = sources[key];
+    const artifact = byId.get(source.artifactId);
+    if (
+      artifact === undefined ||
+      artifact.artifactType !== key ||
+      artifact.status !== APPROVED_STATUS ||
+      artifact.currentRevision !== source.revisionNo ||
+      artifact.runId !== binding.runId ||
+      artifact.authorId !== authorId
+    ) {
+      throw dependencyInvalid();
+    }
+  }
+}
+
 /**
  * 把一次性绑定 run 的七类 approved 当前 revision 投影为 Story Bible v1。
  *
@@ -1203,6 +1670,176 @@ export async function projectStoryBibleV1(
     }
     throw error;
   }
+}
+
+/**
+ * 作者提交完整节点集，追加 version N + 1（append-only）。
+ *
+ * 锁序与 v1 相同：事务外只读 header 取得 workId → 事务内 `lockWork` →
+ * 重读 header / current version / current nodes → fence → digest 幂等 →
+ * 写 version + 完整 nodes + 更新 header，全部同事务。
+ */
+export async function createStoryBibleRevision(
+  db: PrismaClient,
+  input: CreateStoryBibleRevisionInput,
+): Promise<CreateStoryBibleRevisionResult> {
+  const normalized = normalizeRevisionInput(input);
+  const authorId = input.authorId;
+
+  const header = await db.storyBible.findFirst({
+    where: { id: normalized.storyBibleId, authorId },
+    select: { id: true, workId: true },
+  });
+  if (header === null) {
+    throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+  }
+
+  try {
+    return await db.$transaction(
+      async (tx) => {
+        await lockWork(tx, header.workId);
+
+        const lockedHeader = await tx.storyBible.findFirst({
+          where: { id: normalized.storyBibleId, authorId },
+          select: HEADER_SELECT,
+        });
+        if (lockedHeader === null) {
+          throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+        }
+
+        if (lockedHeader.currentVersion !== normalized.expectedCurrentVersion) {
+          throw new AuthError('NOVEL_STORY_BIBLE_CONFLICT');
+        }
+
+        const currentVersion = await tx.storyBibleVersion.findUnique({
+          where: {
+            storyBibleId_versionNo: {
+              storyBibleId: lockedHeader.id,
+              versionNo: lockedHeader.currentVersion,
+            },
+          },
+          select: VERSION_SELECT,
+        });
+        if (currentVersion === null) {
+          throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+        }
+
+        await assertSourcesStillApproved(
+          tx,
+          authorId,
+          lockedHeader.bindingId,
+          lockedHeader.workId,
+          currentVersion,
+        );
+
+        const currentNodes = await tx.storyBibleNode.findMany({
+          where: { storyBibleId: lockedHeader.id, versionNo: lockedHeader.currentVersion },
+          select: NODE_SELECT,
+        });
+        const sources = sourcesOfVersion(currentVersion);
+        const currentDigest = revisionDigestOf(sources, currentNodes.map(digestNodeOfRow));
+        const nextDigest = revisionDigestOf(sources, normalized.nodes);
+
+        if (nextDigest === currentDigest) {
+          return {
+            storyBibleId: lockedHeader.id,
+            versionNo: lockedHeader.currentVersion,
+            sourceDigest: currentVersion.sourceDigest,
+            nodeCount: currentNodes.length,
+            deduplicated: true,
+          };
+        }
+
+        const nextVersionNo = lockedHeader.currentVersion + 1;
+
+        await tx.storyBibleVersion.create({
+          data: {
+            storyBibleId: lockedHeader.id,
+            versionNo: nextVersionNo,
+            conceptArtifactId: sources.concept.artifactId,
+            conceptRevisionNo: sources.concept.revisionNo,
+            worldArtifactId: sources.world.artifactId,
+            worldRevisionNo: sources.world.revisionNo,
+            charactersArtifactId: sources.characters.artifactId,
+            charactersRevisionNo: sources.characters.revisionNo,
+            plotArtifactId: sources.plot.artifactId,
+            plotRevisionNo: sources.plot.revisionNo,
+            masterOutlineArtifactId: sources.master_outline.artifactId,
+            masterOutlineRevisionNo: sources.master_outline.revisionNo,
+            volumeOutlineArtifactId: sources.volume_outline.artifactId,
+            volumeOutlineRevisionNo: sources.volume_outline.revisionNo,
+            chapterOutlineArtifactId: sources.chapter_outline.artifactId,
+            chapterOutlineRevisionNo: sources.chapter_outline.revisionNo,
+            sourceDigest: nextDigest,
+          },
+          select: { id: true },
+        });
+
+        await tx.storyBibleNode.createMany({
+          data: orderNodesForInsert(normalized.nodes).map((node) => ({
+            storyBibleId: lockedHeader.id,
+            versionNo: nextVersionNo,
+            nodeType: node.nodeType,
+            nodeKey: node.nodeKey,
+            parentKey: node.parentKey,
+            ordinal: node.ordinal,
+            title: node.title,
+            body: node.body,
+            metadata: node.metadata as Prisma.InputJsonValue,
+          })),
+        });
+
+        await tx.storyBible.update({
+          where: { id: lockedHeader.id },
+          data: { currentVersion: nextVersionNo },
+        });
+
+        return {
+          storyBibleId: lockedHeader.id,
+          versionNo: nextVersionNo,
+          sourceDigest: nextDigest,
+          nodeCount: normalized.nodes.length,
+          deduplicated: false,
+        };
+      },
+      { maxWait: 15000, timeout: 30000 },
+    );
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AuthError('NOVEL_STORY_BIBLE_CONFLICT');
+    }
+    if (isConstraintViolation(error)) {
+      throw dependencyInvalid();
+    }
+    throw error;
+  }
+}
+
+/** 版本历史：只返回 manifest，按 versionNo 倒序；不含 node title / body / prompt。 */
+export async function listStoryBibleVersions(
+  db: PrismaClient,
+  input: ListStoryBibleVersionsInput,
+): Promise<readonly StoryBibleVersionView[]> {
+  const storyBibleId = normalizeStoryBibleId(input.storyBibleId);
+
+  return db.$transaction(
+    async (tx) => {
+      const header = await tx.storyBible.findFirst({
+        where: { id: storyBibleId, authorId: input.authorId },
+        select: { id: true },
+      });
+      if (header === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      const versions = await tx.storyBibleVersion.findMany({
+        where: { storyBibleId: header.id },
+        select: VERSION_SELECT,
+        orderBy: { versionNo: 'desc' },
+      });
+      return versions.map(toVersionView);
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
 }
 
 /** 读取当前版本 manifest；不返回 nodes、prompt 或上游 content。 */

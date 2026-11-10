@@ -35,10 +35,14 @@ import { createNovelMockProvider } from '../src/novel/novel-mock-provider.js';
 import { createPlotCandidate, requestPlotApproval } from '../src/novel/plot-service.js';
 import { startNovelRun } from '../src/novel/service.js';
 import {
+  createStoryBibleRevision,
+  listStoryBibleVersions,
   projectStoryBibleV1,
   readStoryBible,
   readStoryBibleNodes,
   readStoryBibleVersion,
+  type CreateStoryBibleRevisionInput,
+  type StoryBibleRevisionNodeInput,
 } from '../src/novel/story-bible-service.js';
 import {
   createVolumeOutlineCandidate,
@@ -744,5 +748,574 @@ describe('projectStoryBibleV1', () => {
         },
       }),
     ).rejects.toThrow();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* C1-B-D-C-A：Story Bible revision 服务                                      */
+/* -------------------------------------------------------------------------- */
+
+async function seedStoryBible(): Promise<{ storyBibleId: string; workId: string }> {
+  const chain = await seedApprovedChainWithServices();
+  const result = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+  return { storyBibleId: result.storyBibleId, workId: chain.workId };
+}
+
+async function currentNodesAsInput(storyBibleId: string): Promise<StoryBibleRevisionNodeInput[]> {
+  const { nodes } = await readStoryBibleNodes(db, { authorId, storyBibleId });
+  return nodes.map((node) => ({
+    nodeType: node.nodeType,
+    nodeKey: node.nodeKey,
+    parentKey: node.parentKey,
+    ordinal: node.ordinal,
+    title: node.title,
+    body: node.body,
+    metadata: node.metadata as Record<string, unknown>,
+  }));
+}
+
+/**
+ * 基于 v1 节点集构造一个合法变更集：改一个节点的标题 / 正文、改另一个的
+ * ordinal、删一个叶子、加一个根节点；返回用于断言的 key。
+ */
+async function modifiedNodeSet(storyBibleId: string): Promise<{
+  nodes: StoryBibleRevisionNodeInput[];
+  removedKey: string;
+  addedKey: string;
+  modifiedKey: string;
+  ordinalKey: string;
+}> {
+  const nodes = await currentNodesAsInput(storyBibleId);
+  const parentKeys = new Set(
+    nodes.map((node) => node.parentKey).filter((key): key is string => key !== null),
+  );
+  const removableIndex = nodes.findIndex((node) => !parentKeys.has(node.nodeKey));
+  if (removableIndex < 0) {
+    throw new Error('mock 节点集中没有可删除的叶子节点');
+  }
+  const removable = nodes[removableIndex];
+  if (removable === undefined) {
+    throw new Error('mock 节点集为空');
+  }
+
+  let modifiedKey = '';
+  let ordinalKey = '';
+  const next: StoryBibleRevisionNodeInput[] = [];
+  nodes.forEach((node, index) => {
+    if (index === removableIndex) {
+      return;
+    }
+    if (modifiedKey === '') {
+      modifiedKey = node.nodeKey;
+      next.push({ ...node, title: `${node.title}（修订）`, body: `修订后的正文：${node.body}` });
+      return;
+    }
+    if (ordinalKey === '') {
+      ordinalKey = node.nodeKey;
+      next.push({ ...node, ordinal: 999_999 });
+      return;
+    }
+    next.push(node);
+  });
+
+  const addedKey = `question:author:${randomUUID()}`;
+  next.push({
+    nodeType: 'question',
+    nodeKey: addedKey,
+    parentKey: null,
+    ordinal: 1,
+    title: '作者新增问题',
+    body: '作者新增的问题正文。',
+    metadata: { source: 'author', ordinal: 1 },
+  });
+
+  return { nodes: next, removedKey: removable.nodeKey, addedKey, modifiedKey, ordinalKey };
+}
+
+function createRevision(input: Record<string, unknown>) {
+  return createStoryBibleRevision(db, input as unknown as CreateStoryBibleRevisionInput);
+}
+
+async function revisionCounts(storyBibleId: string): Promise<{
+  versions: number;
+  nodes: number;
+  currentVersion: number;
+}> {
+  const [versions, nodes, header] = await Promise.all([
+    db.storyBibleVersion.count({ where: { storyBibleId } }),
+    db.storyBibleNode.count({ where: { storyBibleId } }),
+    db.storyBible.findUniqueOrThrow({
+      where: { id: storyBibleId },
+      select: { currentVersion: true },
+    }),
+  ]);
+  return { versions, nodes, currentVersion: header.currentVersion };
+}
+
+describe('createStoryBibleRevision', () => {
+  it('修改 / 新增 / 删除 / 调整 ordinal 生成 v2，并写入完整节点副本', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const before = await currentNodesAsInput(storyBibleId);
+    const change = await modifiedNodeSet(storyBibleId);
+
+    const result = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+
+    expect(result.storyBibleId).toBe(storyBibleId);
+    expect(result.versionNo).toBe(2);
+    expect(result.deduplicated).toBe(false);
+    expect(result.sourceDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.nodeCount).toBe(before.length);
+
+    const manifest = await readStoryBible(db, { authorId, storyBibleId });
+    expect(manifest.currentVersion).toBe(2);
+    expect(manifest.version.versionNo).toBe(2);
+    expect(manifest.version.sourceDigest).toBe(result.sourceDigest);
+
+    const v2 = await readStoryBibleNodes(db, { authorId, storyBibleId, versionNo: 2 });
+    expect(v2.nodes).toHaveLength(before.length);
+    const byKey = new Map(v2.nodes.map((node) => [node.nodeKey, node]));
+    expect(byKey.has(change.removedKey)).toBe(false);
+    expect(byKey.get(change.addedKey)?.title).toBe('作者新增问题');
+    expect(byKey.get(change.modifiedKey)?.body.startsWith('修订后的正文：')).toBe(true);
+    expect(byKey.get(change.ordinalKey)?.ordinal).toBe(999_999);
+
+    // 输入数组顺序不影响写入 / digest：倒序提交同一内容应幂等。
+    const dedup = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 2,
+      nodes: [...change.nodes].reverse(),
+    });
+    expect(dedup.deduplicated).toBe(true);
+    expect(dedup.versionNo).toBe(2);
+    expect(dedup.sourceDigest).toBe(result.sourceDigest);
+  });
+
+  it('创建 v2 后 v1 manifest 与 nodes 完全不变', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const v1Manifest = await readStoryBibleVersion(db, { authorId, storyBibleId, versionNo: 1 });
+    const v1Nodes = await readStoryBibleNodes(db, { authorId, storyBibleId, versionNo: 1 });
+    const change = await modifiedNodeSet(storyBibleId);
+
+    await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+
+    expect(await readStoryBibleVersion(db, { authorId, storyBibleId, versionNo: 1 })).toEqual(
+      v1Manifest,
+    );
+    expect(await readStoryBibleNodes(db, { authorId, storyBibleId, versionNo: 1 })).toEqual(
+      v1Nodes,
+    );
+  });
+
+  it('版本列表严格 [2, 1]，且只返回 manifest 白名单字段', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+
+    const versions = await listStoryBibleVersions(db, { authorId, storyBibleId });
+    expect(versions.map((version) => version.versionNo)).toEqual([2, 1]);
+    const [latest, previous] = versions;
+    expect(latest?.storyBibleId).toBe(storyBibleId);
+    expect(previous?.versionNo).toBe(1);
+    expect(Object.keys(latest ?? {}).sort()).toEqual(
+      ['createdAt', 'sourceDigest', 'sources', 'storyBibleId', 'versionNo'].sort(),
+    );
+    expect(Object.keys(latest?.sources ?? {}).sort()).toEqual([...EXPECTED_SOURCE_KEYS].sort());
+    expect(JSON.stringify(versions)).not.toContain('修订后的正文：');
+  });
+
+  it('同内容 / 同 expected 重试幂等：deduplicated=true 且三张表行数不变', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    const first = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+    const counts = await revisionCounts(storyBibleId);
+
+    const second = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 2,
+      nodes: change.nodes,
+    });
+
+    expect(second.deduplicated).toBe(true);
+    expect(second.versionNo).toBe(2);
+    expect(second.sourceDigest).toBe(first.sourceDigest);
+    expect(second.nodeCount).toBe(first.nodeCount);
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('旧 expectedCurrentVersion → conflict 且零写入', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+    const counts = await revisionCounts(storyBibleId);
+    const snapshot = await currentNodesAsInput(storyBibleId);
+
+    const another = await modifiedNodeSet(storyBibleId);
+    await expectAuthError(
+      createRevision({
+        authorId,
+        storyBibleId,
+        expectedCurrentVersion: 1,
+        nodes: another.nodes,
+      }),
+      'NOVEL_STORY_BIBLE_CONFLICT',
+    );
+
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+    expect(await currentNodesAsInput(storyBibleId)).toEqual(snapshot);
+  });
+
+  it('空 / 未知 / 重复 / 超长输入统一 VALIDATION_FAILED 且零写入', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    const counts = await revisionCounts(storyBibleId);
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1, nodes: change.nodes };
+    const first = change.nodes[0];
+    if (first === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+
+    const cases: Record<string, unknown>[] = [
+      { ...base, nodes: [] },
+      { ...base, versionNo: 2 },
+      { ...base, expectedCurrentVersion: '1' },
+      { ...base, nodes: [{ ...first, prompt: '泄露' }] },
+      { ...base, nodes: [{ ...first, nodeType: 'unknown_type' }] },
+      { ...base, nodes: [first, { ...first }] },
+      { ...base, nodes: [{ ...first, nodeKey: '' }] },
+      { ...base, nodes: [{ ...first, nodeKey: 'k'.repeat(121) }] },
+      { ...base, nodes: [{ ...first, title: '' }] },
+      { ...base, nodes: [{ ...first, title: '标'.repeat(201) }] },
+      { ...base, nodes: [{ ...first, body: '' }] },
+      { ...base, nodes: [{ ...first, body: '文'.repeat(20_001) }] },
+      { ...base, nodes: [{ ...first, ordinal: -1 }] },
+      { ...base, nodes: [{ ...first, ordinal: 1.5 }] },
+    ];
+
+    for (const input of cases) {
+      await expectAuthError(createRevision(input), 'VALIDATION_FAILED');
+    }
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('悬空 parent / 自指 / parent 环统一 VALIDATION_FAILED', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    const first = change.nodes[0];
+    if (first === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1 };
+
+    await expectAuthError(
+      createRevision({
+        ...base,
+        nodes: [{ ...first, parentKey: 'missing:parent' }],
+      }),
+      'VALIDATION_FAILED',
+    );
+    await expectAuthError(
+      createRevision({
+        ...base,
+        nodes: [{ ...first, parentKey: first.nodeKey }],
+      }),
+      'VALIDATION_FAILED',
+    );
+    await expectAuthError(
+      createRevision({
+        ...base,
+        nodes: [
+          { ...first, nodeKey: 'cycle:a', parentKey: 'cycle:b' },
+          { ...first, nodeKey: 'cycle:b', parentKey: 'cycle:a' },
+        ],
+      }),
+      'VALIDATION_FAILED',
+    );
+  });
+
+  it('metadata 非 object / 超 4096 bytes / 敏感键 / 危险字符串统一拒绝', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    const first = change.nodes[0];
+    if (first === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1 };
+    const withMetadata = (metadata: unknown) => ({
+      ...base,
+      nodes: [{ ...first, metadata }],
+    });
+
+    for (const metadata of [
+      [],
+      'text',
+      null,
+      { note: 'x'.repeat(5000) },
+      { prompt: 'x' },
+      { api_key: 'x' },
+      { model: 'gpt' },
+      { constructor: 'x' },
+      { note: '<script>alert(1)</script>' },
+    ]) {
+      await expectAuthError(createRevision(withMetadata(metadata)), 'VALIDATION_FAILED');
+    }
+  });
+
+  it('title / body 中的 script / onerror / javascript: 被拒绝且错误不回显原文', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    const first = change.nodes[0];
+    if (first === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1 };
+    const samples: Array<{ title?: string; body?: string }> = [
+      { title: '<script>alert(1)</script>' },
+      { body: '<img src=x onerror=alert(1)>' },
+      { body: 'javascript:alert(1)' },
+    ];
+
+    for (const sample of samples) {
+      const error = await expectAuthError(
+        createRevision({ ...base, nodes: [{ ...first, ...sample }] }),
+        'VALIDATION_FAILED',
+      );
+      expect(error.message).not.toContain('<script>');
+      expect(error.message).not.toContain('onerror');
+      expect(error.message).not.toContain('javascript:');
+    }
+  });
+
+  it('不能通过入参修改七类 source manifest：v2 sources 与 v1 完全一致', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const v1 = await readStoryBibleVersion(db, { authorId, storyBibleId, versionNo: 1 });
+    const change = await modifiedNodeSet(storyBibleId);
+    const first = change.nodes[0];
+    if (first === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+
+    await expectAuthError(
+      createRevision({
+        authorId,
+        storyBibleId,
+        expectedCurrentVersion: 1,
+        nodes: change.nodes,
+        sources: { concept: { artifactId: randomUUID(), revisionNo: 9 } },
+      }),
+      'VALIDATION_FAILED',
+    );
+    await expectAuthError(
+      createRevision({
+        authorId,
+        storyBibleId,
+        expectedCurrentVersion: 1,
+        nodes: [{ ...first, prompt: 'x' }],
+      }),
+      'VALIDATION_FAILED',
+    );
+
+    const result = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+    const versions = await listStoryBibleVersions(db, { authorId, storyBibleId });
+    expect(versions[0]?.versionNo).toBe(result.versionNo);
+    expect(versions[0]?.sources).toEqual(v1.sources);
+  });
+
+  it('跨作者 / 不存在 / 畸形 Story Bible id 统一 404', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1, nodes: change.nodes };
+
+    await expectAuthError(
+      createRevision({ ...base, storyBibleId: randomUUID() }),
+      'NOVEL_STORY_BIBLE_NOT_FOUND',
+    );
+    await expectAuthError(
+      createRevision({ ...base, storyBibleId: 'not-a-uuid' }),
+      'NOVEL_STORY_BIBLE_NOT_FOUND',
+    );
+    await expectAuthError(
+      createRevision({ ...base, authorId: otherAuthorId }),
+      'NOVEL_STORY_BIBLE_NOT_FOUND',
+    );
+    await expectAuthError(
+      listStoryBibleVersions(db, { authorId: otherAuthorId, storyBibleId }),
+      'NOVEL_STORY_BIBLE_NOT_FOUND',
+    );
+    await expectAuthError(
+      listStoryBibleVersions(db, { authorId, storyBibleId: 'not-a-uuid' }),
+      'NOVEL_STORY_BIBLE_NOT_FOUND',
+    );
+  });
+
+  it('并发同 expected：一个成功、一个 stale conflict，仅新增一套 v2', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const before = await revisionCounts(storyBibleId);
+    const change = await modifiedNodeSet(storyBibleId);
+    const input = {
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    };
+
+    const settled = await Promise.allSettled([createRevision(input), createRevision(input)]);
+    const fulfilled = settled.filter(
+      (item): item is PromiseFulfilledResult<Awaited<ReturnType<typeof createRevision>>> =>
+        item.status === 'fulfilled',
+    );
+    const rejected = settled.filter(
+      (item): item is PromiseRejectedResult => item.status === 'rejected',
+    );
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.reason).toMatchObject({ code: 'NOVEL_STORY_BIBLE_CONFLICT' });
+    expect(fulfilled[0]?.value.versionNo).toBe(2);
+
+    const after = await revisionCounts(storyBibleId);
+    expect(after.versions).toBe(before.versions + 1);
+    expect(after.nodes).toBe(before.nodes + change.nodes.length);
+    expect(after.currentVersion).toBe(2);
+  });
+
+  it('v2 version / node 仍 append-only：UPDATE / DELETE 被数据库拒绝', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const change = await modifiedNodeSet(storyBibleId);
+    await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+
+    const version = await db.storyBibleVersion.findFirstOrThrow({
+      where: { storyBibleId, versionNo: 2 },
+    });
+    const node = await db.storyBibleNode.findFirstOrThrow({
+      where: { storyBibleId, versionNo: 2 },
+    });
+
+    await expect(
+      db.storyBibleVersion.update({
+        where: { id: version.id },
+        data: { sourceDigest: 'c'.repeat(64) },
+      }),
+    ).rejects.toThrow();
+    await expect(db.storyBibleVersion.delete({ where: { id: version.id } })).rejects.toThrow();
+    await expect(
+      db.storyBibleNode.update({ where: { id: node.id }, data: { title: '改写' } }),
+    ).rejects.toThrow();
+    await expect(db.storyBibleNode.delete({ where: { id: node.id } })).rejects.toThrow();
+  });
+
+  it('来源不再 approved → DEPENDENCY_INVALID，header / version / node 全部不变', async () => {
+    const chain = await seedApprovedChainWithServices();
+    const result = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+    const storyBibleId = result.storyBibleId;
+    const change = await modifiedNodeSet(storyBibleId);
+    const counts = await revisionCounts(storyBibleId);
+
+    await tamperWithDisabledTriggers(['novel_artifacts'], async (tx) => {
+      await tx.novelArtifact.updateMany({
+        where: { runId: chain.runId, artifactType: 'world' },
+        data: { status: 'pending_approval' },
+      });
+    });
+
+    await expectAuthError(
+      createRevision({
+        authorId,
+        storyBibleId,
+        expectedCurrentVersion: 1,
+        nodes: change.nodes,
+      }),
+      'NOVEL_STORY_BIBLE_DEPENDENCY_INVALID',
+    );
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('revision 不修改 binding / artifacts / Work / Entity / WorkSetting / Chapter', async () => {
+    const chain = await seedApprovedChainWithServices();
+    const result = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+    const storyBibleId = result.storyBibleId;
+    const workId = chain.workId;
+
+    const before = {
+      work: await db.work.findUniqueOrThrow({
+        where: { id: workId },
+        select: { title: true, updatedAt: true },
+      }),
+      binding: await db.novelRunWorkBinding.findUniqueOrThrow({ where: { id: chain.bindingId } }),
+      artifacts: await db.novelArtifact.findMany({
+        where: { runId: chain.runId },
+        orderBy: { artifactType: 'asc' },
+        select: { id: true, status: true, currentRevision: true, workId: true },
+      }),
+      entities: await db.entity.count({ where: { workId } }),
+      workSettings: await db.workSetting.count({ where: { workId } }),
+      chapters: await db.chapter.count({ where: { workId } }),
+      chapterVersions: await db.chapterVersion.count({ where: { workId } }),
+    };
+
+    const change = await modifiedNodeSet(storyBibleId);
+    await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: change.nodes,
+    });
+
+    expect(
+      await db.work.findUniqueOrThrow({
+        where: { id: workId },
+        select: { title: true, updatedAt: true },
+      }),
+    ).toEqual(before.work);
+    expect(
+      await db.novelRunWorkBinding.findUniqueOrThrow({ where: { id: chain.bindingId } }),
+    ).toEqual(before.binding);
+    expect(
+      await db.novelArtifact.findMany({
+        where: { runId: chain.runId },
+        orderBy: { artifactType: 'asc' },
+        select: { id: true, status: true, currentRevision: true, workId: true },
+      }),
+    ).toEqual(before.artifacts);
+    expect(await db.entity.count({ where: { workId } })).toBe(before.entities);
+    expect(await db.workSetting.count({ where: { workId } })).toBe(before.workSettings);
+    expect(await db.chapter.count({ where: { workId } })).toBe(before.chapters);
+    expect(await db.chapterVersion.count({ where: { workId } })).toBe(before.chapterVersions);
   });
 });
