@@ -1130,4 +1130,27 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-347 | 旧 Worker / 遥测 / 不写实体 | 模型调用期间 run 状态或 volume_outline 当前 revision 变化：旧 Worker commit 返回 `NOVEL_ARTIFACT_VERSION_CONFLICT` / `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不写 chapter_outline / step / run，只保留 `call_kind='tool'` 脱敏遥测；成功与非法输出各写一条遥测（失败保留 provider / model / usage / 错误码），不存 prompt / 原始输出 / Key；不创建 Work、不写正式 Entity / Story Bible / 正式 Chapter / 正文 | 同上 |
 | AT-WF-348 | 迁移与测试数 | 新增 `20261109100000_c1b_c_c_chapter_outline_artifact`：空库 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；五段浏览器 E2E 回归 **210** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
 | AT-WF-349 | 边界 | 不接 Coordinator / allowedTools / ToolWorkflow / Runtime / generic artifact approval / HTTP / UI / 新 E2E；不创建 Work；不写回正式 Entity / Story Bible / 正式 Chapter / 正文；不生成逐章场景表渲染或章节正文任务；不引入 RAG / 图谱；不新增表 / 列；不推送远端 | 代码审查 + `git grep` |
-| AT-WF-350 | 通用审批不支持 chapter_outline | 对 chapter_outline draft 调用 `commitArtifactApprovalInTx`、对 `pending_approval` 调用 `decideArtifact` 均返回 `NOVEL_ARTIFACT_NOT_FOUND`，且 artifact / run 状态与 `state_version` 不变、不新增 decision；`packages/workflow/src/novel/artifact-approval.ts` 不含 `chapter_outline` / `CHAPTER_OUTLINE` | 同上 |
+| AT-WF-350 | 通用审批对 chapter_outline 的阶段边界（已由 C1-B-C-D 取代） | C1-B-C-C 当时要求 `commitArtifactApprovalInTx` / `decideArtifact` 返回 `NOVEL_ARTIFACT_NOT_FOUND`；C1-B-C-D 起改为按数据库 `artifact_type` 正常分派，见第 43 节 AT-WF-355 / AT-WF-359 | `packages/workflow/test/novel-chapter-outline-service.test.ts`（已更新为接入语义） |
+
+## 43. 三级大纲 Runtime 与 API 验收（C1-B-C-D）
+
+> 对应 `docs/07` C1-B-C-D、`docs/08` 第 36.23 节、任务卡
+> `docs/tasks/C1-B-C-D-outline-runtime-api.md`。
+> 本轮只做 Coordinator 1.5、三个 outline ToolWorkflow、七层动态 allowedTools、
+> 七类通用审批 / decision 与三个只读 GET API；**不做大纲 UI / 决策按钮 /
+> 浏览器 E2E，不绑定 Work，不新增 migration。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-351 | Coordinator 1.5 契约 | 1.5 接受三个 outline 工具与 `focus`；1.4 拒绝 outline 工具；错误 action / tool 配对、多余 input 字段、未知工具一律 rejected；`NOVEL_COORDINATOR_V1_4_TOOL_NAMES` 与 `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_4` 仍是 7 工具冻结集合 | `packages/workflow/test/novel-outline-coordinator.test.ts` |
+| AT-WF-352 | 七层动态 allowedTools | Plot approved + Master 缺失 / rejected → `outline.master.generate`；Master draft → `artifact.request_approval`；pending / approved 不开放生成；Master approved → Volume 生成；Volume approved → Chapter 生成；Chapter draft → 送审；Chapter approved → 仅 `ask_user` / `finish`；前置未 approved 时下一层生成工具不在白名单 | 同上 |
+| AT-WF-353 | Master 生成事务 | artifact / revision / step / run 同事务；stateSummary 写 `masterOutlineArtifact` 与 `artifactVersions.master_outline`；成功写 `call_kind='tool'` 脱敏遥测；step inputHash 不含 requestText | 同上 |
+| AT-WF-354 | Volume / Chapter 生成门禁 | 缺少 approved master_outline / volume_outline 当前 revision 时返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不写 artifact / revision / step / run | 同上 |
+| AT-WF-355 | 通用审批七类 | `commitArtifactApprovalInTx` / `decideArtifact` 按数据库 `artifact_type` 接受 concept / world / characters / plot / master_outline / volume_outline / chapter_outline；跨作者 `NOVEL_RUN_NOT_FOUND`、错 run / 随机 id 404 | 同上 + `apps/web/test/novel-outline-artifacts-api.test.ts` |
+| AT-WF-356 | 审批幂等 / 冲突 / fence | 同内容幂等不新增 revision；rejected 后 revision N+1；approved 拒绝继续生成；旧 revision `NOVEL_ARTIFACT_DECISION_STALE`；旧 run version `NOVEL_ARTIFACT_VERSION_CONFLICT`；非 waiting 409 | `novel-outline-coordinator.test.ts` |
+| AT-WF-357 | request_approval 分派 | 只更新对应 outline 的 stateSummary 引用，不串改其它已批准层 | 同上 |
+| AT-WF-358 | 三个只读 GET API | 作者会话 200 + `Cache-Control: no-store`；只返回 direct reader view 白名单（含该层已批准上游依赖 id / revision）；未登录 401、管理员 403；跨作者 / 错 run / 畸形 id / 不存在候选 404；响应不含 stateSummary / prompt / provider / model / step / 租约 / requestText / rawResponse | `apps/web/test/novel-outline-artifacts-api.test.ts` |
+| AT-WF-359 | decision 请求体白名单 | 通用 decision POST 接受 chapter_outline 等大纲候选；请求体携带 `artifactType` 返回 400；批准后 artifact / decision / run 状态一致 | 同上 |
+| AT-WF-360 | Mock outlines 全链 | `mock-outlines` 按 Concept → World → Characters → Plot → Master → Volume → Chapter 顺序推进，各自 approve 后 `finish`；rejected 只重做对应层；不联网、不读时钟、不回显原文 | `novel-outline-coordinator.test.ts` |
+| AT-WF-361 | 迁移与测试数 | 无新增 migration；空库保持 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；五段浏览器 E2E 回归 **210** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
+| AT-WF-362 | 边界 | 不新增大纲 UI / 决策按钮 / 浏览器 E2E；不绑定 Work；不写 Story Bible / Entity / 正文；不新增表 / 列 / migration；不引入 RAG / 图谱；不推送远端 | 代码审查 + `git grep` |

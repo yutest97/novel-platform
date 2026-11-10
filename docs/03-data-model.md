@@ -988,6 +988,24 @@ draft → pending_approval → approved（终态）
   `chapter_outline@1.0.0` / `novel.outline.chapter`；异类型 id 统一
   `NOVEL_ARTIFACT_NOT_FOUND`。
 
+**C1-B-C-D（三级大纲 Runtime 与 API）：不改表**
+
+- 无新增 migration；空库保持 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_runs.state_summary` 增加安全的最小引用
+  `masterOutlineArtifact` / `volumeOutlineArtifact` / `chapterOutlineArtifact`
+  （各为 `{ artifactId, status, revisionNo } | null`），并同步
+  `artifactVersions.master_outline` / `volume_outline` / `chapter_outline`；
+- Runtime 每次从数据库读取 concept / world / characters / plot /
+  master_outline / volume_outline / chapter_outline 七类真实状态计算
+  `allowedTools`，state_summary 只用于展示与旧读取兼容，不作为门禁依据；
+- 三个 outline 工具复用既有 `novel_artifacts` / `novel_artifact_revisions` /
+  `novel_artifact_decisions` / `novel_agent_calls`，artifact / revision /
+  step / run 在同一事务提交；
+- 通用审批 / decision 由数据库 `artifact_type` 分派七类；请求体仍只接受
+  `expectedVersion` / `revisionNo` / `decision`，不接受 `artifactType`；
+- `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列；
+- 不创建 Work / Story Bible / 正式 Entity / 正文。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

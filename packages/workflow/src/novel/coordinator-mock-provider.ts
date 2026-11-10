@@ -68,8 +68,9 @@ export interface NovelCoordinatorMockOptions {
   readonly latencyMs?: number;
   /** `questions`（默认）保持 C1-A 问答流程；`concept` 驱动 C1-B-A2 创意闭环；
    * `world` 在创意批准后驱动世界观候选闭环；`characters` 驱动 concept → world →
-   * characters 全链闭环；`plot` 继续推进到 Plot 候选闭环。 */
-  readonly mode?: 'questions' | 'concept' | 'world' | 'characters' | 'plot';
+   * characters 全链闭环；`plot` 继续推进到 Plot 候选闭环；`outlines` 继续推进到
+   * Master / Volume / Chapter 大纲候选闭环。 */
+  readonly mode?: 'questions' | 'concept' | 'world' | 'characters' | 'plot' | 'outlines';
 }
 
 function normalizeCommand(text: string): string {
@@ -626,6 +627,183 @@ function plotActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorAct
   });
 }
 
+/**
+ * `outlines` 模式：确定性驱动 concept → world → characters → plot →
+ * master_outline → volume_outline → chapter_outline 全链。
+ *
+ * 1. 前置链（concept / world / characters / plot）沿用 plot 模式顺序；
+ * 2. plot approved、无 master → outline.master.generate；
+ * 3. master draft → 请求确认；approved 后进入 volume；
+ * 4. volume draft → 请求确认；approved 后进入 chapter；
+ * 5. chapter draft → 请求确认；chapter approved → finish；
+ * 6. 任一层 rejected → 只重做该层。
+ */
+function outlinesActionFor(input: NovelCoordinatorInput | null): NovelCoordinatorActionV1_2 {
+  const concept = input?.stateSummary?.conceptArtifact ?? null;
+  const world = input?.stateSummary?.worldArtifact ?? null;
+  const characters = input?.stateSummary?.charactersArtifact ?? null;
+  const plot = input?.stateSummary?.plotArtifact ?? null;
+  const master = input?.stateSummary?.masterOutlineArtifact ?? null;
+  const volume = input?.stateSummary?.volumeOutlineArtifact ?? null;
+  const chapter = input?.stateSummary?.chapterOutlineArtifact ?? null;
+  const allowedTools = input?.allowedTools ?? [];
+
+  const upstreamReady =
+    concept?.status === 'approved' &&
+    world?.status === 'approved' &&
+    characters?.status === 'approved' &&
+    plot?.status === 'approved';
+  if (!upstreamReady) {
+    return plotActionFor(input);
+  }
+
+  const generate = (
+    tool: 'outline.master.generate' | 'outline.volume.generate' | 'outline.chapter.generate',
+    objective: string,
+    decisionSummary: string,
+  ): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'call_tool',
+      tool,
+      objective,
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      decisionSummary,
+    );
+
+  const requestApproval = (
+    artifact: { readonly artifactId: string; readonly revisionNo: number },
+    objective: string,
+    decisionSummary: string,
+  ): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'request_approval',
+      'artifact.request_approval',
+      objective,
+      {
+        question: null,
+        options: [],
+        finishReason: null,
+        focus: null,
+        artifactId: artifact.artifactId,
+        revisionNo: artifact.revisionNo,
+      },
+      decisionSummary,
+    );
+
+  const finish = (reason: string, decisionSummary: string): NovelCoordinatorActionV1_2 =>
+    withInput(
+      'finish',
+      'finish',
+      '结束本轮创作准备',
+      {
+        question: null,
+        options: [],
+        finishReason: reason,
+        focus: null,
+        artifactId: null,
+        revisionNo: null,
+      },
+      decisionSummary,
+    );
+
+  if (master === null) {
+    return allowedTools.includes('outline.master.generate')
+      ? generate(
+          'outline.master.generate',
+          '生成全书大纲候选',
+          'Plot 已批准，开始生成全书大纲候选。',
+        )
+      : askUser({
+          question: '你希望全书大纲优先补充哪一部分？',
+          options: ['整体结构', '主线推进', '卷章节奏', '先到这里结束'],
+          objective: '补充全书结构重点',
+          decisionSummary: 'Plot 已批准，先确认全书结构重点。',
+        });
+  }
+  if (master.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+    return requestApproval(master, '确认全书大纲候选', '全书大纲候选已生成，进入作者确认。');
+  }
+  if (master.status === 'rejected' && allowedTools.includes('outline.master.generate')) {
+    return generate(
+      'outline.master.generate',
+      '重做全书大纲候选',
+      '作者未采纳上一版全书大纲，重新生成一版。',
+    );
+  }
+  if (master.status === 'approved') {
+    if (volume === null) {
+      return allowedTools.includes('outline.volume.generate')
+        ? generate(
+            'outline.volume.generate',
+            '生成分卷大纲候选',
+            '全书大纲已批准，开始生成分卷大纲候选。',
+          )
+        : askUser({
+            question: '你希望分卷大纲优先补充哪一部分？',
+            options: ['卷目标', '卷冲突', '卷末钩子', '先到这里结束'],
+            objective: '补充分卷结构重点',
+            decisionSummary: '全书大纲已批准，先确认分卷结构重点。',
+          });
+    }
+    if (volume.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+      return requestApproval(volume, '确认分卷大纲候选', '分卷大纲候选已生成，进入作者确认。');
+    }
+    if (volume.status === 'rejected' && allowedTools.includes('outline.volume.generate')) {
+      return generate(
+        'outline.volume.generate',
+        '重做分卷大纲候选',
+        '作者未采纳上一版分卷大纲，重新生成一版。',
+      );
+    }
+    if (volume.status === 'approved') {
+      if (chapter === null) {
+        return allowedTools.includes('outline.chapter.generate')
+          ? generate(
+              'outline.chapter.generate',
+              '生成章节大纲候选',
+              '分卷大纲已批准，开始生成章节大纲候选。',
+            )
+          : askUser({
+              question: '你希望章节大纲优先补充哪一部分？',
+              options: ['章节目标', '场景节奏', '章末悬念', '先到这里结束'],
+              objective: '补充章节结构重点',
+              decisionSummary: '分卷大纲已批准，先确认章节结构重点。',
+            });
+      }
+      if (chapter.status === 'draft' && allowedTools.includes('artifact.request_approval')) {
+        return requestApproval(chapter, '确认章节大纲候选', '章节大纲候选已生成，进入作者确认。');
+      }
+      if (chapter.status === 'rejected' && allowedTools.includes('outline.chapter.generate')) {
+        return generate(
+          'outline.chapter.generate',
+          '重做章节大纲候选',
+          '作者未采纳上一版章节大纲，重新生成一版。',
+        );
+      }
+      if (chapter.status === 'approved') {
+        return finish(
+          'chapter_outline_approved',
+          '全书、分卷与章节大纲均已由作者确认，本轮准备完成。',
+        );
+      }
+    }
+  }
+
+  return askUser({
+    question: '当前大纲候选还需要调整哪一部分？',
+    options: ['全书结构', '分卷节奏', '章节悬念', '先到这里结束'],
+    objective: '确认大纲候选调整方向',
+    decisionSummary: '大纲候选已记录，等待作者进一步说明。',
+  });
+}
+
 /** 创建完全确定性的 Coordinator Mock Provider。 */
 export function createNovelCoordinatorMockProvider(
   options: NovelCoordinatorMockOptions = {},
@@ -639,7 +817,9 @@ export function createNovelCoordinatorMockProvider(
           ? charactersActionFor
           : options.mode === 'plot'
             ? plotActionFor
-            : questionsActionFor;
+            : options.mode === 'outlines'
+              ? outlinesActionFor
+              : questionsActionFor;
   return new MockProvider({
     model: 'mock-coordinator',
     latencyMs: options.latencyMs ?? 0,

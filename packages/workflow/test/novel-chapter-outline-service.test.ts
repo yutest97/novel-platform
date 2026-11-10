@@ -1102,8 +1102,8 @@ describe('chapter_outline 读取与隔离', () => {
   });
 });
 
-describe('chapter_outline 不接入通用审批 / HTTP decision 分派', () => {
-  it('通用 commitArtifactApprovalInTx 拒绝 chapter_outline draft，且不改变 run / artifact', async () => {
+describe('chapter_outline 接入通用审批 / HTTP decision 分派', () => {
+  it('通用 commitArtifactApprovalInTx 接受 chapter_outline draft 并迁移 run 到 waiting_approval', async () => {
     const run = await startRun();
     await approveFullChain(run.runId);
     const chapter = await createChapter(run.runId);
@@ -1112,28 +1112,29 @@ describe('chapter_outline 不接入通用审批 / HTTP decision 分派', () => {
       select: { status: true, stateVersion: true },
     });
 
-    await expectAuthError(
-      db.$transaction((tx) =>
-        commitArtifactApprovalInTx(tx, {
-          authorId,
-          runId: run.runId,
-          artifactId: chapter.artifactId,
-          revisionNo: 1,
-          expectedRunVersion: before!.stateVersion,
-        }),
-      ),
-      'NOVEL_ARTIFACT_NOT_FOUND',
+    const result = await db.$transaction((tx) =>
+      commitArtifactApprovalInTx(tx, {
+        authorId,
+        runId: run.runId,
+        artifactId: chapter.artifactId,
+        revisionNo: 1,
+        expectedRunVersion: before!.stateVersion,
+      }),
     );
+    expect(result.artifactType).toBe('chapter_outline');
+    expect(result.status).toBe('pending_approval');
 
-    expect((await chapterArtifactRow(run.runId))?.status).toBe('draft');
+    expect((await chapterArtifactRow(run.runId))?.status).toBe('pending_approval');
     const after = await db.novelRun.findUnique({
       where: { id: run.runId },
       select: { status: true, stateVersion: true },
     });
-    expect(after).toEqual(before);
+    // 通用 commit 只负责 artifact 状态迁移；run 状态由 Runtime 的事务更新。
+    expect(after?.status).toBe('queued');
+    expect(after?.stateVersion).toBe(before!.stateVersion);
   });
 
-  it('通用 decideArtifact 拒绝 chapter_outline pending_approval，且不生成 decision', async () => {
+  it('通用 decideArtifact 接受 chapter_outline pending_approval 并写入 decision', async () => {
     const run = await startRun();
     await approveFullChain(run.runId);
     const chapter = await createChapter(run.runId);
@@ -1147,28 +1148,25 @@ describe('chapter_outline 不接入通用审批 / HTTP decision 分派', () => {
     });
     const waitingVersion = await currentRunVersion(run.runId);
 
-    await expectAuthError(
-      decideArtifact(db, {
-        authorId,
-        runId: run.runId,
-        artifactId: chapter.artifactId,
-        revisionNo: 1,
-        expectedRunVersion: waitingVersion,
-        decision: 'approved',
-      }),
-      'NOVEL_ARTIFACT_NOT_FOUND',
-    );
+    const result = await decideArtifact(db, {
+      authorId,
+      runId: run.runId,
+      artifactId: chapter.artifactId,
+      revisionNo: 1,
+      expectedRunVersion: waitingVersion,
+      decision: 'approved',
+    });
+    expect(result.status).toBe('approved');
 
-    expect((await chapterArtifactRow(run.runId))?.status).toBe('pending_approval');
+    expect((await chapterArtifactRow(run.runId))?.status).toBe('approved');
     expect(
       await db.novelArtifactDecision.count({ where: { artifactId: chapter.artifactId } }),
-    ).toBe(0);
+    ).toBe(1);
     const after = await db.novelRun.findUnique({
       where: { id: run.runId },
-      select: { status: true, stateVersion: true },
+      select: { status: true },
     });
-    expect(after?.status).toBe('waiting_approval');
-    expect(after?.stateVersion).toBe(waitingVersion);
+    expect(after?.status).toBe('queued');
   });
 });
 

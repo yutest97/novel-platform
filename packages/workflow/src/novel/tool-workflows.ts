@@ -37,6 +37,21 @@ import {
   type PreparedPlotCandidate,
 } from './plot-service.js';
 import {
+  commitMasterOutlineCandidate,
+  prepareMasterOutlineCandidate,
+  type PreparedMasterOutlineCandidate,
+} from './master-outline-service.js';
+import {
+  commitVolumeOutlineCandidate,
+  prepareVolumeOutlineCandidate,
+  type PreparedVolumeOutlineCandidate,
+} from './volume-outline-service.js';
+import {
+  commitChapterOutlineCandidate,
+  prepareChapterOutlineCandidate,
+  type PreparedChapterOutlineCandidate,
+} from './chapter-outline-service.js';
+import {
   commitWorldCandidate,
   prepareWorldCandidate,
   type PreparedWorldCandidate,
@@ -235,6 +250,36 @@ function isPreparedPlot(data: unknown): data is PreparedPlotCandidate {
     typeof (data as PreparedPlotCandidate).runId === 'string' &&
     typeof (data as PreparedPlotCandidate).contentHash === 'string' &&
     typeof (data as PreparedPlotCandidate).charactersArtifactId === 'string'
+  );
+}
+
+function isPreparedMasterOutline(data: unknown): data is PreparedMasterOutlineCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedMasterOutlineCandidate).runId === 'string' &&
+    typeof (data as PreparedMasterOutlineCandidate).contentHash === 'string' &&
+    typeof (data as PreparedMasterOutlineCandidate).plotArtifactId === 'string'
+  );
+}
+
+function isPreparedVolumeOutline(data: unknown): data is PreparedVolumeOutlineCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedVolumeOutlineCandidate).runId === 'string' &&
+    typeof (data as PreparedVolumeOutlineCandidate).contentHash === 'string' &&
+    typeof (data as PreparedVolumeOutlineCandidate).masterOutlineArtifactId === 'string'
+  );
+}
+
+function isPreparedChapterOutline(data: unknown): data is PreparedChapterOutlineCandidate {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    typeof (data as PreparedChapterOutlineCandidate).runId === 'string' &&
+    typeof (data as PreparedChapterOutlineCandidate).contentHash === 'string' &&
+    typeof (data as PreparedChapterOutlineCandidate).volumeOutlineArtifactId === 'string'
   );
 }
 
@@ -514,6 +559,213 @@ const PLOT_GENERATE_WORKFLOW: NovelToolWorkflow = {
 };
 
 /**
+ * `outline.master.generate`：事务外调用 Master Outline Agent，事务内写 artifact / revision。
+ *
+ * 依赖由 prepare / commit 双重校验：没有 approved plot 当前 revision 时返回
+ * `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；同内容幂等、rejected 后可生成新 revision、
+ * approved 后拒绝。输出只是全书结构候选，不创建 Work / Volume / Chapter 或正文。
+ */
+const MASTER_OUTLINE_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'outline.master.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await prepareMasterOutlineCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
+    return {
+      outputSummary: {
+        kind: 'master_outline_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
+      },
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedMasterOutline(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Master Outline 候选缺少已准备好的内容');
+    }
+    const result = await commitMasterOutlineCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'master_outline_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        masterOutlineArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          master_outline: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
+    };
+  },
+};
+
+/**
+ * `outline.volume.generate`：事务外调用 Volume Outline Agent，事务内写 artifact / revision。
+ *
+ * 依赖由 prepare / commit 双重校验：没有 approved master_outline 当前 revision 时返回
+ * `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；同内容幂等、rejected 后可生成新 revision、
+ * approved 后拒绝。
+ */
+const VOLUME_OUTLINE_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'outline.volume.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await prepareVolumeOutlineCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
+    return {
+      outputSummary: {
+        kind: 'volume_outline_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
+      },
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedVolumeOutline(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Volume Outline 候选缺少已准备好的内容');
+    }
+    const result = await commitVolumeOutlineCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'volume_outline_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        volumeOutlineArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          volume_outline: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
+    };
+  },
+};
+
+/**
+ * `outline.chapter.generate`：事务外调用 Chapter Outline Agent，事务内写 artifact / revision。
+ *
+ * 依赖由 prepare / commit 双重校验：没有 approved volume_outline 当前 revision 时返回
+ * `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；同内容幂等、rejected 后可生成新 revision、
+ * approved 后拒绝。输出只是章节结构候选，不创建正文。
+ */
+const CHAPTER_OUTLINE_GENERATE_WORKFLOW: NovelToolWorkflow = {
+  name: 'outline.chapter.generate',
+  allowedFromStatus: ['running'],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      focus: { type: ['string', 'null'], minLength: 1, maxLength: 2000 },
+    },
+    required: ['focus'],
+    additionalProperties: false,
+  },
+  successTransition: 'queued',
+  sideEffect: 'create_candidate',
+  maxAttempts: 1,
+  timeoutMs: 60_000,
+  prepare: async (context) => {
+    const prepared = await prepareChapterOutlineCandidate(context.db, {
+      authorId: context.authorId,
+      runId: context.runId,
+      provider: context.provider,
+      focus: context.action.input.focus,
+      modelCallTimeoutMs: context.modelCallTimeoutMs,
+    });
+    return {
+      outputSummary: {
+        kind: 'chapter_outline_candidate',
+        artifactId: prepared.artifactIdSnapshot,
+        revisionNo: prepared.artifactRevisionSnapshot,
+      },
+      data: prepared,
+    };
+  },
+  commit: async (context) => {
+    if (!isPreparedChapterOutline(context.prepared?.data)) {
+      throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Chapter Outline 候选缺少已准备好的内容');
+    }
+    const result = await commitChapterOutlineCandidate(context.tx, {
+      authorId: context.authorId,
+      runId: context.runId,
+      prepared: context.prepared.data,
+    });
+    const artifact = conceptArtifactRef(result.artifactId, result.status, result.revisionNo);
+    return {
+      status: 'queued',
+      outputSummary: {
+        kind: 'chapter_outline_candidate',
+        artifactId: result.artifactId,
+        status: result.status,
+        revisionNo: result.revisionNo,
+        deduplicated: result.deduplicated,
+      },
+      stateSummary: nextSummary(context, {
+        chapterOutlineArtifact: artifact,
+        artifactVersions: {
+          ...context.summary.artifactVersions,
+          chapter_outline: `${result.artifactId}:${result.revisionNo}`,
+        },
+      }),
+    };
+  },
+};
+
+/**
  * `artifact.request_approval`：把当前 draft revision 送入作者确认。
  *
  * 类型无关：真实类型从数据库读取，模型只提供 artifactId / revisionNo；
@@ -564,19 +816,28 @@ const REQUEST_APPROVAL_WORKFLOW: NovelToolWorkflow = {
             ? { worldArtifact: artifact }
             : result.artifactType === 'characters'
               ? { charactersArtifact: artifact }
-              : { plotArtifact: artifact }),
+              : result.artifactType === 'plot'
+                ? { plotArtifact: artifact }
+                : result.artifactType === 'master_outline'
+                  ? { masterOutlineArtifact: artifact }
+                  : result.artifactType === 'volume_outline'
+                    ? { volumeOutlineArtifact: artifact }
+                    : { chapterOutlineArtifact: artifact }),
       }),
     };
   },
 };
 
-/** C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B 工具白名单（顺序稳定）。 */
+/** C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B / C1-B-C-D 工具白名单（顺序稳定）。 */
 export const NOVEL_TOOL_WORKFLOWS: Readonly<Record<NovelToolName, NovelToolWorkflow>> = {
   ask_user: ASK_USER_WORKFLOW,
   'concept.generate': CONCEPT_GENERATE_WORKFLOW,
   'world.generate': WORLD_GENERATE_WORKFLOW,
   'characters.generate': CHARACTERS_GENERATE_WORKFLOW,
   'plot.generate': PLOT_GENERATE_WORKFLOW,
+  'outline.master.generate': MASTER_OUTLINE_GENERATE_WORKFLOW,
+  'outline.volume.generate': VOLUME_OUTLINE_GENERATE_WORKFLOW,
+  'outline.chapter.generate': CHAPTER_OUTLINE_GENERATE_WORKFLOW,
   'artifact.request_approval': REQUEST_APPROVAL_WORKFLOW,
   finish: FINISH_WORKFLOW,
 };

@@ -3667,3 +3667,78 @@ finish           → finish
 - 不创建 Work（`workId` 恒 NULL），不写正式 Entity / Story Bible / 正式 Chapter /
   正文，不生成逐章场景表渲染或章节正文任务，不接 Coordinator / ToolWorkflow /
   Runtime / API / UI。
+
+### 36.23 C1-B-C-D：三级大纲 Runtime 与 API
+
+> 实现位置：`packages/workflow/src/novel/coordinator-agent.ts` /
+> `runtime.ts` / `tool-workflows.ts` / `artifact-approval.ts` /
+> `coordinator-mock-provider.ts`，`apps/worker/src/config.ts`，以及
+> `apps/web/app/api/novel-runs/[runId]/artifacts/{master,volume,chapter}-outline`。
+> 测试 `packages/workflow/test/novel-outline-coordinator.test.ts` 与
+> `apps/web/test/novel-outline-artifacts-api.test.ts`。
+> 只做 Runtime / 通用审批 / 只读 API；**不做大纲 UI、决策按钮或浏览器 E2E，
+> 不绑定 Work，不创建 Story Bible / Entity / 正文，不新增 migration。**
+
+**Coordinator 1.5**
+
+- 新增 `novel.coordinator@1.5.0`，输入 / 输出 Schema 与 1.1–1.4 同形；
+- 冻结 `NOVEL_COORDINATOR_V1_4_TOOL_NAMES` 与
+  `NOVEL_COORDINATOR_ACTION_TOOL_SETS_V1_4`（7 工具），1.4 validator 只引用
+  冻结集合；
+- 1.5 工具集合新增 `outline.master.generate` /
+  `outline.volume.generate` / `outline.chapter.generate`；`call_tool` 仍只允许
+  `focus`（可空），最终工具必须同时存在于 Runtime 从数据库计算的
+  `allowedTools` 中；
+- Runtime 每次读取 concept / world / characters / plot / master_outline /
+  volume_outline / chapter_outline 七类真实 artifact 状态，覆盖
+  `stateSummary` 里的三个 outline 引用后计算白名单，不信任旧快照；
+- allowedTools 规则：
+  - Plot 未 approved：不暴露任何 outline 工具；
+  - Plot approved + Master 缺失 / rejected → `outline.master.generate`；
+    Master draft → `artifact.request_approval`；pending / approved 停跑；
+  - Master approved + Volume 缺失 / rejected → `outline.volume.generate`；
+    Volume draft → 送审；pending / approved 停跑；
+  - Volume approved + Chapter 缺失 / rejected → `outline.chapter.generate`；
+    Chapter draft → 送审；Chapter approved → 仅 `ask_user` / `finish`。
+
+**三个 ToolWorkflow**
+
+- `outline.master.generate` / `outline.volume.generate` /
+  `outline.chapter.generate`：事务外 prepare，调用对应服务生成候选，完成立即写
+  `call_kind='tool'` 脱敏遥测；
+- 单步事务内 commit：artifact / revision / step / run 同事务；复核 run 锁、
+  `state_version`、artifact `current_revision`、DB 时钟租约、取消优先、
+  上游 approved dependency id / revision；
+- 旧 Worker 晚返回只写脱敏遥测，不写 artifact / revision / step / run；
+- 失败整体回滚；同内容幂等、rejected 后 revision N+1、approved 拒绝继续生成；
+- 成功写对应 `stateSummary.masterOutlineArtifact` /
+  `volumeOutlineArtifact` / `chapterOutlineArtifact` 与
+  `artifactVersions.master_outline` / `volume_outline` / `chapter_outline`。
+
+**通用审批 / decision**
+
+- `artifact-approval.ts` 支持七类：approval / decision 按数据库
+  `artifact_type` 分派；请求体仍只 `{ expectedVersion, revisionNo, decision }`，
+  不接受 `artifactType`；
+- 锁顺序 run → artifact；同决定幂等、不同决定
+  `NOVEL_ARTIFACT_ALREADY_DECIDED`、旧 version / revision / 非 waiting 409；
+- 跨作者 / 错 run / 随机 id / 未知类型 404；
+- approval 成功只更新对应 outline 的 state summary，不串改其它层。
+
+**只读 API**
+
+- `GET /api/novel-runs/:runId/artifacts/master-outline` /
+  `volume-outline` / `chapter-outline`：作者会话、跨作者 / 错 run / 不存在 /
+  畸形 id 404；
+- `Cache-Control: no-store`；
+- 只返回 direct reader view 白名单（含该层已批准上游依赖 id / revision），
+  不含 prompt / provider / model / stateSummary / step / 租约 / 原始响应 / 正文；
+- decision 继续走既有通用 `POST /api/novel-runs/:runId/artifacts/:artifactId/decision`；
+- 不新增 UI client，不新增浏览器 E2E。
+
+**Mock 与配置**
+
+- `NOVEL_COORDINATOR_MODE` 新增 `mock-outlines`：确定性顺序
+  Concept → World → Characters → Plot → Master → Volume → Chapter，各自 approve
+  后 `finish`；
+- rejected 只重做对应层；不联网、不读时钟、不回显原文。

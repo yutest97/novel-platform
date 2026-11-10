@@ -12,7 +12,7 @@
  * - 含 `novel.outline.master` → 返回严格 Schema 的 Master Outline 输出；
  * - 含 `novel.outline.volume` → 返回严格 Schema 的 Volume Outline 输出；
  * - 含 `novel.outline.chapter` → 返回严格 Schema 的 Chapter Outline 输出；
- * - 含 Coordinator 身份 → 返回 Coordinator 1.4 action。
+ * - 含 Coordinator 身份 → 返回 Coordinator 1.5 action。
  *
  * 八套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
  * 不会静默回落到某个默认输出。
@@ -74,7 +74,7 @@ function agentKindOf(
 
 export interface NovelMockProviderOptions {
   /** 传给 Coordinator Mock 的行为；默认 questions 保持 C1-A 问答流程。 */
-  readonly coordinatorMode?: 'questions' | 'concept' | 'world' | 'characters' | 'plot';
+  readonly coordinatorMode?: 'questions' | 'concept' | 'world' | 'characters' | 'plot' | 'outlines';
   readonly latencyMs?: number;
 }
 

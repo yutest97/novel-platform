@@ -488,7 +488,9 @@ describe('C1-B-B3-B Runtime：plot.generate', () => {
     expect((await runRow(run.runId))?.status).toBe('queued');
 
     expect(await worker.runOnce()).toBe('completed');
-    expect(seen.at(-1)?.allowedTools).toEqual(['ask_user', 'finish']);
+    // C1-B-C-D：Plot approved 后不再直接终态，而是开放 Master Outline 生成；
+    // mock-plot 仍以 finish 结束，验证旧的 finish 路径保持可用。
+    expect(seen.at(-1)?.allowedTools).toEqual(['ask_user', 'outline.master.generate', 'finish']);
     expect((await stepsOf(run.runId)).at(-1)).toEqual({
       stepNo: 9,
       toolName: 'finish',

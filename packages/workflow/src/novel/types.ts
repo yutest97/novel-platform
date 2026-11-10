@@ -43,6 +43,9 @@ export const NOVEL_ALLOWED_TOOLS = [
   'world.generate',
   'characters.generate',
   'plot.generate',
+  'outline.master.generate',
+  'outline.volume.generate',
+  'outline.chapter.generate',
   'artifact.request_approval',
   'finish',
 ] as const;
@@ -84,6 +87,9 @@ export interface NovelRunStateSummary {
   readonly worldArtifact: NovelStateArtifactRef | null;
   readonly charactersArtifact: NovelStateArtifactRef | null;
   readonly plotArtifact: NovelStateArtifactRef | null;
+  readonly masterOutlineArtifact: NovelStateArtifactRef | null;
+  readonly volumeOutlineArtifact: NovelStateArtifactRef | null;
+  readonly chapterOutlineArtifact: NovelStateArtifactRef | null;
   readonly confirmedArtifacts: readonly string[];
   readonly healthWarnings: readonly string[];
   readonly nextAllowedTools: readonly string[];
@@ -104,6 +110,9 @@ export const INITIAL_NOVEL_STATE_SUMMARY: NovelRunStateSummary = {
   worldArtifact: null,
   charactersArtifact: null,
   plotArtifact: null,
+  masterOutlineArtifact: null,
+  volumeOutlineArtifact: null,
+  chapterOutlineArtifact: null,
   confirmedArtifacts: [],
   healthWarnings: [],
   nextAllowedTools: [],
@@ -206,6 +215,9 @@ export function parseNovelStateSummary(raw: unknown): NovelRunStateSummary {
     worldArtifact: readArtifactRef(record['worldArtifact']),
     charactersArtifact: readArtifactRef(record['charactersArtifact']),
     plotArtifact: readArtifactRef(record['plotArtifact']),
+    masterOutlineArtifact: readArtifactRef(record['masterOutlineArtifact']),
+    volumeOutlineArtifact: readArtifactRef(record['volumeOutlineArtifact']),
+    chapterOutlineArtifact: readArtifactRef(record['chapterOutlineArtifact']),
     confirmedArtifacts: readStringArray(record['confirmedArtifacts'], 6),
     healthWarnings: readStringArray(record['healthWarnings'], 6),
     nextAllowedTools: readStringArray(record['nextAllowedTools'], NOVEL_ALLOWED_TOOLS.length),

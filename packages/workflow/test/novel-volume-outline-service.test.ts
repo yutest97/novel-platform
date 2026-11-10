@@ -1038,8 +1038,8 @@ describe('volume_outline 读取与隔离', () => {
   });
 });
 
-describe('volume_outline 不接入通用审批 / HTTP decision 分派', () => {
-  it('通用 commitArtifactApprovalInTx 拒绝 volume_outline draft，且不改变 run / artifact', async () => {
+describe('volume_outline 接入通用审批 / HTTP decision 分派', () => {
+  it('通用 commitArtifactApprovalInTx 接受 volume_outline draft 并写入 pending_approval', async () => {
     const run = await startRun();
     await approveFullChain(run.runId);
     const volume = await createVolume(run.runId);
@@ -1048,28 +1048,29 @@ describe('volume_outline 不接入通用审批 / HTTP decision 分派', () => {
       select: { status: true, stateVersion: true },
     });
 
-    await expectAuthError(
-      db.$transaction((tx) =>
-        commitArtifactApprovalInTx(tx, {
-          authorId,
-          runId: run.runId,
-          artifactId: volume.artifactId,
-          revisionNo: 1,
-          expectedRunVersion: before!.stateVersion,
-        }),
-      ),
-      'NOVEL_ARTIFACT_NOT_FOUND',
+    const result = await db.$transaction((tx) =>
+      commitArtifactApprovalInTx(tx, {
+        authorId,
+        runId: run.runId,
+        artifactId: volume.artifactId,
+        revisionNo: 1,
+        expectedRunVersion: before!.stateVersion,
+      }),
     );
+    expect(result.artifactType).toBe('volume_outline');
+    expect(result.status).toBe('pending_approval');
 
-    expect((await volumeArtifactRow(run.runId))?.status).toBe('draft');
+    expect((await volumeArtifactRow(run.runId))?.status).toBe('pending_approval');
     const after = await db.novelRun.findUnique({
       where: { id: run.runId },
       select: { status: true, stateVersion: true },
     });
-    expect(after).toEqual(before);
+    // 通用 commit 只负责 artifact 状态迁移；run 状态由 Runtime 的事务更新。
+    expect(after?.status).toBe('queued');
+    expect(after?.stateVersion).toBe(before!.stateVersion);
   });
 
-  it('通用 decideArtifact 拒绝 volume_outline pending_approval，且不生成 decision', async () => {
+  it('通用 decideArtifact 接受 volume_outline pending_approval 并写入 decision', async () => {
     const run = await startRun();
     await approveFullChain(run.runId);
     const volume = await createVolume(run.runId);
@@ -1083,28 +1084,25 @@ describe('volume_outline 不接入通用审批 / HTTP decision 分派', () => {
     });
     const waitingVersion = await currentRunVersion(run.runId);
 
-    await expectAuthError(
-      decideArtifact(db, {
-        authorId,
-        runId: run.runId,
-        artifactId: volume.artifactId,
-        revisionNo: 1,
-        expectedRunVersion: waitingVersion,
-        decision: 'approved',
-      }),
-      'NOVEL_ARTIFACT_NOT_FOUND',
-    );
+    const result = await decideArtifact(db, {
+      authorId,
+      runId: run.runId,
+      artifactId: volume.artifactId,
+      revisionNo: 1,
+      expectedRunVersion: waitingVersion,
+      decision: 'approved',
+    });
+    expect(result.status).toBe('approved');
 
-    expect((await volumeArtifactRow(run.runId))?.status).toBe('pending_approval');
+    expect((await volumeArtifactRow(run.runId))?.status).toBe('approved');
     expect(await db.novelArtifactDecision.count({ where: { artifactId: volume.artifactId } })).toBe(
-      0,
+      1,
     );
     const after = await db.novelRun.findUnique({
       where: { id: run.runId },
-      select: { status: true, stateVersion: true },
+      select: { status: true },
     });
-    expect(after?.status).toBe('waiting_approval');
-    expect(after?.stateVersion).toBe(waitingVersion);
+    expect(after?.status).toBe('queued');
   });
 });
 

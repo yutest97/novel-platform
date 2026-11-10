@@ -54,7 +54,7 @@ describe('readWorkerRuntimeConfig', () => {
     });
   });
 
-  it('NOVEL_COORDINATOR_MODE 只接受五个显式值', () => {
+  it('NOVEL_COORDINATOR_MODE 只接受六个显式值', () => {
     expect(configWith({ NOVEL_COORDINATOR_MODE: 'mock-questions' }).novelCoordinatorMode).toBe(
       'questions',
     );
@@ -66,6 +66,9 @@ describe('readWorkerRuntimeConfig', () => {
       'characters',
     );
     expect(configWith({ NOVEL_COORDINATOR_MODE: 'mock-plot' }).novelCoordinatorMode).toBe('plot');
+    expect(configWith({ NOVEL_COORDINATOR_MODE: 'mock-outlines' }).novelCoordinatorMode).toBe(
+      'outlines',
+    );
     expect(configWith({ NOVEL_COORDINATOR_MODE: '   ' }).novelCoordinatorMode).toBe('questions');
     for (const value of ['concept', 'questions', 'world', 'random', '1', 'mock']) {
       expect(() => configWith({ NOVEL_COORDINATOR_MODE: value })).toThrowError(WorkerConfigError);
