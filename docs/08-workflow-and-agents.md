@@ -4048,3 +4048,78 @@ finish           → finish
 - 读取不修改 header / version / node / artifact / run；
 - 非阻塞残余：`nodes?versionNo=1&versionNo=2` 目前取首个值。C1-B-D-C-C
   统一重复 query 参数拒绝语义，避免代理与应用解释不一致。
+
+#### 36.27.3 C1-B-D-C-C：Story Bible revision 写入 HTTP API
+
+> 实现位置：`apps/web/app/api/works/[id]/story-bible/revisions/route.ts`，测试
+> `apps/web/test/story-bible-revision-post-api.test.ts`。无 migration，不接
+> client parser / UI / E2E。
+
+**路由与处理顺序**
+
+`POST /api/works/:workId/story-bible/revisions` 严格按以下顺序处理：
+
+1. `assertTrustedOrigin(request, authConfig())`：不可信或缺失 Origin 一律 403
+   `INVALID_ORIGIN`，先于会话校验；
+2. `requireAuthorSession(request)`：未登录 401，管理员 403；
+3. 有 `Content-Length` 时先比较 **32 * 1024 * 1024** 字符上限，超限直接 400；
+   `readJsonObject(request, { maxLength: 32 * 1024 * 1024 })` 负责 Content-Type、
+   文本长度、JSON 解析与 object 形状；
+4. 顶层只允许 `expectedCurrentVersion` / `nodes`；出现 `authorId` /
+   `storyBibleId` / `versionNo` / `sources` / owner / source artifact / revision
+   等未知字段 → 400 `VALIDATION_FAILED`；
+5. `readStoryBibleByWork(db, { authorId, workId })` 按 Work + 会话解析
+   `storyBibleId`；畸形 `workId` / 跨作者 / Work 不存在 / 无 Story Bible 统一
+   `NOVEL_STORY_BIBLE_NOT_FOUND` 404；
+6. `createStoryBibleRevision(db, { authorId, storyBibleId, expectedCurrentVersion, nodes })`；
+7. 新版本 201，只读幂等 200。
+
+**请求契约**
+
+```text
+{
+  expectedCurrentVersion: positive integer,
+  nodes: [
+    { nodeType, nodeKey, parentKey, ordinal, title, body, metadata }
+  ]
+}
+```
+
+- node 严格 7 字段；完整节点集 1..1000；
+- 节点类型 / `nodeKey` 唯一 / parent 存在且无环 / metadata 敏感键 / 主动内容 /
+  canonical text / digest 规则完全复用 `createStoryBibleRevision`，route 不复制
+  另一套宽松语义；
+- 空 `nodes`、非法 `expectedCurrentVersion`、未知 node 字段 → 400；
+- 请求体超限 → 400，不进入事务；
+- 归属、`storyBibleId`、sources 与目标版本号全部由会话与数据库推导，请求不能提交。
+
+**响应与错误**
+
+```text
+201 / 200
+{ storyBibleId, versionNo, sourceDigest, nodeCount, deduplicated }
+```
+
+- 201：新增 version + 1，`deduplicated=false`；
+- 200：输入内容与当前版本一致，`deduplicated=true`，`versionNo` 为 current，
+  不新增 version / node；
+- stale `expectedCurrentVersion` / 并发冲突 / dependency invalid → 稳定 409；
+- 其它异常统一 `INTERNAL_ERROR` 500，不回显 SQL / prompt / node body；
+- 全部响应 `Cache-Control: no-store`。
+
+**重复 query 参数**
+
+`nodes` 路由改用 `searchParams.getAll('versionNo')`：出现两个及以上
+`versionNo`（无论值是否相同）→ 400 `VALIDATION_FAILED`，不再静默取首个值；
+单一合法值仍按原语义读取当前 / 历史 nodes。
+
+**测试与回归**
+
+- `apps/web/test/story-bible-revision-post-api.test.ts` 11 条真实 PostgreSQL /
+  route handler 用例：201 / 200 / 409 / 400 / 401 / 403 / 404、零写入、并发、
+  sources 继承与重复 query；
+- web **658**、全量 **1844**、workflow 仍 **868**；六段浏览器 E2E **227**；
+- 空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；
+- 仍不提供 client parser / UI / 版本历史 / diff / 撤销 / 恢复、自动 revision /
+  自动采纳 / 后台重写、decision / Coordinator / Runtime / ToolWorkflow、
+  Entity / WorkSetting / Chapter / 正文、RAG / 图谱或新 migration。

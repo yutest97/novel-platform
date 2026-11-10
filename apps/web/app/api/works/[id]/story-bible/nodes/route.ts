@@ -43,7 +43,11 @@ export async function GET(
         throw new AuthError('VALIDATION_FAILED', `不支持的查询参数 ${key}`);
       }
     }
-    const rawVersionNo = url.searchParams.get('versionNo');
+    const versionNoValues = url.searchParams.getAll('versionNo');
+    if (versionNoValues.length > 1) {
+      throw new AuthError('VALIDATION_FAILED', 'versionNo 不能重复');
+    }
+    const rawVersionNo = versionNoValues[0] ?? null;
 
     const current = await readStoryBibleByWork(db(), { authorId: author.id, workId: id });
     const nodes = await readStoryBibleNodes(db(), {
