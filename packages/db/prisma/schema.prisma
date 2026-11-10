@@ -58,6 +58,7 @@ model User {
   novelRuns NovelRun[] @relation("NovelRunAuthor")
   novelArtifacts NovelArtifact[] @relation("NovelArtifactAuthor")
   novelRunWorkBindings NovelRunWorkBinding[] @relation("NovelRunWorkBindingAuthor")
+  storyBibles StoryBible[] @relation("StoryBibleAuthor")
 
   @@map("users")
 }
@@ -967,8 +968,95 @@ model NovelRunWorkBinding {
   work     Work                  @relation("NovelRunWorkBindingWork", fields: [workId, authorId], references: [id, authorId], onDelete: Restrict)
   author   User                  @relation("NovelRunWorkBindingAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   revision NovelArtifactRevision @relation(fields: [chapterOutlineArtifactId, chapterOutlineRevisionNo], references: [artifactId, revisionNo], onDelete: Restrict)
+  storyBible StoryBible?         @relation("StoryBibleBinding")
 
   @@unique([runId, authorId])
   @@index([authorId, boundAt])
   @@map("novel_run_work_bindings")
+}
+
+/// Story Bible 初始投影头（C1-B-D-B）。
+///
+/// - 一个 Work / binding 只对应一个 Story Bible；
+/// - `(binding_id, work_id, author_id)` 复合外键钉住绑定；
+/// - `current_version` 必须等于 `story_bible_versions` 的最大版本号
+///   （延迟约束触发器保证）；
+/// - 本卡只产生 v1，不编辑、不改判。
+model StoryBible {
+  id             String   @id @default(uuid()) @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  workId         String   @unique @map("work_id") @db.Uuid
+  bindingId      String   @unique @map("binding_id") @db.Uuid
+  currentVersion Int      @default(1) @map("current_version")
+  createdAt      DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  author   User                 @relation("StoryBibleAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  binding  NovelRunWorkBinding  @relation("StoryBibleBinding", fields: [bindingId], references: [id], onDelete: Restrict)
+  versions StoryBibleVersion[]
+
+  @@index([authorId, createdAt])
+  @@map("story_bibles")
+}
+
+/// Story Bible 版本 manifest（append-only）。
+///
+/// - 七类来源只记录 artifact / revision 引用，不复制上游 content；
+/// - 复合外键保证 revision 属于对应 artifact；
+/// - INSERT guard 保证来源属于绑定 run / author、approved 当前 revision，
+///   且 artifact type / schema / source agent 与列语义一致；
+/// - UPDATE / DELETE 由触发器拒绝。
+model StoryBibleVersion {
+  id                        String   @id @default(uuid()) @db.Uuid
+  storyBibleId              String   @map("story_bible_id") @db.Uuid
+  versionNo                 Int      @map("version_no")
+  conceptArtifactId         String   @map("concept_artifact_id") @db.Uuid
+  conceptRevisionNo         Int      @map("concept_revision_no")
+  worldArtifactId           String   @map("world_artifact_id") @db.Uuid
+  worldRevisionNo           Int      @map("world_revision_no")
+  charactersArtifactId      String   @map("characters_artifact_id") @db.Uuid
+  charactersRevisionNo      Int      @map("characters_revision_no")
+  plotArtifactId            String   @map("plot_artifact_id") @db.Uuid
+  plotRevisionNo            Int      @map("plot_revision_no")
+  masterOutlineArtifactId   String   @map("master_outline_artifact_id") @db.Uuid
+  masterOutlineRevisionNo   Int      @map("master_outline_revision_no")
+  volumeOutlineArtifactId   String   @map("volume_outline_artifact_id") @db.Uuid
+  volumeOutlineRevisionNo   Int      @map("volume_outline_revision_no")
+  chapterOutlineArtifactId  String   @map("chapter_outline_artifact_id") @db.Uuid
+  chapterOutlineRevisionNo  Int      @map("chapter_outline_revision_no")
+  sourceDigest              String   @map("source_digest")
+  createdAt                 DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  storyBible StoryBible        @relation(fields: [storyBibleId], references: [id], onDelete: Restrict)
+  nodes      StoryBibleNode[]
+
+  @@unique([storyBibleId, versionNo])
+  @@map("story_bible_versions")
+}
+
+/// Story Bible 规范化节点（append-only）。
+///
+/// - `node_type` 使用稳定白名单；`node_key` 在同一 Story Bible / version 内唯一；
+/// - `parent_key` 指向同 Story Bible / version 的节点（复合外键拒绝悬空）；
+/// - `metadata` 只放 role / ordinal / targetKey / characterKeys 等结构性小字段，
+///   不放上游 content 副本、prompt 或 raw response；
+/// - UPDATE / DELETE 由触发器拒绝。
+model StoryBibleNode {
+  id           String   @id @default(uuid()) @db.Uuid
+  storyBibleId String   @map("story_bible_id") @db.Uuid
+  versionNo    Int      @map("version_no")
+  nodeType     String   @map("node_type")
+  nodeKey      String   @map("node_key")
+  parentKey    String?  @map("parent_key")
+  ordinal      Int      @default(0)
+  title        String
+  body         String
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  version StoryBibleVersion @relation(fields: [storyBibleId, versionNo], references: [storyBibleId, versionNo], onDelete: Restrict)
+
+  @@unique([storyBibleId, versionNo, nodeKey])
+  @@index([storyBibleId, versionNo, nodeType, ordinal, nodeKey])
+  @@map("story_bible_nodes")
 }

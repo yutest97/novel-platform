@@ -1,0 +1,1319 @@
+/**
+ * Story Bible v1 初始投影核心（C1-B-D-B）。
+ *
+ * 边界：
+ * - 只读一次性绑定 run 的七类 approved 当前 revision，投影为规范化 nodes；
+ * - 只写 `story_bibles` / `story_bible_versions` / `story_bible_nodes`；
+ * - 不编辑旧版本、不生成 v2、不接 Coordinator / HTTP / UI；
+ * - 不写 `work_settings` / `entities` / `entity_attributes`，不创建 Chapter / 正文；
+ * - 不接受调用方传入 content / revision，来源只从数据库读取。
+ *
+ * 确定性：
+ * - 节点 key / 排序 / metadata 全部由结构化候选字段机械生成；
+ * - `source_digest` 使用规范 JSON（键排序）计算，同来源重复调用返回同一 v1。
+ */
+
+import { AuthError } from '@novel/auth';
+import type { Prisma, PrismaClient } from '@novel/db';
+import { lockWork } from '@novel/works';
+
+import { AgentOutputInvalidError } from '../agent.js';
+import { contentHashOf } from './artifact-support.js';
+import {
+  NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION,
+  validateNovelChapterOutlineOutput,
+  type NovelChapterOutlineOutput,
+} from './chapter-outline-agent.js';
+import {
+  NOVEL_CHARACTERS_SCHEMA_VERSION,
+  validateNovelCharactersOutput,
+  type NovelCharactersOutput,
+} from './characters-agent.js';
+import {
+  NOVEL_CONCEPT_SCHEMA_VERSION,
+  validateNovelConceptOutput,
+  type NovelConceptOutput,
+} from './concept-agent.js';
+import {
+  NOVEL_MASTER_OUTLINE_SCHEMA_VERSION,
+  validateNovelMasterOutlineOutput,
+  type NovelMasterOutlineOutput,
+} from './master-outline-agent.js';
+import {
+  NOVEL_PLOT_SCHEMA_VERSION,
+  validateNovelPlotOutput,
+  type NovelPlotOutput,
+} from './plot-agent.js';
+import {
+  NOVEL_VOLUME_OUTLINE_SCHEMA_VERSION,
+  validateNovelVolumeOutlineOutput,
+  type NovelVolumeOutlineOutput,
+} from './volume-outline-agent.js';
+import {
+  NOVEL_WORLD_SCHEMA_VERSION,
+  validateNovelWorldOutput,
+  type NovelWorldOutput,
+} from './world-agent.js';
+
+/** 本卡只产生 v1。 */
+export const STORY_BIBLE_INITIAL_VERSION = 1;
+
+/** 稳定节点类型白名单（与 migration CHECK 一致）。 */
+export const STORY_BIBLE_NODE_TYPES = [
+  'concept',
+  'world_overview',
+  'world_rule',
+  'location',
+  'faction',
+  'world_history',
+  'constraint',
+  'character',
+  'relationship',
+  'plot',
+  'master_act',
+  'volume',
+  'chapter',
+  'scene',
+  'foreshadowing',
+  'question',
+] as const;
+
+export type StoryBibleNodeType = (typeof STORY_BIBLE_NODE_TYPES)[number];
+
+const APPROVED_STATUS = 'approved';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface SourceIdentity {
+  readonly type: string;
+  readonly schemaVersion: string;
+  readonly sourceAgent: string;
+}
+
+const SOURCE_IDENTITIES = {
+  concept: {
+    type: 'concept',
+    schemaVersion: NOVEL_CONCEPT_SCHEMA_VERSION,
+    sourceAgent: 'novel.concept',
+  },
+  world: {
+    type: 'world',
+    schemaVersion: NOVEL_WORLD_SCHEMA_VERSION,
+    sourceAgent: 'novel.world',
+  },
+  characters: {
+    type: 'characters',
+    schemaVersion: NOVEL_CHARACTERS_SCHEMA_VERSION,
+    sourceAgent: 'novel.characters',
+  },
+  plot: {
+    type: 'plot',
+    schemaVersion: NOVEL_PLOT_SCHEMA_VERSION,
+    sourceAgent: 'novel.plot',
+  },
+  master_outline: {
+    type: 'master_outline',
+    schemaVersion: NOVEL_MASTER_OUTLINE_SCHEMA_VERSION,
+    sourceAgent: 'novel.outline.master',
+  },
+  volume_outline: {
+    type: 'volume_outline',
+    schemaVersion: NOVEL_VOLUME_OUTLINE_SCHEMA_VERSION,
+    sourceAgent: 'novel.outline.volume',
+  },
+  chapter_outline: {
+    type: 'chapter_outline',
+    schemaVersion: NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION,
+    sourceAgent: 'novel.outline.chapter',
+  },
+} as const satisfies Record<string, SourceIdentity>;
+
+export interface ProjectStoryBibleV1Input {
+  readonly authorId: string;
+  readonly bindingId: string;
+}
+
+export interface StoryBibleSourceView {
+  readonly artifactId: string;
+  readonly revisionNo: number;
+}
+
+export interface StoryBibleSourcesView {
+  readonly concept: StoryBibleSourceView;
+  readonly world: StoryBibleSourceView;
+  readonly characters: StoryBibleSourceView;
+  readonly plot: StoryBibleSourceView;
+  readonly master_outline: StoryBibleSourceView;
+  readonly volume_outline: StoryBibleSourceView;
+  readonly chapter_outline: StoryBibleSourceView;
+}
+
+export interface StoryBibleVersionView {
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly sources: StoryBibleSourcesView;
+  readonly createdAt: Date;
+}
+
+export interface StoryBibleManifestView {
+  readonly storyBibleId: string;
+  readonly authorId: string;
+  readonly workId: string;
+  readonly bindingId: string;
+  readonly currentVersion: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly version: StoryBibleVersionView;
+}
+
+export interface StoryBibleNodeView {
+  readonly nodeId: string;
+  readonly nodeType: StoryBibleNodeType;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata: Prisma.JsonValue;
+  readonly createdAt: Date;
+}
+
+export interface StoryBibleNodesView {
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly nodes: readonly StoryBibleNodeView[];
+}
+
+export interface ProjectStoryBibleV1Result {
+  readonly storyBibleId: string;
+  readonly authorId: string;
+  readonly workId: string;
+  readonly bindingId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly nodeCount: number;
+  /** 同一 binding / 同一 digest 重复调用时为 true；本次没有新增行。 */
+  readonly deduplicated: boolean;
+}
+
+export interface ReadStoryBibleInput {
+  readonly authorId: string;
+  readonly storyBibleId: string;
+}
+
+export interface ReadStoryBibleVersionInput extends ReadStoryBibleInput {
+  readonly versionNo: number;
+}
+
+export interface ReadStoryBibleNodesInput extends ReadStoryBibleInput {
+  /** 省略时读取 `current_version`。 */
+  readonly versionNo?: number;
+}
+
+interface StoryBibleNodeDraft {
+  readonly nodeType: StoryBibleNodeType;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata: Record<string, unknown>;
+}
+
+interface LoadedSource<T> {
+  readonly artifactId: string;
+  readonly revisionNo: number;
+  readonly content: T;
+  readonly dependsOnArtifactId: string | null;
+  readonly dependsOnRevisionNo: number | null;
+}
+
+interface ApprovedStoryChain {
+  readonly concept: LoadedSource<NovelConceptOutput>;
+  readonly world: LoadedSource<NovelWorldOutput>;
+  readonly characters: LoadedSource<NovelCharactersOutput>;
+  readonly plot: LoadedSource<NovelPlotOutput>;
+  readonly masterOutline: LoadedSource<NovelMasterOutlineOutput>;
+  readonly volumeOutline: LoadedSource<NovelVolumeOutlineOutput>;
+  readonly chapterOutline: LoadedSource<NovelChapterOutlineOutput>;
+}
+
+const HEADER_SELECT = {
+  id: true,
+  authorId: true,
+  workId: true,
+  bindingId: true,
+  currentVersion: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.StoryBibleSelect;
+
+const VERSION_SELECT = {
+  storyBibleId: true,
+  versionNo: true,
+  conceptArtifactId: true,
+  conceptRevisionNo: true,
+  worldArtifactId: true,
+  worldRevisionNo: true,
+  charactersArtifactId: true,
+  charactersRevisionNo: true,
+  plotArtifactId: true,
+  plotRevisionNo: true,
+  masterOutlineArtifactId: true,
+  masterOutlineRevisionNo: true,
+  volumeOutlineArtifactId: true,
+  volumeOutlineRevisionNo: true,
+  chapterOutlineArtifactId: true,
+  chapterOutlineRevisionNo: true,
+  sourceDigest: true,
+  createdAt: true,
+} as const satisfies Prisma.StoryBibleVersionSelect;
+
+const NODE_SELECT = {
+  id: true,
+  nodeType: true,
+  nodeKey: true,
+  parentKey: true,
+  ordinal: true,
+  title: true,
+  body: true,
+  metadata: true,
+  createdAt: true,
+} as const satisfies Prisma.StoryBibleNodeSelect;
+
+type HeaderRow = Prisma.StoryBibleGetPayload<{ select: typeof HEADER_SELECT }>;
+type VersionRow = Prisma.StoryBibleVersionGetPayload<{ select: typeof VERSION_SELECT }>;
+type NodeRow = Prisma.StoryBibleNodeGetPayload<{ select: typeof NODE_SELECT }>;
+
+function normalizeBindingId(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    throw new AuthError('NOVEL_RUN_WORK_BINDING_NOT_FOUND');
+  }
+  return value.toLowerCase();
+}
+
+function normalizeStoryBibleId(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+  }
+  return value.toLowerCase();
+}
+
+function normalizeVersionNo(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+  }
+  return value;
+}
+
+function dependencyInvalid(): AuthError {
+  return new AuthError('NOVEL_STORY_BIBLE_DEPENDENCY_INVALID');
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'P2002';
+}
+
+function isConstraintViolation(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'P2003' || code === 'P2010';
+}
+
+function toVersionView(row: VersionRow): StoryBibleVersionView {
+  return {
+    storyBibleId: row.storyBibleId,
+    versionNo: row.versionNo,
+    sourceDigest: row.sourceDigest,
+    sources: {
+      concept: { artifactId: row.conceptArtifactId, revisionNo: row.conceptRevisionNo },
+      world: { artifactId: row.worldArtifactId, revisionNo: row.worldRevisionNo },
+      characters: {
+        artifactId: row.charactersArtifactId,
+        revisionNo: row.charactersRevisionNo,
+      },
+      plot: { artifactId: row.plotArtifactId, revisionNo: row.plotRevisionNo },
+      master_outline: {
+        artifactId: row.masterOutlineArtifactId,
+        revisionNo: row.masterOutlineRevisionNo,
+      },
+      volume_outline: {
+        artifactId: row.volumeOutlineArtifactId,
+        revisionNo: row.volumeOutlineRevisionNo,
+      },
+      chapter_outline: {
+        artifactId: row.chapterOutlineArtifactId,
+        revisionNo: row.chapterOutlineRevisionNo,
+      },
+    },
+    createdAt: row.createdAt,
+  };
+}
+
+function toManifestView(header: HeaderRow, version: VersionRow): StoryBibleManifestView {
+  return {
+    storyBibleId: header.id,
+    authorId: header.authorId,
+    workId: header.workId,
+    bindingId: header.bindingId,
+    currentVersion: header.currentVersion,
+    createdAt: header.createdAt,
+    updatedAt: header.updatedAt,
+    version: toVersionView(version),
+  };
+}
+
+function toNodeView(row: NodeRow): StoryBibleNodeView {
+  return {
+    nodeId: row.id,
+    nodeType: row.nodeType as StoryBibleNodeType,
+    nodeKey: row.nodeKey,
+    parentKey: row.parentKey,
+    ordinal: row.ordinal,
+    title: row.title,
+    body: row.body,
+    metadata: row.metadata,
+    createdAt: row.createdAt,
+  };
+}
+
+function dependencyOf<T>(source: LoadedSource<T>): { artifactId: string; revisionNo: number } {
+  if (source.dependsOnArtifactId === null || source.dependsOnRevisionNo === null) {
+    throw dependencyInvalid();
+  }
+  return { artifactId: source.dependsOnArtifactId, revisionNo: source.dependsOnRevisionNo };
+}
+
+function assertDependsOn<T>(
+  source: LoadedSource<T>,
+  expected: { readonly artifactId: string; readonly revisionNo: number },
+): void {
+  const dependency = dependencyOf(source);
+  if (
+    dependency.artifactId !== expected.artifactId ||
+    dependency.revisionNo !== expected.revisionNo
+  ) {
+    throw dependencyInvalid();
+  }
+}
+
+async function loadSource<T>(
+  db: Prisma.TransactionClient,
+  runId: string,
+  authorId: string,
+  identity: SourceIdentity,
+): Promise<LoadedSource<T>> {
+  const artifact = await db.novelArtifact.findFirst({
+    where: {
+      runId,
+      authorId,
+      artifactType: identity.type,
+      status: APPROVED_STATUS,
+    },
+    select: { id: true, currentRevision: true },
+  });
+  if (artifact === null) {
+    throw dependencyInvalid();
+  }
+
+  const revision = await db.novelArtifactRevision.findUnique({
+    where: {
+      artifactId_revisionNo: {
+        artifactId: artifact.id,
+        revisionNo: artifact.currentRevision,
+      },
+    },
+    select: {
+      revisionNo: true,
+      schemaVersion: true,
+      sourceAgent: true,
+      content: true,
+      dependsOnArtifactId: true,
+      dependsOnRevisionNo: true,
+    },
+  });
+  if (
+    revision === null ||
+    revision.schemaVersion !== identity.schemaVersion ||
+    revision.sourceAgent !== identity.sourceAgent
+  ) {
+    throw dependencyInvalid();
+  }
+
+  return {
+    artifactId: artifact.id,
+    revisionNo: revision.revisionNo,
+    content: revision.content as T,
+    dependsOnArtifactId: revision.dependsOnArtifactId,
+    dependsOnRevisionNo: revision.dependsOnRevisionNo,
+  };
+}
+
+function validateContent<T>(validate: () => T): T {
+  try {
+    return validate();
+  } catch (error) {
+    if (error instanceof AgentOutputInvalidError) {
+      throw dependencyInvalid();
+    }
+    throw error;
+  }
+}
+
+/**
+ * 沿 Chapter Outline 依赖链读取并校验七类 approved 当前 revision。
+ *
+ * 任何缺失 / 非 approved / schema / source agent 不匹配 / 依赖链断点都统一
+ * `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，不泄露其它作者或其它 run 的资源。
+ */
+async function loadApprovedStoryChain(
+  db: Prisma.TransactionClient,
+  runId: string,
+  authorId: string,
+): Promise<ApprovedStoryChain> {
+  const concept = await loadSource<NovelConceptOutput>(
+    db,
+    runId,
+    authorId,
+    SOURCE_IDENTITIES.concept,
+  );
+  const world = await loadSource<NovelWorldOutput>(db, runId, authorId, SOURCE_IDENTITIES.world);
+  const characters = await loadSource<NovelCharactersOutput>(
+    db,
+    runId,
+    authorId,
+    SOURCE_IDENTITIES.characters,
+  );
+  const plot = await loadSource<NovelPlotOutput>(db, runId, authorId, SOURCE_IDENTITIES.plot);
+  const masterOutline = await loadSource<NovelMasterOutlineOutput>(
+    db,
+    runId,
+    authorId,
+    SOURCE_IDENTITIES.master_outline,
+  );
+  const volumeOutline = await loadSource<NovelVolumeOutlineOutput>(
+    db,
+    runId,
+    authorId,
+    SOURCE_IDENTITIES.volume_outline,
+  );
+  const chapterOutline = await loadSource<NovelChapterOutlineOutput>(
+    db,
+    runId,
+    authorId,
+    SOURCE_IDENTITIES.chapter_outline,
+  );
+
+  if (concept.dependsOnArtifactId !== null || concept.dependsOnRevisionNo !== null) {
+    throw dependencyInvalid();
+  }
+
+  const conceptRef = { artifactId: concept.artifactId, revisionNo: concept.revisionNo };
+  const worldRef = { artifactId: world.artifactId, revisionNo: world.revisionNo };
+  const charactersRef = {
+    artifactId: characters.artifactId,
+    revisionNo: characters.revisionNo,
+  };
+  const plotRef = { artifactId: plot.artifactId, revisionNo: plot.revisionNo };
+  const masterRef = {
+    artifactId: masterOutline.artifactId,
+    revisionNo: masterOutline.revisionNo,
+  };
+  const volumeRef = {
+    artifactId: volumeOutline.artifactId,
+    revisionNo: volumeOutline.revisionNo,
+  };
+
+  assertDependsOn(world, conceptRef);
+  assertDependsOn(characters, worldRef);
+  assertDependsOn(plot, charactersRef);
+  assertDependsOn(masterOutline, plotRef);
+  assertDependsOn(volumeOutline, masterRef);
+  assertDependsOn(chapterOutline, volumeRef);
+
+  const conceptContent = validateContent(() => validateNovelConceptOutput(concept.content));
+  const worldContent = validateContent(() => validateNovelWorldOutput(world.content));
+  const charactersContent = validateContent(() =>
+    validateNovelCharactersOutput(characters.content),
+  );
+  const allowedCharacterKeys = charactersContent.characters.map(
+    (character) => character.characterKey,
+  );
+  const plotContent = validateContent(() =>
+    validateNovelPlotOutput(plot.content, allowedCharacterKeys),
+  );
+  const masterContent = validateContent(() =>
+    validateNovelMasterOutlineOutput(masterOutline.content, allowedCharacterKeys),
+  );
+  const volumeContent = validateContent(() =>
+    validateNovelVolumeOutlineOutput(volumeOutline.content, allowedCharacterKeys),
+  );
+  const approvedVolumeOrdinals = volumeContent.volumes.map((volume) => volume.ordinal);
+  const chapterContent = validateContent(() =>
+    validateNovelChapterOutlineOutput(
+      chapterOutline.content,
+      allowedCharacterKeys,
+      approvedVolumeOrdinals,
+    ),
+  );
+
+  return {
+    concept: { ...concept, content: conceptContent },
+    world: { ...world, content: worldContent },
+    characters: { ...characters, content: charactersContent },
+    plot: { ...plot, content: plotContent },
+    masterOutline: { ...masterOutline, content: masterContent },
+    volumeOutline: { ...volumeOutline, content: volumeContent },
+    chapterOutline: { ...chapterOutline, content: chapterContent },
+  };
+}
+
+function pushQuestionNodes(
+  nodes: StoryBibleNodeDraft[],
+  source: string,
+  questions: readonly string[],
+): void {
+  questions.forEach((question, index) => {
+    nodes.push({
+      nodeType: 'question',
+      nodeKey: `question:${source}:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `${source} 待决问题 ${index + 1}`,
+      body: question,
+      metadata: { source, ordinal: index + 1 },
+    });
+  });
+}
+
+function buildConceptNodes(nodes: StoryBibleNodeDraft[], concept: NovelConceptOutput): void {
+  nodes.push({
+    nodeType: 'concept',
+    nodeKey: 'concept:premise',
+    parentKey: null,
+    ordinal: 0,
+    title: '故事前提',
+    body: concept.logline,
+    metadata: { source: 'concept' },
+  });
+  nodes.push({
+    nodeType: 'concept',
+    nodeKey: 'concept:core-conflict',
+    parentKey: null,
+    ordinal: 0,
+    title: '核心冲突',
+    body: concept.coreConflict,
+    metadata: { source: 'concept' },
+  });
+  nodes.push({
+    nodeType: 'concept',
+    nodeKey: 'concept:promise',
+    parentKey: null,
+    ordinal: 0,
+    title: '故事承诺',
+    body: concept.storyPromise,
+    metadata: { source: 'concept' },
+  });
+  nodes.push({
+    nodeType: 'concept',
+    nodeKey: 'concept:audience',
+    parentKey: null,
+    ordinal: 0,
+    title: '目标读者',
+    body: concept.targetAudience,
+    metadata: { source: 'concept' },
+  });
+  nodes.push({
+    nodeType: 'concept',
+    nodeKey: 'concept:tone',
+    parentKey: null,
+    ordinal: 0,
+    title: '叙事基调',
+    body: concept.tone,
+    metadata: { source: 'concept' },
+  });
+  concept.themes.forEach((theme, index) => {
+    nodes.push({
+      nodeType: 'concept',
+      nodeKey: `concept:theme:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `主题 ${index + 1}`,
+      body: theme,
+      metadata: { source: 'concept', ordinal: index + 1 },
+    });
+  });
+  concept.sellingPoints.forEach((point, index) => {
+    nodes.push({
+      nodeType: 'concept',
+      nodeKey: `concept:selling-point:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `卖点 ${index + 1}`,
+      body: point,
+      metadata: { source: 'concept', ordinal: index + 1 },
+    });
+  });
+  pushQuestionNodes(nodes, 'concept', concept.openQuestions);
+}
+
+function buildWorldNodes(nodes: StoryBibleNodeDraft[], world: NovelWorldOutput): void {
+  nodes.push({
+    nodeType: 'world_overview',
+    nodeKey: 'world:overview',
+    parentKey: null,
+    ordinal: 0,
+    title: '世界总览',
+    body: world.overview,
+    metadata: { source: 'world' },
+  });
+  world.coreRules.forEach((rule, index) => {
+    nodes.push({
+      nodeType: 'world_rule',
+      nodeKey: `world:rule:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `世界规则 ${index + 1}`,
+      body: rule,
+      metadata: { source: 'world', ordinal: index + 1 },
+    });
+  });
+  world.locations.forEach((location, index) => {
+    nodes.push({
+      nodeType: 'location',
+      nodeKey: `world:location:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `地点 ${index + 1}`,
+      body: location,
+      metadata: { source: 'world', ordinal: index + 1 },
+    });
+  });
+  world.factions.forEach((faction, index) => {
+    nodes.push({
+      nodeType: 'faction',
+      nodeKey: `world:faction:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `势力 ${index + 1}`,
+      body: faction,
+      metadata: { source: 'world', ordinal: index + 1 },
+    });
+  });
+  nodes.push({
+    nodeType: 'world_history',
+    nodeKey: 'world:history',
+    parentKey: null,
+    ordinal: 0,
+    title: '世界历史',
+    body: world.history,
+    metadata: { source: 'world' },
+  });
+  world.constraints.forEach((constraint, index) => {
+    nodes.push({
+      nodeType: 'constraint',
+      nodeKey: `world:constraint:${index + 1}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: `创作限制 ${index + 1}`,
+      body: constraint,
+      metadata: { source: 'world', ordinal: index + 1 },
+    });
+  });
+  pushQuestionNodes(nodes, 'world', world.openQuestions);
+}
+
+function buildCharacterNodes(
+  nodes: StoryBibleNodeDraft[],
+  characters: NovelCharactersOutput,
+): void {
+  const nameByKey = new Map(
+    characters.characters.map((character) => [character.characterKey, character.name]),
+  );
+
+  characters.characters.forEach((character, index) => {
+    const lines = [
+      `身份：${character.identity}`,
+      `外形：${character.appearance}`,
+      `性格：${character.personality.join('、')}`,
+      `核心目标：${character.coreGoal}`,
+      `动机：${character.motivation}`,
+      `内在矛盾：${character.innerConflict}`,
+      `成长弧：${character.growthArc}`,
+    ];
+    if (character.secret !== null) {
+      lines.push(`秘密：${character.secret}`);
+    }
+    nodes.push({
+      nodeType: 'character',
+      nodeKey: `character:${character.characterKey}`,
+      parentKey: null,
+      ordinal: index + 1,
+      title: character.name,
+      body: lines.join('\n'),
+      metadata: { role: character.role, characterKey: character.characterKey },
+    });
+  });
+
+  characters.characters.forEach((character) => {
+    character.relationships.forEach((relationship, index) => {
+      nodes.push({
+        nodeType: 'relationship',
+        nodeKey: `relationship:${character.characterKey}:${relationship.targetKey}`,
+        parentKey: `character:${character.characterKey}`,
+        ordinal: index + 1,
+        title: `${character.name} → ${nameByKey.get(relationship.targetKey) ?? relationship.targetKey}`,
+        body: `${relationship.relation}\n张力：${relationship.tension}`,
+        metadata: {
+          characterKey: character.characterKey,
+          targetKey: relationship.targetKey,
+          ordinal: index + 1,
+        },
+      });
+    });
+  });
+}
+
+function buildPlotNodes(nodes: StoryBibleNodeDraft[], plot: NovelPlotOutput): void {
+  const mainKey = 'plot:main';
+  nodes.push({
+    nodeType: 'plot',
+    nodeKey: mainKey,
+    parentKey: null,
+    ordinal: 0,
+    title: '主线',
+    body: [
+      `前提：${plot.premise}`,
+      `中央冲突：${plot.centralConflict}`,
+      `赌注：${plot.stakes}`,
+    ].join('\n'),
+    metadata: { source: 'plot' },
+  });
+
+  plot.turningPoints.forEach((turningPoint) => {
+    nodes.push({
+      nodeType: 'plot',
+      nodeKey: `plot:turning:${turningPoint.ordinal}`,
+      parentKey: mainKey,
+      ordinal: turningPoint.ordinal,
+      title: `转折 ${turningPoint.ordinal}：${turningPoint.title}`,
+      body: [`描述：${turningPoint.description}`, `预期变化：${turningPoint.intendedChange}`].join(
+        '\n',
+      ),
+      metadata: {
+        source: 'plot',
+        ordinal: turningPoint.ordinal,
+        characterKeys: turningPoint.characterKeys,
+      },
+    });
+  });
+
+  plot.subplots.forEach((subplot, index) => {
+    nodes.push({
+      nodeType: 'plot',
+      nodeKey: `plot:subplot:${index + 1}`,
+      parentKey: mainKey,
+      ordinal: index + 1,
+      title: `支线 ${index + 1}：${subplot.title}`,
+      body: [`描述：${subplot.description}`, `回收：${subplot.payoff}`].join('\n'),
+      metadata: {
+        source: 'plot',
+        ordinal: index + 1,
+        characterKeys: subplot.characterKeys,
+      },
+    });
+  });
+
+  plot.foreshadowing.forEach((item, index) => {
+    nodes.push({
+      nodeType: 'foreshadowing',
+      nodeKey: `plot:foreshadow:${index + 1}`,
+      parentKey: mainKey,
+      ordinal: index + 1,
+      title: `伏笔 ${index + 1}：${item.label}`,
+      body: [`铺垫：${item.setupHint}`, `计划回收：${item.plannedPayoff}`].join('\n'),
+      metadata: { source: 'plot', ordinal: index + 1 },
+    });
+  });
+
+  nodes.push({
+    nodeType: 'plot',
+    nodeKey: 'plot:climax',
+    parentKey: mainKey,
+    ordinal: 0,
+    title: '高潮',
+    body: plot.climax,
+    metadata: { source: 'plot' },
+  });
+  nodes.push({
+    nodeType: 'plot',
+    nodeKey: 'plot:resolution',
+    parentKey: mainKey,
+    ordinal: 0,
+    title: '结局',
+    body: plot.resolution,
+    metadata: { source: 'plot' },
+  });
+
+  pushQuestionNodes(nodes, 'plot', plot.openQuestions);
+}
+
+function buildMasterOutlineNodes(
+  nodes: StoryBibleNodeDraft[],
+  master: NovelMasterOutlineOutput,
+): void {
+  master.acts.forEach((act) => {
+    nodes.push({
+      nodeType: 'master_act',
+      nodeKey: `master:act:${act.ordinal}`,
+      parentKey: null,
+      ordinal: act.ordinal,
+      title: `第${act.ordinal}幕：${act.title}`,
+      body: [
+        `目的：${act.purpose}`,
+        `冲突：${act.conflict}`,
+        `转折：${act.turningPoint}`,
+        `结果：${act.outcome}`,
+      ].join('\n'),
+      metadata: { source: 'master_outline', ordinal: act.ordinal },
+    });
+  });
+  pushQuestionNodes(nodes, 'master_outline', master.openQuestions);
+}
+
+function buildVolumeOutlineNodes(
+  nodes: StoryBibleNodeDraft[],
+  volumeOutline: NovelVolumeOutlineOutput,
+): void {
+  volumeOutline.volumes.forEach((volume) => {
+    nodes.push({
+      nodeType: 'volume',
+      nodeKey: `volume:${volume.ordinal}`,
+      parentKey: null,
+      ordinal: volume.ordinal,
+      title: `第${volume.ordinal}卷：${volume.title}`,
+      body: [
+        `目的：${volume.purpose}`,
+        `核心冲突：${volume.coreConflict}`,
+        `升级：${volume.escalation}`,
+        `高潮：${volume.climax}`,
+        `结果：${volume.outcome}`,
+      ].join('\n'),
+      metadata: {
+        source: 'volume_outline',
+        ordinal: volume.ordinal,
+        characterKeys: volume.characterKeys,
+      },
+    });
+  });
+  pushQuestionNodes(nodes, 'volume_outline', volumeOutline.openQuestions);
+}
+
+function buildChapterOutlineNodes(
+  nodes: StoryBibleNodeDraft[],
+  chapterOutline: NovelChapterOutlineOutput,
+): void {
+  chapterOutline.volumes.forEach((volume) => {
+    volume.chapters.forEach((chapter) => {
+      const chapterKey = `chapter:${chapter.chapterNo}`;
+      nodes.push({
+        nodeType: 'chapter',
+        nodeKey: chapterKey,
+        parentKey: `volume:${volume.volumeOrdinal}`,
+        ordinal: chapter.chapterNo,
+        title: `第${chapter.chapterNo}章：${chapter.title}`,
+        body: [
+          `目标：${chapter.goal}`,
+          `核心冲突：${chapter.coreConflict}`,
+          `结果：${chapter.outcome}`,
+        ].join('\n'),
+        metadata: {
+          source: 'chapter_outline',
+          volumeOrdinal: volume.volumeOrdinal,
+          chapterNo: chapter.chapterNo,
+          characterKeys: chapter.characterKeys,
+        },
+      });
+
+      chapter.scenes.forEach((scene) => {
+        nodes.push({
+          nodeType: 'scene',
+          nodeKey: `scene:${chapter.chapterNo}:${scene.ordinal}`,
+          parentKey: chapterKey,
+          ordinal: scene.ordinal,
+          title: `场景 ${scene.ordinal}`,
+          body: [`目标：${scene.goal}`, `冲突：${scene.conflict}`, `结果：${scene.outcome}`].join(
+            '\n',
+          ),
+          metadata: {
+            source: 'chapter_outline',
+            chapterNo: chapter.chapterNo,
+            ordinal: scene.ordinal,
+          },
+        });
+      });
+
+      chapter.foreshadowing.forEach((item, index) => {
+        nodes.push({
+          nodeType: 'foreshadowing',
+          nodeKey: `foreshadow:chapter:${chapter.chapterNo}:${index + 1}`,
+          parentKey: chapterKey,
+          ordinal: index + 1,
+          title: `伏笔 ${index + 1}`,
+          body: item,
+          metadata: {
+            source: 'chapter_outline',
+            chapterNo: chapter.chapterNo,
+            ordinal: index + 1,
+          },
+        });
+      });
+    });
+  });
+  pushQuestionNodes(nodes, 'chapter_outline', chapterOutline.openQuestions);
+}
+
+/** 机械投影：所有标题 / 正文只来自结构化候选的纯文本字段。 */
+function buildStoryBibleNodes(chain: ApprovedStoryChain): StoryBibleNodeDraft[] {
+  const nodes: StoryBibleNodeDraft[] = [];
+  buildConceptNodes(nodes, chain.concept.content);
+  buildWorldNodes(nodes, chain.world.content);
+  buildCharacterNodes(nodes, chain.characters.content);
+  buildPlotNodes(nodes, chain.plot.content);
+  buildMasterOutlineNodes(nodes, chain.masterOutline.content);
+  buildVolumeOutlineNodes(nodes, chain.volumeOutline.content);
+  buildChapterOutlineNodes(nodes, chain.chapterOutline.content);
+  return nodes;
+}
+
+function sortedForDigest(nodes: readonly StoryBibleNodeDraft[]): StoryBibleNodeDraft[] {
+  return [...nodes].sort((left, right) => {
+    if (left.nodeType !== right.nodeType) {
+      return left.nodeType < right.nodeType ? -1 : 1;
+    }
+    if (left.ordinal !== right.ordinal) {
+      return left.ordinal - right.ordinal;
+    }
+    return left.nodeKey < right.nodeKey ? -1 : left.nodeKey > right.nodeKey ? 1 : 0;
+  });
+}
+
+function sourcesOf(chain: ApprovedStoryChain): StoryBibleSourcesView {
+  return {
+    concept: { artifactId: chain.concept.artifactId, revisionNo: chain.concept.revisionNo },
+    world: { artifactId: chain.world.artifactId, revisionNo: chain.world.revisionNo },
+    characters: {
+      artifactId: chain.characters.artifactId,
+      revisionNo: chain.characters.revisionNo,
+    },
+    plot: { artifactId: chain.plot.artifactId, revisionNo: chain.plot.revisionNo },
+    master_outline: {
+      artifactId: chain.masterOutline.artifactId,
+      revisionNo: chain.masterOutline.revisionNo,
+    },
+    volume_outline: {
+      artifactId: chain.volumeOutline.artifactId,
+      revisionNo: chain.volumeOutline.revisionNo,
+    },
+    chapter_outline: {
+      artifactId: chain.chapterOutline.artifactId,
+      revisionNo: chain.chapterOutline.revisionNo,
+    },
+  };
+}
+
+function digestOf(chain: ApprovedStoryChain, nodes: readonly StoryBibleNodeDraft[]): string {
+  return contentHashOf({
+    versionNo: STORY_BIBLE_INITIAL_VERSION,
+    sources: sourcesOf(chain),
+    nodes: sortedForDigest(nodes).map((node) => ({
+      nodeType: node.nodeType,
+      nodeKey: node.nodeKey,
+      parentKey: node.parentKey,
+      ordinal: node.ordinal,
+      title: node.title,
+      body: node.body,
+      metadata: node.metadata,
+    })),
+  });
+}
+
+/**
+ * 把一次性绑定 run 的七类 approved 当前 revision 投影为 Story Bible v1。
+ *
+ * 锁序：先在事务外读取不可变 binding 得到 workId，再在事务内取 Work advisory
+ * 锁后重新读取全部事实。同一 Work / binding 的初始化严格串行；
+ * 同 binding / 同 digest 重试幂等返回现有 v1，不新增任何行。
+ */
+export async function projectStoryBibleV1(
+  db: PrismaClient,
+  input: ProjectStoryBibleV1Input,
+): Promise<ProjectStoryBibleV1Result> {
+  const bindingId = normalizeBindingId(input.bindingId);
+  const authorId = input.authorId;
+
+  const binding = await db.novelRunWorkBinding.findFirst({
+    where: { id: bindingId, authorId },
+    select: {
+      id: true,
+      runId: true,
+      authorId: true,
+      workId: true,
+      chapterOutlineArtifactId: true,
+      chapterOutlineRevisionNo: true,
+    },
+  });
+  if (binding === null) {
+    throw new AuthError('NOVEL_RUN_WORK_BINDING_NOT_FOUND');
+  }
+
+  try {
+    return await db.$transaction(
+      async (tx) => {
+        // 同一作品的投影串行化；之后每次读取都看到最新已提交状态。
+        await lockWork(tx, binding.workId);
+
+        const lockedBinding = await tx.novelRunWorkBinding.findFirst({
+          where: { id: bindingId, authorId },
+          select: {
+            runId: true,
+            workId: true,
+            chapterOutlineArtifactId: true,
+            chapterOutlineRevisionNo: true,
+          },
+        });
+        if (lockedBinding === null) {
+          throw new AuthError('NOVEL_RUN_WORK_BINDING_NOT_FOUND');
+        }
+
+        const chain = await loadApprovedStoryChain(tx, lockedBinding.runId, authorId);
+
+        const chapterRef = {
+          artifactId: chain.chapterOutline.artifactId,
+          revisionNo: chain.chapterOutline.revisionNo,
+        };
+        if (
+          chapterRef.artifactId !== lockedBinding.chapterOutlineArtifactId ||
+          chapterRef.revisionNo !== lockedBinding.chapterOutlineRevisionNo
+        ) {
+          throw dependencyInvalid();
+        }
+
+        const nodes = buildStoryBibleNodes(chain);
+        const sourceDigest = digestOf(chain, nodes);
+
+        const existing = await tx.storyBible.findUnique({
+          where: { bindingId },
+          select: HEADER_SELECT,
+        });
+        if (existing !== null) {
+          const existingVersion = await tx.storyBibleVersion.findUnique({
+            where: {
+              storyBibleId_versionNo: {
+                storyBibleId: existing.id,
+                versionNo: existing.currentVersion,
+              },
+            },
+            select: VERSION_SELECT,
+          });
+          if (existingVersion === null || existingVersion.sourceDigest !== sourceDigest) {
+            throw new AuthError('NOVEL_STORY_BIBLE_CONFLICT');
+          }
+          return {
+            storyBibleId: existing.id,
+            authorId: existing.authorId,
+            workId: existing.workId,
+            bindingId: existing.bindingId,
+            versionNo: existingVersion.versionNo,
+            sourceDigest: existingVersion.sourceDigest,
+            nodeCount: await tx.storyBibleNode.count({
+              where: { storyBibleId: existing.id, versionNo: existingVersion.versionNo },
+            }),
+            deduplicated: true,
+          };
+        }
+
+        const header = await tx.storyBible.create({
+          data: {
+            authorId,
+            workId: lockedBinding.workId,
+            bindingId,
+            currentVersion: STORY_BIBLE_INITIAL_VERSION,
+          },
+          select: HEADER_SELECT,
+        });
+
+        await tx.storyBibleVersion.create({
+          data: {
+            storyBibleId: header.id,
+            versionNo: STORY_BIBLE_INITIAL_VERSION,
+            conceptArtifactId: chain.concept.artifactId,
+            conceptRevisionNo: chain.concept.revisionNo,
+            worldArtifactId: chain.world.artifactId,
+            worldRevisionNo: chain.world.revisionNo,
+            charactersArtifactId: chain.characters.artifactId,
+            charactersRevisionNo: chain.characters.revisionNo,
+            plotArtifactId: chain.plot.artifactId,
+            plotRevisionNo: chain.plot.revisionNo,
+            masterOutlineArtifactId: chain.masterOutline.artifactId,
+            masterOutlineRevisionNo: chain.masterOutline.revisionNo,
+            volumeOutlineArtifactId: chain.volumeOutline.artifactId,
+            volumeOutlineRevisionNo: chain.volumeOutline.revisionNo,
+            chapterOutlineArtifactId: chain.chapterOutline.artifactId,
+            chapterOutlineRevisionNo: chain.chapterOutline.revisionNo,
+            sourceDigest,
+          },
+          select: { id: true },
+        });
+
+        await tx.storyBibleNode.createMany({
+          data: nodes.map((node) => ({
+            storyBibleId: header.id,
+            versionNo: STORY_BIBLE_INITIAL_VERSION,
+            nodeType: node.nodeType,
+            nodeKey: node.nodeKey,
+            parentKey: node.parentKey,
+            ordinal: node.ordinal,
+            title: node.title,
+            body: node.body,
+            metadata: node.metadata as Prisma.InputJsonValue,
+          })),
+        });
+
+        return {
+          storyBibleId: header.id,
+          authorId: header.authorId,
+          workId: header.workId,
+          bindingId: header.bindingId,
+          versionNo: STORY_BIBLE_INITIAL_VERSION,
+          sourceDigest,
+          nodeCount: nodes.length,
+          deduplicated: false,
+        };
+      },
+      { maxWait: 15000, timeout: 30000 },
+    );
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AuthError('NOVEL_STORY_BIBLE_CONFLICT');
+    }
+    if (isConstraintViolation(error)) {
+      throw dependencyInvalid();
+    }
+    throw error;
+  }
+}
+
+/** 读取当前版本 manifest；不返回 nodes、prompt 或上游 content。 */
+export async function readStoryBible(
+  db: PrismaClient,
+  input: ReadStoryBibleInput,
+): Promise<StoryBibleManifestView> {
+  const storyBibleId = normalizeStoryBibleId(input.storyBibleId);
+
+  return db.$transaction(
+    async (tx) => {
+      const header = await tx.storyBible.findFirst({
+        where: { id: storyBibleId, authorId: input.authorId },
+        select: HEADER_SELECT,
+      });
+      if (header === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      const version = await tx.storyBibleVersion.findUnique({
+        where: {
+          storyBibleId_versionNo: {
+            storyBibleId: header.id,
+            versionNo: header.currentVersion,
+          },
+        },
+        select: VERSION_SELECT,
+      });
+      if (version === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      return toManifestView(header, version);
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
+}
+
+/** 读取指定版本 manifest；跨作者 / 不存在统一 404。 */
+export async function readStoryBibleVersion(
+  db: PrismaClient,
+  input: ReadStoryBibleVersionInput,
+): Promise<StoryBibleVersionView> {
+  const storyBibleId = normalizeStoryBibleId(input.storyBibleId);
+  const versionNo = normalizeVersionNo(input.versionNo);
+
+  return db.$transaction(
+    async (tx) => {
+      const header = await tx.storyBible.findFirst({
+        where: { id: storyBibleId, authorId: input.authorId },
+        select: { id: true },
+      });
+      if (header === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      const version = await tx.storyBibleVersion.findUnique({
+        where: {
+          storyBibleId_versionNo: { storyBibleId: header.id, versionNo },
+        },
+        select: VERSION_SELECT,
+      });
+      if (version === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      return toVersionView(version);
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
+}
+
+/** 按 node_type / ordinal / node_key 稳定排序读取节点。 */
+export async function readStoryBibleNodes(
+  db: PrismaClient,
+  input: ReadStoryBibleNodesInput,
+): Promise<StoryBibleNodesView> {
+  const storyBibleId = normalizeStoryBibleId(input.storyBibleId);
+  const requestedVersion =
+    input.versionNo === undefined ? null : normalizeVersionNo(input.versionNo);
+
+  return db.$transaction(
+    async (tx) => {
+      const header = await tx.storyBible.findFirst({
+        where: { id: storyBibleId, authorId: input.authorId },
+        select: { id: true, currentVersion: true },
+      });
+      if (header === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+
+      const versionNo = requestedVersion ?? header.currentVersion;
+      const version = await tx.storyBibleVersion.findUnique({
+        where: {
+          storyBibleId_versionNo: { storyBibleId: header.id, versionNo },
+        },
+        select: { sourceDigest: true },
+      });
+      if (version === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+
+      const rows = await tx.storyBibleNode.findMany({
+        where: { storyBibleId: header.id, versionNo },
+        select: NODE_SELECT,
+        orderBy: [{ nodeType: 'asc' }, { ordinal: 'asc' }, { nodeKey: 'asc' }],
+      });
+
+      return {
+        storyBibleId: header.id,
+        versionNo,
+        sourceDigest: version.sourceDigest,
+        nodes: rows.map(toNodeView),
+      };
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
+}

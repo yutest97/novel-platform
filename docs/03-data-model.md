@@ -1053,6 +1053,100 @@ bound_at timestamptz not null default clock_timestamp()
 - 事实：`works` 表没有软删列，"软删 Work" 无法按字面实现；不存在 / 他人 /
   无权限一律 `WORK_NOT_FOUND`。
 
+**C1-B-D-B（Story Bible 初始投影核心）：增量 migration**
+
+- 新增 `20261110110000_c1b_d_b_story_bible_projection_core`，不改
+  `20261110100000_c1b_d_a_work_binding_core` 及其它历史迁移；
+- 新增一张供复合外键引用的唯一索引
+  `novel_run_work_bindings(id, work_id, author_id)`；
+- 新增 `story_bibles`（投影头，每 Work / binding 一行）：
+
+```text
+id uuid primary key
+author_id uuid not null
+work_id uuid not null unique
+binding_id uuid not null unique
+current_version integer not null default 1
+created_at timestamptz not null default clock_timestamp()
+updated_at timestamptz not null default clock_timestamp()
+```
+
+  - `(binding_id, work_id, author_id) → novel_run_work_bindings(id, work_id, author_id)`：
+    归属 / 绑定 / Work 三者必须与一次性绑定完全一致；
+  - `author_id → users(id)`；`CHECK (current_version >= 1)`；
+  - UPDATE guard 拒绝改 `id` / `author_id` / `work_id` / `binding_id` /
+    `created_at`，`current_version` 只能单调递增。
+
+- 新增 append-only `story_bible_versions`（manifest，只存来源引用）：
+
+```text
+id uuid primary key
+story_bible_id uuid not null
+version_no integer not null
+concept_artifact_id / concept_revision_no
+world_artifact_id / world_revision_no
+characters_artifact_id / characters_revision_no
+plot_artifact_id / plot_revision_no
+master_outline_artifact_id / master_outline_revision_no
+volume_outline_artifact_id / volume_outline_revision_no
+chapter_outline_artifact_id / chapter_outline_revision_no
+source_digest text not null（64 位小写 hex）
+created_at timestamptz not null default clock_timestamp()
+```
+
+  - `UNIQUE(story_bible_id, version_no)`；`version_no` 与七个
+    `*_revision_no` 均 `>= 1`；
+  - `story_bible_id → story_bibles(id)`；
+  - 七组 `(artifact_id, revision_no) → novel_artifact_revisions(artifact_id,
+    revision_no)` 复合外键，钉住具体 revision；
+  - INSERT guard `story_bible_versions_insert_guard` 按列语义逐个校验：
+    artifact 存在、属于同一 binding 的 run / author、`artifact_type` 与列一致、
+    `status='approved'`、`revision_no = current_revision`、revision 的
+    `schema_version` / `source_agent` 与七类身份一致；
+  - UPDATE / DELETE 一律 `restrict_violation`（version append-only）；
+  - `story_bible_versions_current_version_trigger` /
+    `story_bibles_current_version_trigger` 为 `DEFERRABLE INITIALLY DEFERRED`
+    约束触发器：提交时 `current_version = MAX(version_no)`，且至少有一个
+    version；本卡只产生 v1。
+
+- 新增 append-only `story_bible_nodes`：
+
+```text
+id uuid primary key
+story_bible_id uuid not null
+version_no integer not null
+node_type text not null（稳定白名单）
+node_key text not null
+parent_key text null
+ordinal integer not null default 0
+title text not null
+body text not null
+metadata jsonb not null default '{}'
+created_at timestamptz not null default clock_timestamp()
+```
+
+  - `UNIQUE(story_bible_id, version_no, node_key)`；
+    `(story_bible_id, version_no) → story_bible_versions`；
+  - 自引用复合外键 `(story_bible_id, version_no, parent_key) →
+    story_bible_nodes(story_bible_id, version_no, node_key)`，悬空 parent
+    直接拒绝（`parent_key IS NULL` 不检查）；
+  - `node_type` CHECK 白名单：`concept` / `world_overview` / `world_rule` /
+    `location` / `faction` / `world_history` / `constraint` / `character` /
+    `relationship` / `plot` / `master_act` / `volume` / `chapter` / `scene` /
+    `foreshadowing` / `question`；
+  - `ordinal >= 0`、`node_key` / `title` / `body` 非空；
+  - UPDATE / DELETE 一律 `restrict_violation`（node append-only）。
+
+- 投影服务 `packages/workflow/src/novel/story-bible-service.ts`：
+  `projectStoryBibleV1`、`readStoryBible`、`readStoryBibleVersion`、
+  `readStoryBibleNodes`；
+- 稳定错误码：`NOVEL_STORY_BIBLE_NOT_FOUND` 404、
+  `NOVEL_STORY_BIBLE_CONFLICT` 409、
+  `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 409；
+- 不写 `work_settings` / `entities` / `entity_attributes`，不创建 Chapter /
+  ChapterVersion / 正文；不修改 binding、`novel_artifacts.work_id` 或 artifact
+  状态。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

@@ -77,6 +77,10 @@ export type AuthErrorCode =
   | 'WORK_ALREADY_BOUND'
   | 'NOVEL_RUN_WORK_BINDING_CONFLICT'
   | 'NOVEL_RUN_WORK_BINDING_NOT_FOUND'
+  // Story Bible v1 初始投影（C1-B-D-B）
+  | 'NOVEL_STORY_BIBLE_NOT_FOUND'
+  | 'NOVEL_STORY_BIBLE_CONFLICT'
+  | 'NOVEL_STORY_BIBLE_DEPENDENCY_INVALID'
   | 'CONCURRENT_MODIFICATION'
   | 'NOT_FOUND';
 
@@ -185,6 +189,12 @@ const STATUS_BY_CODE: Record<AuthErrorCode, number> = {
   NOVEL_RUN_WORK_BINDING_CONFLICT: 409,
   // 绑定读取：不存在或不属于当前作者，统一 404
   NOVEL_RUN_WORK_BINDING_NOT_FOUND: 404,
+  // Story Bible 读取：不存在或不属于当前作者，统一 404
+  NOVEL_STORY_BIBLE_NOT_FOUND: 404,
+  // 同一 binding 已存在不同 digest 的 v1，或并发初始化唯一冲突
+  NOVEL_STORY_BIBLE_CONFLICT: 409,
+  // 七类来源缺失 / 非 approved / 非当前 revision / 链不一致
+  NOVEL_STORY_BIBLE_DEPENDENCY_INVALID: 409,
   // 并发修改冲突：同一作品的写操作串行化后仍发生写冲突
   CONCURRENT_MODIFICATION: 409,
   NOT_FOUND: 404,
@@ -267,6 +277,10 @@ const MESSAGE_BY_CODE: Record<AuthErrorCode, string> = {
   WORK_ALREADY_BOUND: '该作品已由其它规划初始化',
   NOVEL_RUN_WORK_BINDING_CONFLICT: '绑定发生并发冲突，请刷新后重试',
   NOVEL_RUN_WORK_BINDING_NOT_FOUND: '作品绑定不存在',
+  // Story Bible：统一 404，不区分"不存在"与"不是当前作者"
+  NOVEL_STORY_BIBLE_NOT_FOUND: '故事设定集不存在',
+  NOVEL_STORY_BIBLE_CONFLICT: '故事设定集已初始化，不能重复投影',
+  NOVEL_STORY_BIBLE_DEPENDENCY_INVALID: '故事设定集的来源已变化或不完整，请重新读取',
   // 并发修改冲突
   CONCURRENT_MODIFICATION: '数据已被其他操作修改，请重试',
   NOT_FOUND: '资源不存在',

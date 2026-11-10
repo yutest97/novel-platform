@@ -1206,3 +1206,30 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-389 | 事实偏差 | `works` 表没有软删列，"软删 Work" 无法按字面实现；本卡以「Work 行不存在 → `WORK_NOT_FOUND`」覆盖该场景并记录为偏差 | 同上（用例注释） |
 | AT-WF-390 | 迁移与测试数 | 新 migration `20261110100000_c1b_d_a_work_binding_core`；空库 **23 migrations / 30 表 / 29 触发器 / 88 CHECK**；全量单测 **1791**（workflow 835）；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
 | AT-WF-391 | 边界 | 不创建 Work、不写 `novel_artifacts.work_id`、不投影 Story Bible / Entity、不写正文、不接 Coordinator / HTTP API / UI、不推送远端 | 代码审查 + `git grep` |
+
+## 46. C1-B-D-B Story Bible 初始投影核心
+
+> 对应 `docs/07` C1-B-D-B、`docs/08` 第 36.26 节、任务卡
+> `docs/tasks/C1-B-D-B-story-bible-projection-core.md`。
+> 本卡只把一次性绑定 run 的七类 approved 当前 revision 投影为 Story Bible
+> v1 manifest + 规范化 nodes；**不编辑、不生成 v2、不写 Entity / 正文，
+> 不接 Coordinator / HTTP API / UI。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-392 | 成功投影 | 七类 approved 当前 revision + 一次性 binding → 一个 `story_bibles` / v1 / nodes；manifest 七个来源别名与 artifact / currentRevision 完全一致；`source_digest` 为 64 位 hex，`deduplicated=false` | `packages/workflow/test/novel-story-bible-service.test.ts` |
+| AT-WF-393 | 零业务副作用 | 投影前后 Work（title / updatedAt）一致；Chapter / ChapterVersion / Entity / EntityAttribute / WorkSetting 计数为 0；`novel_artifacts.work_id` 仍为 null | 同上 |
+| AT-WF-394 | 节点确定性 | `node_key` 全局唯一；16 类 `node_type` 均出现；title / body 非空；所有非空 `parent_key` 均指向同一 Story Bible / version 的节点；relationship → character、chapter → volume、scene / 章节伏笔 → chapter；question 的 `metadata.source` 属于七类来源 | 同上 |
+| AT-WF-395 | 读取排序 | `readStoryBibleNodes` 按 `nodeType / ordinal / nodeKey` 稳定升序；`readStoryBible` / `readStoryBibleVersion` 返回同一 digest 与 v1 来源 | 同上 |
+| AT-WF-396 | 幂等 | 同 binding 第二次调用返回同一 `storyBibleId` / digest / nodeCount，`deduplicated=true`；三张表行数不变 | 同上 |
+| AT-WF-397 | 并发 | 两个并发 `projectStoryBibleV1` 只产生一个 Story Bible / 一个 v1，另一次 `deduplicated=true`；node 数不翻倍 | 同上 |
+| AT-WF-398 | 来源缺失 | concept artifact 不再是 approved → `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，三张表零行 | 同上（测试内临时关触发器造不一致） |
+| AT-WF-399 | 依赖链断点 | world revision 的 `depends_on_*` 未指向 concept → `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，三张表零行 | 同上 |
+| AT-WF-400 | binding 鉴权 | 不存在 / 畸形 / 他人 binding → 统一 `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404，零写入 | 同上 |
+| AT-WF-401 | reader 鉴权 | 跨作者 / 不存在 storyBible / 不存在 version / 畸形 id / versionNo≤0 统一 `NOVEL_STORY_BIBLE_NOT_FOUND` 404 | 同上 |
+| AT-WF-402 | 头不可修改 | 修改 `story_bibles.work_id` / `binding_id` / `author_id` 被触发器拒绝 | 同上 |
+| AT-WF-403 | append-only | version / node 的 UPDATE / DELETE 被数据库拒绝 | 同上 |
+| AT-WF-404 | 延迟一致性 | 直接插入 v2 但不更新 `current_version` → 提交失败；v1 与头版本保持不变 | 同上 |
+| AT-WF-405 | 数据库兜底 | 悬空 `parent_key` 被自引用复合外键拒绝；非法 `node_type`、空 title 被 CHECK 拒绝 | 同上 |
+| AT-WF-406 | 迁移与测试数 | 新 migration `20261110110000_c1b_d_b_story_bible_projection_core`；空库 **24 migrations / 33 表 / 35 触发器 / 101 CHECK**；全量单测 **1804**（workflow 848）；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
+| AT-WF-407 | 边界 | 不编辑 Story Bible、不生成 v2、不写 `work_settings` / `entities` / `entity_attributes`、不创建 Chapter / 正文、不接 Coordinator / HTTP API / UI、不推送远端 | 代码审查 + `git grep` |

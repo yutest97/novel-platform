@@ -774,6 +774,27 @@ export {
 } from './novel/work-binding-service.js';
 
 export {
+  STORY_BIBLE_INITIAL_VERSION,
+  STORY_BIBLE_NODE_TYPES,
+  projectStoryBibleV1,
+  readStoryBible,
+  readStoryBibleNodes,
+  readStoryBibleVersion,
+  type ProjectStoryBibleV1Input,
+  type ProjectStoryBibleV1Result,
+  type ReadStoryBibleInput,
+  type ReadStoryBibleNodesInput,
+  type ReadStoryBibleVersionInput,
+  type StoryBibleManifestView,
+  type StoryBibleNodeType,
+  type StoryBibleNodeView,
+  type StoryBibleNodesView,
+  type StoryBibleSourceView,
+  type StoryBibleSourcesView,
+  type StoryBibleVersionView,
+} from './novel/story-bible-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHARACTERS,
   commitCharactersApproval,
   commitCharactersCandidate,

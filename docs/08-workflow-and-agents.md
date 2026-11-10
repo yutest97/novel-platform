@@ -3859,3 +3859,67 @@ finish           → finish
   无权限统一 `WORK_NOT_FOUND`；
 - 本卡不接 Coordinator：绑定不在 `ToolWorkflow`、不进入 `allowedTools`、
   不暴露 HTTP 路由；后续卡才做投影、编辑与页面。
+
+---
+
+### 36.26 C1-B-D-B：Story Bible 初始投影核心
+
+> 实现位置：`packages/db/prisma/migrations/20261110110000_c1b_d_b_story_bible_projection_core/`、
+> `packages/workflow/src/novel/story-bible-service.ts`，测试
+> `packages/workflow/test/novel-story-bible-service.test.ts`。
+> 只做「一次性绑定的七类 approved 当前 revision → 规范化 Story Bible v1
+> manifest + nodes」；**不编辑旧版本、不生成 v2、不写 Entity / 正文，不接
+> Coordinator / ToolWorkflow / HTTP API / UI。**
+
+**数据边界**
+
+- 新表 `story_bibles`：每 Work / binding 一行，`UNIQUE(work_id)`、
+  `UNIQUE(binding_id)`；`(binding_id, work_id, author_id)` 复合外键钉住
+  `novel_run_work_bindings`，归属 / 绑定不可修改；
+- 新表 `story_bible_versions`（append-only）：只存七类 artifact / revision
+  引用与 `source_digest`，不复制上游 content；七组
+  `(artifact_id, revision_no)` 复合外键钉住 revision；INSERT guard 校验
+  artifact 属于绑定 run / author、类型 / approved / 当前 revision /
+  schema / source agent 一致；
+- 新表 `story_bible_nodes`（append-only）：`UNIQUE(story_bible_id,
+  version_no, node_key)`；`(story_bible_id, version_no)` 复合外键指向 version；
+  `(story_bible_id, version_no, parent_key)` 自引用复合外键拒绝悬空 parent；
+  `node_type` 白名单、`ordinal >= 0`、key / title / body 非空；
+- `current_version = MAX(version_no)` 由两个 `DEFERRABLE INITIALLY DEFERRED`
+  约束触发器在提交时校验；本卡只产生 v1；
+- 不写 `work_settings` / `entities` / `entity_attributes`，不创建 Chapter /
+  ChapterVersion / 正文，不修改 binding / `novel_artifacts.work_id`。
+
+**服务边界**
+
+- `projectStoryBibleV1(db, { authorId, bindingId })`：
+  - 只在事务外读取不可变 binding 获得 workId，事务内先取 Work 级 advisory
+    lock，再重新读取 binding / 七类 artifacts / revisions / 既有 Story Bible；
+  - 沿 Chapter Outline 依赖链读 concept → world → characters → plot →
+    master_outline → volume_outline → chapter_outline，逐层校验
+    `depends_on_artifact_id` / `depends_on_revision_no` 指向上一层的同一
+    revision；binding 的 chapter artifact / revision 必须等于链上的当前值；
+  - 七类 content 复用各自严格 Schema 校验（含 characterKey 白名单、分卷 /
+    chapterNo / scene / scene ordinal 语义）；任何缺失 / 非 approved / 断链 /
+    Schema 不一致统一 `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`；
+  - 节点由结构化候选机械生成：Concept / World / Characters+Relationships /
+    Plot（主线 / 转折 / 支线 / 伏笔 / 高潮 / 结局）/ Master acts /
+    Volume / Chapter / Scene / Chapter foreshadowing / 七类 openQuestions；
+    relationship parent 指向角色，chapter parent 指向卷，scene / 章节伏笔
+    parent 指向章节；开放问题 `metadata.source` 保留来源类型；
+  - `source_digest` 使用规范 JSON（对象键排序 + 节点按 nodeType / ordinal /
+    nodeKey 排序）计算；同 binding / 同 digest 重试返回现有 v1 且
+    `deduplicated=true`；已存在但 digest 不同 → `NOVEL_STORY_BIBLE_CONFLICT`；
+  - 事务失败零残留；`P2002` → `NOVEL_STORY_BIBLE_CONFLICT`，其它约束冲突 →
+    `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`；
+- 只读：
+  - `readStoryBible` 返回头 + 当前版本 manifest（七个来源别名 + digest）；
+  - `readStoryBibleVersion` 返回指定版本 manifest；
+  - `readStoryBibleNodes` 按 `nodeType / ordinal / nodeKey` 稳定排序返回节点；
+  - 三个 reader 使用 RepeatableRead 快照；跨作者 / 不存在 / 畸形 storyBibleId /
+    versionNo 统一 `NOVEL_STORY_BIBLE_NOT_FOUND` 404；
+- 稳定错误码：`NOVEL_STORY_BIBLE_NOT_FOUND` 404、
+  `NOVEL_STORY_BIBLE_CONFLICT` 409、
+  `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 409；
+- 本卡不接 Coordinator：投影不在 `ToolWorkflow`、不进入 `allowedTools`、
+  不暴露 HTTP 路由；编辑、v2、Entity 写回与页面后置。
