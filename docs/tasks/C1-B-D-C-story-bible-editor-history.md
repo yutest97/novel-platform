@@ -1,5 +1,12 @@
 # Trae 任务卡：C1-B-D-C Story Bible 编辑版本历史核心
 
+> **已拆分，暂停执行。**本卡范围过大，拆为：
+> - `C1-B-D-C-A`：Story Bible revision 服务与版本历史；
+> - 后续 API 卡；
+> - 后续 UI/E2E 卡。
+>
+> 请以 `C1-B-D-C-A-story-bible-revision-service.md` 为准。
+
 ## 开始前
 
 读取：
@@ -154,7 +161,7 @@ git show --check
 - `docs/04`：编辑 / 历史 / 冲突 / 安全验收；
 - `docs/08`：编辑 revision 服务；
 - `docs/09`：能力、数字、风险、决策与下一步；
-- `docs/07`：C1-B-D-C 状态与后续 API / UI 边界。
+- `docs/07`：C1-B-D-C-A 状态与后续 API / UI 边界。
 
 ## 不做
 
