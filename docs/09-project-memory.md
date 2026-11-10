@@ -16,8 +16,8 @@
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
-  C1-B-D-C-A 首次复审不通过；C1-B-D-C-A-REV-01 实现完成，待复审；
-  下一步 C1-B-D-C-A-REV-01 复审通过后再进入 C1-B-D-C-B；
+  C1-B-D-C-A-REV-01 本地复审通过；
+  下一步 C1-B-D-C-B Story Bible 只读 HTTP API；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -907,7 +907,7 @@
   空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build 与
   whitespace check 全部通过。
 
-### C1-B-D-C-A：Story Bible revision 服务（首次复审不通过，REV-01 待修复）
+### C1-B-D-C-A：Story Bible revision 服务（REV-01 本地复审通过）
 
 - 无 migration：复用 `story_bibles` / `story_bible_versions` /
   `story_bible_nodes`，空库仍 24 migrations / 33 表 / 35 触发器 / 101 CHECK；
@@ -962,6 +962,10 @@
     上述四类必须由 REV-01 修复后才能进入 HTTP API。
   - **REV-01 已修复上述四类：语义族敏感键、slash 分隔主动内容、有效根节点
     XSS 用例、输入与 current nodes 共用 canonical text；详见上节与 AT-WF-423..430。**
+  - **Codex REV-01 复审通过（2026-11-10）**：33 条 Story Bible 真实 PostgreSQL
+    用例与 workflow typecheck 独立复跑通过；三项绕过均被有效测试覆盖，
+    没有依赖 parent / 错误码碰巧相同；主事务、fence、source 继承、并发、
+    append-only、历史读取与零业务副作用未回归。
 
 ---
 
@@ -1046,11 +1050,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-A 首次复审不通过；REV-01 实现完成，待复审：revision 主流程成立，敏感键 / 主动内容 / 等价换行幂等已修复；HTTP API / UI 未开始 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-A-REV-01 本地复审通过；revision 主流程、敏感键、主动内容与等价换行幂等成立；下一步只读 HTTP API |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、后续 HTTP API、后续 UI / E2E 三张卡 |
-| C1-B-D-C-A | Story Bible revision 服务 | 首次复审不通过；REV-01 实现完成，待复审：完整节点集 → append-only v2+；历史读取成立；敏感 metadata 键、主动内容与 CRLF digest 规范化已修复，另补 5 条真实 PostgreSQL 测试 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；当前只读 API 待实现 |
+| C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
+| C1-B-D-C-B | Story Bible 只读 HTTP API | 待实现：按 Work 读取当前 / 历史 manifest 与 nodes；不含 revision POST / UI |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1148,7 +1153,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-A-REV-01` 复审通过后进入 `C1-B-D-C-B`；
+- 当前下一步：`C1-B-D-C-B` Story Bible 只读 HTTP API；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1227,10 +1232,12 @@ C1-B-D-B 卡：
 C1-B-D-C 原卡：
 `docs/tasks/C1-B-D-C-story-bible-editor-history.md`（范围过大，已拆分并暂停执行）。
 C1-B-D-C-A 卡：
-`docs/tasks/C1-B-D-C-A-story-bible-revision-service.md`（首次复审不通过）。
+`docs/tasks/C1-B-D-C-A-story-bible-revision-service.md`（REV-01 后本地复审通过）。
 C1-B-D-C-A-REV-01 卡：
 `docs/tasks/C1-B-D-C-A-REV-01-revision-security-and-canonical-digest.md`
-（待修复）。
+（本地复审通过）。
+C1-B-D-C-B 卡：
+`docs/tasks/C1-B-D-C-B-story-bible-read-api.md`（待实现）。
 
 当前下一步：
 
@@ -1241,13 +1248,12 @@ C1-B-D-C-A-REV-01 卡：
   `story_bible_nodes` 三表、七类 approved 当前 revision 链校验、确定性节点与
   digest、同 digest 幂等与三个只读 reader；13 条真实 PostgreSQL 测试；
   全量 1804、空库 24 / 33 / 35 / 101；
-- `C1-B-D-C-A` 首次复审不通过：主事务、fence、source 继承、append-only 与
-  历史读取成立；但敏感 metadata 键变体、slash-delimited 主动内容与已存在 CRLF
-  正文的幂等比较失败；
-- `C1-B-D-C-A-REV-01` 实现完成（待复审）：语义族敏感键、统一主动内容
-  helper、有效根节点 XSS 用例、输入与 current nodes 共用 `canonicalText`；
-  新增 5 条测试；workflow 868、全量 1824、空库 24 / 33 / 35 / 101；
-- 下一阶段：REV-01 复审通过后才进入 C1-B-D-C-B HTTP API；
+- `C1-B-D-C-A-REV-01` 本地复审通过：语义族敏感键、统一主动内容 helper、
+  有效根节点 XSS 用例、输入与 current nodes 共用 `canonicalText`；
+  33 条 Story Bible 真实 PostgreSQL 测试与 workflow typecheck 通过；
+  workflow 868、全量 1824、空库 24 / 33 / 35 / 101；
+- 下一阶段：`C1-B-D-C-B` Story Bible 只读 HTTP API；按 Work 读取当前 /
+  历史 manifest 与 nodes，不含 revision POST / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -1971,20 +1977,21 @@ C1-B-B2-A 的灵敏度验证（两次）：
     改节点，并且要在提交时继续保证 `current_version = MAX(version_no)`。当前
     同 binding 只允许一个 digest，若后续上游合法变化，需要先明确“何时允许 v2”
     再放开 digest 冲突。
-69. （C1-B-D-C-A 复审失败，**REV-01 已修复并验证**）敏感 metadata 键曾仅做
+69. ~~（C1-B-D-C-A 复审失败）敏感 metadata 键曾仅做
     规范化后精确匹配，`accessToken` / `clientSecret` / `authorization` 等
     变体可绕过。REV-01 改为语义族匹配（token / secret / authorization /
     private key 等），并补递归 object + array 正反用例；灵敏度：恢复精确
-    匹配时该用例失败。
-70. （C1-B-D-C-A 复审失败，**REV-01 已修复并验证**）主动内容检查曾接受
+    匹配时该用例失败。已复审通过并关闭。~~
+70. ~~（C1-B-D-C-A 复审失败）主动内容检查曾接受
     `<svg/onload=...>`，且原 XSS 测试使用悬空 parent，无法区分内容校验与
     父子校验。REV-01 改用 `parentKey=null` 唯一有效根节点，覆盖 slash
     delimited 事件属性、大小写 HTML、注释与 metadata 字符串；灵敏度：恢复
-    旧正则时 `<svg/onload>` 用例失败。
-71. （C1-B-D-C-A 复审失败，**REV-01 已修复并验证**）已存在 v1 body 含 CRLF
+    旧正则时 `<svg/onload>` 用例失败。已复审通过并关闭。~~
+71. ~~（C1-B-D-C-A 复审失败）已存在 v1 body 含 CRLF
     时，原样重提会因只规范化输入、不规范化 current nodes 而生成伪 v2。
     REV-01 对“输入节点”和“数据库当前节点”使用同一 `canonicalText`，再比较
     digest；灵敏度：current nodes 跳过 canonical 时 CRLF 幂等用例失败。
+    已复审通过并关闭。~~
 
 ---
 
@@ -2183,6 +2190,10 @@ D-067 C1-B-D-C-A 的 revision 安全与幂等按实际内容语义验收，不�
       必须对输入节点和数据库当前节点应用同一 canonical text（至少 title trim
       与 CRLF→LF），否则读取后原样重提不得制造伪版本。相关测试必须使用有效
       parent 的根节点并验证零写入。
+D-068 Story Bible API 继续拆分：C1-B-D-C-B 只做作者会话下的只读 HTTP API，
+      按 Work 读取当前 / 历史 manifest 与 nodes；revision POST 与作者 UI 分属
+      后续卡。只读 API 不返回 prompt / provider / model / raw response，
+      不信任查询参数中的 owner / author，也不提供跨作者探测。
 ```
 
 ---

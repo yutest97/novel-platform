@@ -4004,3 +4004,12 @@ finish           → finish
 - `nodeKey` / `parentKey` 仍只 trim；节点排序与 metadata 规范 JSON 不变；
 - 已存在 v1 body 含 CRLF 时原样重提 → `deduplicated=true`、零写入；真正修改
   文本仍正常创建 v2，并把换行统一为 LF。
+
+**Codex 本地复审通过（2026-11-10）**
+
+- 33 条 Story Bible 真实 PostgreSQL 用例与 workflow typecheck 独立复跑通过；
+- 敏感键正反例、metadata 递归、有效根节点 XSS、slash 分隔主动内容与
+  CRLF / CR 幂等均成立；
+- 主事务、expected fence、source 继承、并发、append-only、历史读取和
+  零业务副作用未回归；
+- 下一阶段只接只读 HTTP API；revision POST、UI / E2E 继续分开。

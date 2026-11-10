@@ -1255,4 +1255,4 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-427 | metadata 主动内容 | metadata 字符串中的 `<svg/onload=...>` / `<a/href=javascript:...>` / HTML 注释同样被拒绝，零写入 | 同上 |
 | AT-WF-428 | CRLF 幂等 | 已存在 v1 body 含 `CRLF` / 单独 `CR`，作者读取 current nodes 后原样重提 → `deduplicated=true`、version / node 行数不变 | 同上 |
 | AT-WF-429 | canonical 不吞变更 | 真正修改 CRLF body 的文本 → 正常创建 v2，且 v2 body 已统一为 LF | 同上 |
-| AT-WF-430 | REV-01 回归 | 无 migration，空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；workflow **868**（新增 5 条）、全量 **1824**；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
+| AT-WF-430 | REV-01 回归 | 无 migration，空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；workflow **868**（新增 5 条）、全量 **1824**；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过。**Codex 独立复审通过：33 条 Story Bible 用例与 workflow typecheck 实跑通过，同内容替换不会在 metadata / 主动内容 / parent 等旁路错误上假阳性** | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
