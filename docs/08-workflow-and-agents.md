@@ -4240,7 +4240,7 @@ scene / foreshadowing / question`。
   合法 `" premise "` + child parent `"premise"` 被本地误拒绝；
 - 发 `C1-B-D-C-D-REV-01`，统一 1..1000 边界与 canonical key/text；UI 暂缓。
 
-**REV-01 本地实现（2026-11-11，待复审）**
+**REV-01 本地复审通过（2026-11-11）**
 
 - revision result `nodeCount` 与 nodes response 的 `nodes` 集合严格 1..1000：
   响应侧空 / 1001 → `ApiError('INTERNAL_ERROR', status)`；本地 request 侧
@@ -4252,4 +4252,6 @@ scene / foreshadowing / question`。
 - 新增 6 条用例：nodes / nodeCount 边界、`" premise "` + parent `"premise"`、
   trim 后重复 key、trim 后悬空 / 自指 / 环、title/body CRLF canonical；
 - 回归：web 688、全量 1874、workflow 868、六段 E2E 227、
-  空库 24 / 33 / 35 / 101、静态检查与 build 通过。
+  空库 24 / 33 / 35 / 101、静态检查与 build 通过；
+- Codex 独立复跑 27 条 client 测试与 web typecheck，通过；C1-B-D-C-D 可进入
+  只读 UI 卡，编辑 / E2E 仍后置。
