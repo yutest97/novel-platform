@@ -4154,3 +4154,74 @@ finish           → finish
 - 14 条 route handler 用例与 web typecheck 独立复跑通过；CJK 正例、
   96MiB+1 与畸形 Content-Length 均按预期工作；
 - C1-B-D-C-C 整体可进入 client 卡；UI / E2E 仍不提前接入。
+
+### 36.27.4 C1-B-D-C-D：Story Bible web client（严格 parser + fetch）
+
+> 实现位置：`apps/web/src/lib/api.ts`，测试
+> `apps/web/test/novel-story-bible-client.test.ts`。
+> 只做类型、严格 DTO parser、fetch 与 revision request builder；
+> **无页面 / UI 状态机 / 浏览器 E2E、无新 migration、不接其他实体。**
+
+**类型（10 个）**
+
+`StoryBibleSourceRef / StoryBibleSources / StoryBibleVersion / StoryBibleManifest /
+StoryBibleNodeType / StoryBibleNode / StoryBibleNodes /
+StoryBibleRevisionNodeInput / StoryBibleRevisionRequest /
+StoryBibleRevisionResult`。
+
+`StoryBibleNodeType` 冻结为服务端 16 类：
+`concept / world_overview / world_rule / location / faction / world_history /
+constraint / character / relationship / plot / master_act / volume / chapter /
+scene / foreshadowing / question`。
+
+**parser（7 个）**
+
+- 每层对象都拒绝未知 / 缺失字段，不使用 passthrough；
+- UUID：storyBibleId / bindingId / workId / authorId / artifactId / nodeId；
+- revisionNo / currentVersion / versionNo 安全正整数；ordinal / nodeCount
+  0..1,000,000；
+- sourceDigest 64 位小写 hex；createdAt / updatedAt 可解析时间戳，原样保留
+  ISO 字符串；
+- `sources` 恰为七类：concept / world / characters / plot / master_outline /
+  volume_outline / chapter_outline，不得缺失或增加；
+- manifest：`version.storyBibleId === manifest.storyBibleId` 且
+  `version.versionNo === currentVersion`；
+- versions：versionNo 严格降序、无重复、非空；
+- nodes：envelope 的 storyBibleId / versionNo / sourceDigest 合法；node 严格
+  9 字段；`nodeKey` 唯一；parent 必须命中同一集合；禁止自指与环；
+  title / body trim 非空且 1..200 / 1..20,000；metadata 必须 JSON object；
+- revision result 严格 5 字段；
+- 任何矛盾或畸形成功响应都转成 `ApiError('INTERNAL_ERROR', status)`，
+  不回显响应正文。
+
+**fetch / request（5 个）**
+
+| 函数 | 方法与路径 |
+| --- | --- |
+| `fetchStoryBible(workId, options?)` | GET `/api/works/:workId/story-bible` |
+| `fetchStoryBibleVersions(workId, options?)` | GET `.../versions` |
+| `fetchStoryBibleVersion(workId, versionNo, options?)` | GET `.../versions/:versionNo` |
+| `fetchStoryBibleNodes(workId, versionNo?, options?)` | GET `.../nodes[?versionNo=]` |
+| `saveStoryBibleRevision(workId, request, options?)` | POST `.../revisions` |
+
+- workId UUID、versionNo 安全正整数；非法本地参数直接
+  `ApiError('VALIDATION_FAILED', 400)`，不调用 fetch；
+- GET 与 POST 均 `credentials: 'same-origin'`，支持 `AbortSignal`；
+- POST 请求体只含 `{ expectedCurrentVersion, nodes }`，每个 node 只序列化
+  `nodeType / nodeKey / parentKey / ordinal / title / body / metadata`；
+  不发送 authorId / storyBibleId / sources / versionNo / prompt / provider；
+- POST 只接受 200 / 201；404 `NOVEL_STORY_BIBLE_NOT_FOUND`、409
+  `NOVEL_STORY_BIBLE_CONFLICT`、400 `VALIDATION_FAILED` 原样保留；
+- 不写 localStorage / sessionStorage，不记录正文，body 不进 URL。
+
+**测试与回归**
+
+- `apps/web/test/novel-story-bible-client.test.ts` 21 条纯单测 / mock fetch；
+- web **682**、全量 **1868**、workflow 仍 **868**；六段 E2E **227**；
+- 空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；
+- 灵敏度：移除 manifest 版本一致性检查 → 对应用例失败；绕过 request 白名单
+  多带 `authorId` / node 多带 `storyBibleId` → 请求体与“非法 request 不发
+  请求”用例失败；恢复后 21/21；
+- 未做：Story Bible 页面 / 编辑器 / 版本历史 UI；浏览器 E2E；自动 revision /
+  自动采纳 / 后台重写；decision / Coordinator / Runtime / ToolWorkflow；
+  Entity / WorkSetting / Chapter / 正文；RAG / 图谱；新 migration。

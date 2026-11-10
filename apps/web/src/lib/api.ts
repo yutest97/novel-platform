@@ -108,6 +108,9 @@ export type ApiErrorCode =
   | 'NOVEL_ARTIFACT_DECISION_STALE'
   | 'NOVEL_ARTIFACT_ALREADY_DECIDED'
   | 'NOVEL_ARTIFACT_ALREADY_APPROVED'
+  // Story Bible（C1-B-D-C-C / C1-B-D-C-D）：不存在 / 版本或来源冲突
+  | 'NOVEL_STORY_BIBLE_NOT_FOUND'
+  | 'NOVEL_STORY_BIBLE_CONFLICT'
   // 并发修改冲突：同一作品的写操作串行化后仍发生写冲突/死锁（HTTP 409）
   | 'CONCURRENT_MODIFICATION'
   | 'NOT_FOUND'
@@ -166,6 +169,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   NOVEL_ARTIFACT_DECISION_STALE: '故事候选已不是可决策的当前版本',
   NOVEL_ARTIFACT_ALREADY_DECIDED: '该故事候选已做出不同决定',
   NOVEL_ARTIFACT_ALREADY_APPROVED: '故事候选已批准，不能继续生成新版本',
+  NOVEL_STORY_BIBLE_NOT_FOUND: '故事圣经不存在',
+  NOVEL_STORY_BIBLE_CONFLICT: '故事圣经已变化，请重新读取后再保存',
   // 并发修改冲突：可重试提示，**不**触发登录跳转
   CONCURRENT_MODIFICATION: '数据已被其他操作修改，请重试',
   NOT_FOUND: '目标不存在',
@@ -4052,4 +4057,674 @@ export function decideChapterOutlineArtifact(
   options: { readonly signal?: AbortSignal } = {},
 ): Promise<OutlineDecisionResult> {
   return decideOutlineArtifact(runId, artifactId, input, options.signal);
+}
+
+/* -------------------------------------------- Story Bible 客户端（C1-B-D-C-D） */
+
+/** 版本引用的来源候选。 */
+export interface StoryBibleSourceRef {
+  readonly artifactId: string;
+  readonly revisionNo: number;
+}
+
+/** 七类来源必须恰好齐全，顺序固定。 */
+export interface StoryBibleSources {
+  readonly concept: StoryBibleSourceRef;
+  readonly world: StoryBibleSourceRef;
+  readonly characters: StoryBibleSourceRef;
+  readonly plot: StoryBibleSourceRef;
+  readonly master_outline: StoryBibleSourceRef;
+  readonly volume_outline: StoryBibleSourceRef;
+  readonly chapter_outline: StoryBibleSourceRef;
+}
+
+export interface StoryBibleVersion {
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly sources: StoryBibleSources;
+  readonly createdAt: string;
+}
+
+export interface StoryBibleManifest {
+  readonly storyBibleId: string;
+  readonly authorId: string;
+  readonly workId: string;
+  readonly bindingId: string;
+  readonly currentVersion: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: StoryBibleVersion;
+}
+
+/** 服务端 16 类节点白名单，前端不得从响应扩宽。 */
+const STORY_BIBLE_NODE_TYPES = [
+  'concept',
+  'world_overview',
+  'world_rule',
+  'location',
+  'faction',
+  'world_history',
+  'constraint',
+  'character',
+  'relationship',
+  'plot',
+  'master_act',
+  'volume',
+  'chapter',
+  'scene',
+  'foreshadowing',
+  'question',
+] as const;
+
+export type StoryBibleNodeType = (typeof STORY_BIBLE_NODE_TYPES)[number];
+
+export interface StoryBibleNode {
+  readonly nodeId: string;
+  readonly nodeType: StoryBibleNodeType;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata: Record<string, unknown>;
+  readonly createdAt: string;
+}
+
+export interface StoryBibleNodes {
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly nodes: readonly StoryBibleNode[];
+}
+
+/** 作者提交的单个节点：只允许七个字段。 */
+export interface StoryBibleRevisionNodeInput {
+  readonly nodeType: StoryBibleNodeType;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata: Record<string, unknown>;
+}
+
+export interface StoryBibleRevisionRequest {
+  readonly expectedCurrentVersion: number;
+  readonly nodes: readonly StoryBibleRevisionNodeInput[];
+}
+
+export interface StoryBibleRevisionResult {
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly sourceDigest: string;
+  readonly nodeCount: number;
+  readonly deduplicated: boolean;
+}
+
+const STORY_BIBLE_SOURCE_KEYS = [
+  'concept',
+  'world',
+  'characters',
+  'plot',
+  'master_outline',
+  'volume_outline',
+  'chapter_outline',
+] as const;
+
+const STORY_BIBLE_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+
+/** 与服务端 `createStoryBibleRevision` 的边界一致。 */
+const STORY_BIBLE_LIMITS = {
+  nodes: 1_000,
+  nodeKey: 120,
+  title: 200,
+  body: 20_000,
+  ordinal: 1_000_000,
+  nodeCount: 1_000_000,
+} as const;
+
+class StoryBiblePayloadError extends Error {
+  constructor() {
+    super('故事圣经响应不合法');
+    this.name = 'StoryBiblePayloadError';
+  }
+}
+
+function storyBibleFail(): never {
+  throw new StoryBiblePayloadError();
+}
+
+function storyBibleObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    storyBibleFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      storyBibleFail();
+    }
+  }
+  return raw;
+}
+
+function storyBibleUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    storyBibleFail();
+  }
+  return value;
+}
+
+function storyBibleText(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string') {
+    storyBibleFail();
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > maxLength) {
+    storyBibleFail();
+  }
+  return value;
+}
+
+function storyBibleInteger(value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
+    storyBibleFail();
+  }
+  return value;
+}
+
+function storyBibleTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 64 || Number.isNaN(Date.parse(value))) {
+    storyBibleFail();
+  }
+  return value;
+}
+
+function storyBibleDigest(value: unknown): string {
+  if (typeof value !== 'string' || !STORY_BIBLE_DIGEST_PATTERN.test(value)) {
+    storyBibleFail();
+  }
+  return value;
+}
+
+function storyBibleNodeType(value: unknown): StoryBibleNodeType {
+  if (typeof value !== 'string' || !(STORY_BIBLE_NODE_TYPES as readonly string[]).includes(value)) {
+    storyBibleFail();
+  }
+  return value as StoryBibleNodeType;
+}
+
+function storyBibleMetadata(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    storyBibleFail();
+  }
+  return value as Record<string, unknown>;
+}
+
+function storyBibleParentKey(value: unknown): string | null {
+  if (value === null) {
+    return null;
+  }
+  return storyBibleText(value, STORY_BIBLE_LIMITS.nodeKey).trim();
+}
+
+/** 严格解析一条来源引用。 */
+export function parseStoryBibleSourceRef(value: unknown): StoryBibleSourceRef {
+  const raw = storyBibleObject(value, ['artifactId', 'revisionNo']);
+  return {
+    artifactId: storyBibleUuid(raw['artifactId']),
+    revisionNo: storyBibleInteger(raw['revisionNo'], 1, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+function parseStoryBibleSources(value: unknown): StoryBibleSources {
+  const raw = storyBibleObject(value, STORY_BIBLE_SOURCE_KEYS);
+  return {
+    concept: parseStoryBibleSourceRef(raw['concept']),
+    world: parseStoryBibleSourceRef(raw['world']),
+    characters: parseStoryBibleSourceRef(raw['characters']),
+    plot: parseStoryBibleSourceRef(raw['plot']),
+    master_outline: parseStoryBibleSourceRef(raw['master_outline']),
+    volume_outline: parseStoryBibleSourceRef(raw['volume_outline']),
+    chapter_outline: parseStoryBibleSourceRef(raw['chapter_outline']),
+  };
+}
+
+/** 严格解析版本 manifest。 */
+export function parseStoryBibleVersion(value: unknown): StoryBibleVersion {
+  const raw = storyBibleObject(value, [
+    'storyBibleId',
+    'versionNo',
+    'sourceDigest',
+    'sources',
+    'createdAt',
+  ]);
+  return {
+    storyBibleId: storyBibleUuid(raw['storyBibleId']),
+    versionNo: storyBibleInteger(raw['versionNo'], 1, Number.MAX_SAFE_INTEGER),
+    sourceDigest: storyBibleDigest(raw['sourceDigest']),
+    sources: parseStoryBibleSources(raw['sources']),
+    createdAt: storyBibleTimestamp(raw['createdAt']),
+  };
+}
+
+/** 严格解析当前 manifest，并校验 version 与 header 一致。 */
+export function parseStoryBibleManifest(value: unknown): StoryBibleManifest {
+  const raw = storyBibleObject(value, [
+    'storyBibleId',
+    'authorId',
+    'workId',
+    'bindingId',
+    'currentVersion',
+    'createdAt',
+    'updatedAt',
+    'version',
+  ]);
+  const storyBibleId = storyBibleUuid(raw['storyBibleId']);
+  const currentVersion = storyBibleInteger(raw['currentVersion'], 1, Number.MAX_SAFE_INTEGER);
+  const version = parseStoryBibleVersion(raw['version']);
+  if (version.storyBibleId !== storyBibleId || version.versionNo !== currentVersion) {
+    storyBibleFail();
+  }
+  return {
+    storyBibleId,
+    authorId: storyBibleUuid(raw['authorId']),
+    workId: storyBibleUuid(raw['workId']),
+    bindingId: storyBibleUuid(raw['bindingId']),
+    currentVersion,
+    createdAt: storyBibleTimestamp(raw['createdAt']),
+    updatedAt: storyBibleTimestamp(raw['updatedAt']),
+    version,
+  };
+}
+
+/** 严格解析版本列表：versionNo 必须严格降序且无重复。 */
+export function parseStoryBibleVersions(value: unknown): readonly StoryBibleVersion[] {
+  const raw = storyBibleObject(value, ['versions']);
+  const list = raw['versions'];
+  if (!Array.isArray(list) || list.length < 1) {
+    storyBibleFail();
+  }
+  const versions = list.map((item) => parseStoryBibleVersion(item));
+  for (let index = 1; index < versions.length; index += 1) {
+    const current = versions[index];
+    const previous = versions[index - 1];
+    if (
+      current === undefined ||
+      previous === undefined ||
+      current.versionNo >= previous.versionNo
+    ) {
+      storyBibleFail();
+    }
+  }
+  return versions;
+}
+
+/** 严格解析单个节点（9 个字段）。 */
+export function parseStoryBibleNode(value: unknown): StoryBibleNode {
+  const raw = storyBibleObject(value, [
+    'nodeId',
+    'nodeType',
+    'nodeKey',
+    'parentKey',
+    'ordinal',
+    'title',
+    'body',
+    'metadata',
+    'createdAt',
+  ]);
+  return {
+    nodeId: storyBibleUuid(raw['nodeId']),
+    nodeType: storyBibleNodeType(raw['nodeType']),
+    nodeKey: storyBibleText(raw['nodeKey'], STORY_BIBLE_LIMITS.nodeKey).trim(),
+    parentKey: storyBibleParentKey(raw['parentKey']),
+    ordinal: storyBibleInteger(raw['ordinal'], 0, STORY_BIBLE_LIMITS.ordinal),
+    title: storyBibleText(raw['title'], STORY_BIBLE_LIMITS.title),
+    body: storyBibleText(raw['body'], STORY_BIBLE_LIMITS.body),
+    metadata: storyBibleMetadata(raw['metadata']),
+    createdAt: storyBibleTimestamp(raw['createdAt']),
+  };
+}
+
+/** 严格解析节点集合：nodeKey 唯一、parent 命中同一集合、禁止自指与环。 */
+export function parseStoryBibleNodes(value: unknown): StoryBibleNodes {
+  const raw = storyBibleObject(value, ['storyBibleId', 'versionNo', 'sourceDigest', 'nodes']);
+  const list = raw['nodes'];
+  if (!Array.isArray(list)) {
+    storyBibleFail();
+  }
+  const nodes = list.map((item) => parseStoryBibleNode(item));
+
+  const byKey = new Map<string, StoryBibleNode>();
+  for (const node of nodes) {
+    if (byKey.has(node.nodeKey)) {
+      storyBibleFail();
+    }
+    byKey.set(node.nodeKey, node);
+  }
+  for (const node of nodes) {
+    if (node.parentKey === null) {
+      continue;
+    }
+    if (node.parentKey === node.nodeKey || !byKey.has(node.parentKey)) {
+      storyBibleFail();
+    }
+  }
+  for (const node of nodes) {
+    const seen = new Set<string>([node.nodeKey]);
+    let cursor = node.parentKey;
+    while (cursor !== null) {
+      if (seen.has(cursor)) {
+        storyBibleFail();
+      }
+      seen.add(cursor);
+      cursor = byKey.get(cursor)?.parentKey ?? null;
+    }
+  }
+
+  return {
+    storyBibleId: storyBibleUuid(raw['storyBibleId']),
+    versionNo: storyBibleInteger(raw['versionNo'], 1, Number.MAX_SAFE_INTEGER),
+    sourceDigest: storyBibleDigest(raw['sourceDigest']),
+    nodes,
+  };
+}
+
+/** 严格解析 revision 成功响应（5 个字段）。 */
+export function parseStoryBibleRevisionResult(value: unknown): StoryBibleRevisionResult {
+  const raw = storyBibleObject(value, [
+    'storyBibleId',
+    'versionNo',
+    'sourceDigest',
+    'nodeCount',
+    'deduplicated',
+  ]);
+  if (typeof raw['deduplicated'] !== 'boolean') {
+    storyBibleFail();
+  }
+  return {
+    storyBibleId: storyBibleUuid(raw['storyBibleId']),
+    versionNo: storyBibleInteger(raw['versionNo'], 1, Number.MAX_SAFE_INTEGER),
+    sourceDigest: storyBibleDigest(raw['sourceDigest']),
+    nodeCount: storyBibleInteger(raw['nodeCount'], 0, STORY_BIBLE_LIMITS.nodeCount),
+    deduplicated: raw['deduplicated'],
+  };
+}
+
+/** 本地参数错误：不发请求，直接按稳定错误码拒绝。 */
+function storyBibleValidationFailed(): never {
+  throw new ApiError('VALIDATION_FAILED', 400);
+}
+
+function assertStoryBibleWorkId(workId: string): void {
+  if (typeof workId !== 'string' || !UUID_PATTERN.test(workId)) {
+    storyBibleValidationFailed();
+  }
+}
+
+function assertStoryBibleVersionNo(versionNo: number): void {
+  if (typeof versionNo !== 'number' || !Number.isSafeInteger(versionNo) || versionNo < 1) {
+    storyBibleValidationFailed();
+  }
+}
+
+/**
+ * 校验并规范化 revision 请求：顶层只允许两个字段，
+ * 每个 node 只保留 7 个字段；任何非法结构都在发请求前拒绝。
+ */
+function normalizeStoryBibleRevisionRequest(request: StoryBibleRevisionRequest): {
+  readonly expectedCurrentVersion: number;
+  readonly nodes: readonly StoryBibleRevisionNodeInput[];
+} {
+  const raw = storyBibleObjectStrictForRequest(request, ['expectedCurrentVersion', 'nodes']);
+  const expectedCurrentVersion = raw['expectedCurrentVersion'];
+  if (
+    typeof expectedCurrentVersion !== 'number' ||
+    !Number.isSafeInteger(expectedCurrentVersion) ||
+    expectedCurrentVersion < 1
+  ) {
+    storyBibleValidationFailed();
+  }
+  const list = raw['nodes'];
+  if (!Array.isArray(list) || list.length < 1 || list.length > STORY_BIBLE_LIMITS.nodes) {
+    storyBibleValidationFailed();
+  }
+
+  const nodes = list.map((item): StoryBibleRevisionNodeInput => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      storyBibleValidationFailed();
+    }
+    const record = item as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (
+        !['nodeType', 'nodeKey', 'parentKey', 'ordinal', 'title', 'body', 'metadata'].includes(key)
+      ) {
+        storyBibleValidationFailed();
+      }
+    }
+    const nodeType = record['nodeType'];
+    if (
+      typeof nodeType !== 'string' ||
+      !(STORY_BIBLE_NODE_TYPES as readonly string[]).includes(nodeType)
+    ) {
+      storyBibleValidationFailed();
+    }
+    const nodeKey = record['nodeKey'];
+    if (
+      typeof nodeKey !== 'string' ||
+      nodeKey.trim().length < 1 ||
+      nodeKey.trim().length > STORY_BIBLE_LIMITS.nodeKey
+    ) {
+      storyBibleValidationFailed();
+    }
+    const parentKey = record['parentKey'];
+    if (parentKey !== null && (typeof parentKey !== 'string' || parentKey.trim().length < 1)) {
+      storyBibleValidationFailed();
+    }
+    if (typeof parentKey === 'string' && parentKey.trim().length > STORY_BIBLE_LIMITS.nodeKey) {
+      storyBibleValidationFailed();
+    }
+    const ordinal = record['ordinal'];
+    if (
+      typeof ordinal !== 'number' ||
+      !Number.isSafeInteger(ordinal) ||
+      ordinal < 0 ||
+      ordinal > STORY_BIBLE_LIMITS.ordinal
+    ) {
+      storyBibleValidationFailed();
+    }
+    const title = record['title'];
+    if (
+      typeof title !== 'string' ||
+      title.trim().length < 1 ||
+      title.trim().length > STORY_BIBLE_LIMITS.title
+    ) {
+      storyBibleValidationFailed();
+    }
+    const body = record['body'];
+    if (
+      typeof body !== 'string' ||
+      body.trim().length < 1 ||
+      body.trim().length > STORY_BIBLE_LIMITS.body
+    ) {
+      storyBibleValidationFailed();
+    }
+    const metadata = record['metadata'];
+    if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) {
+      storyBibleValidationFailed();
+    }
+    return {
+      nodeType: nodeType as StoryBibleNodeType,
+      nodeKey,
+      parentKey: parentKey === null ? null : parentKey,
+      ordinal,
+      title,
+      body,
+      metadata: metadata as Record<string, unknown>,
+    };
+  });
+
+  const byKey = new Map<string, StoryBibleRevisionNodeInput>();
+  for (const node of nodes) {
+    if (byKey.has(node.nodeKey)) {
+      storyBibleValidationFailed();
+    }
+    byKey.set(node.nodeKey, node);
+  }
+  for (const node of nodes) {
+    if (node.parentKey === null) {
+      continue;
+    }
+    if (node.parentKey === node.nodeKey || !byKey.has(node.parentKey)) {
+      storyBibleValidationFailed();
+    }
+  }
+  for (const node of nodes) {
+    const seen = new Set<string>([node.nodeKey]);
+    let cursor = node.parentKey;
+    while (cursor !== null) {
+      if (seen.has(cursor)) {
+        storyBibleValidationFailed();
+      }
+      seen.add(cursor);
+      cursor = byKey.get(cursor)?.parentKey ?? null;
+    }
+  }
+
+  return { expectedCurrentVersion, nodes };
+}
+
+/** 请求对象也拒绝未知字段，避免把 authorId / sources 等带进请求体。 */
+function storyBibleObjectStrictForRequest(
+  value: unknown,
+  allowedKeys: readonly string[],
+): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    storyBibleValidationFailed();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      storyBibleValidationFailed();
+    }
+  }
+  return raw;
+}
+
+/** 只发送契约允许的 7 个 node 字段，不复制调用方对象上的其它属性。 */
+function serializeStoryBibleRevisionNode(node: StoryBibleRevisionNodeInput) {
+  return {
+    nodeType: node.nodeType,
+    nodeKey: node.nodeKey,
+    parentKey: node.parentKey,
+    ordinal: node.ordinal,
+    title: node.title,
+    body: node.body,
+    metadata: node.metadata,
+  };
+}
+
+function parseStoryBibleResponse<T>(
+  parser: (value: unknown) => T,
+  body: unknown,
+  status: number,
+): T {
+  try {
+    return parser(body);
+  } catch (error) {
+    if (error instanceof StoryBiblePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+}
+
+/** 读取当前 Story Bible manifest（404 保留 `NOVEL_STORY_BIBLE_NOT_FOUND`）。 */
+export async function fetchStoryBible(
+  workId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<StoryBibleManifest> {
+  assertStoryBibleWorkId(workId);
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/story-bible`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  return parseStoryBibleResponse(parseStoryBibleManifest, body, status);
+}
+
+/** 读取版本 manifest 列表（严格降序）。 */
+export async function fetchStoryBibleVersions(
+  workId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<readonly StoryBibleVersion[]> {
+  assertStoryBibleWorkId(workId);
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/story-bible/versions`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  return parseStoryBibleResponse(parseStoryBibleVersions, body, status);
+}
+
+/** 读取指定版本 manifest。 */
+export async function fetchStoryBibleVersion(
+  workId: string,
+  versionNo: number,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<StoryBibleVersion> {
+  assertStoryBibleWorkId(workId);
+  assertStoryBibleVersionNo(versionNo);
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/story-bible/versions/${versionNo}`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  return parseStoryBibleResponse(parseStoryBibleVersion, body, status);
+}
+
+/** 读取当前 / 指定版本的完整节点集。 */
+export async function fetchStoryBibleNodes(
+  workId: string,
+  versionNo?: number,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<StoryBibleNodes> {
+  assertStoryBibleWorkId(workId);
+  if (versionNo !== undefined) {
+    assertStoryBibleVersionNo(versionNo);
+  }
+  const suffix = versionNo === undefined ? '' : `?versionNo=${versionNo}`;
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/story-bible/nodes${suffix}`,
+    options.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: options.signal },
+  );
+  return parseStoryBibleResponse(parseStoryBibleNodes, body, status);
+}
+
+/**
+ * 提交完整节点集生成新版本。
+ *
+ * 请求体只有 `expectedCurrentVersion` 与 7 字段节点；归属、storyBibleId、
+ * sources 与版本号全部由会话和数据库推导。只接受 200 / 201。
+ */
+export async function saveStoryBibleRevision(
+  workId: string,
+  request: StoryBibleRevisionRequest,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<StoryBibleRevisionResult> {
+  assertStoryBibleWorkId(workId);
+  const normalized = normalizeStoryBibleRevisionRequest(request);
+
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/story-bible/revisions`,
+    {
+      method: 'POST',
+      body: {
+        expectedCurrentVersion: normalized.expectedCurrentVersion,
+        nodes: normalized.nodes.map(serializeStoryBibleRevisionNode),
+      },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  if (status !== 200 && status !== 201) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  return parseStoryBibleResponse(parseStoryBibleRevisionResult, body, status);
 }

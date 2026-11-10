@@ -17,7 +17,8 @@
   C1-B-C-E 本地复审通过；
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
   C1-B-D-C-A-REV-01、C1-B-D-C-B、C1-B-D-C-C-REV-01 本地复审通过；
-  下一步 C1-B-D-C-D Story Bible web client / strict parser；UI / E2E 后置
+  C1-B-D-C-D 本地实现完成待复审；
+  下一步 Story Bible UI / E2E 独立卡（待发卡）；UI 未开始
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1052,6 +1053,44 @@
   `Buffer.byteLength(rawBody, 'utf8') > 32MiB` 且 `<= 96MiB`，再整链 201 并
   读回 620 个 v3 节点；96MiB+1 与畸形 Content-Length 均 400 且零事务。
 
+### C1-B-D-C-D：Story Bible web client 与严格 parser（本地实现完成，待复审）
+
+- 无 migration，不改表；空库仍 **24 migrations / 33 表 / 35 触发器 / 101 CHECK**；
+- `apps/web/src/lib/api.ts` 新增 10 个类型与 7 个严格 parser：
+  - `StoryBibleSourceRef / StoryBibleSources / StoryBibleVersion /
+    StoryBibleManifest / StoryBibleNodeType / StoryBibleNode / StoryBibleNodes /
+    StoryBibleRevisionNodeInput / StoryBibleRevisionRequest /
+    StoryBibleRevisionResult`；
+  - `StoryBibleNodeType` 冻结为服务端 16 类白名单，不从运行时响应扩宽；
+  - 每层对象都拒绝未知 / 缺失字段；UUID / 64 位小写 digest / 可解析时间戳；
+  - `sources` 必须恰为七类；manifest 的 `version.storyBibleId` 与
+    `version.versionNo` 必须分别与 header 一致；
+  - 版本列表 `versionNo` 严格降序且无重复；
+  - node 严格 9 字段；`nodeKey` 唯一、parent 命中同一集合、禁止自指与环；
+    title / body trim 非空且 1..200 / 1..20,000；metadata 必须 JSON object；
+  - revision result 严格 5 字段；任一矛盾或畸形成功响应收敛为
+    `ApiError('INTERNAL_ERROR', status)`，不回显响应正文；
+- 新增 5 个 fetch / request：
+  - `fetchStoryBible` / `fetchStoryBibleVersions` / `fetchStoryBibleVersion` /
+    `fetchStoryBibleNodes`：GET、`credentials: 'same-origin'`、可选 signal；
+  - `saveStoryBibleRevision`：POST，只接受 200 / 201；请求体只含
+    `expectedCurrentVersion` 与 `nodes`，每个 node 只序列化 7 个字段；
+  - 客户端自校验 workId UUID、versionNo 安全正整数与 request 结构；
+    非法参数直接 `ApiError('VALIDATION_FAILED', 400)`，不发请求；
+  - 404 `NOVEL_STORY_BIBLE_NOT_FOUND`、409 `NOVEL_STORY_BIBLE_CONFLICT`、
+    400 `VALIDATION_FAILED` 原样保留；不写 storage、不记录正文、body 不进 URL；
+- 测试：`apps/web/test/novel-story-bible-client.test.ts` 21 条纯单测 / mock fetch，
+  覆盖卡片 12 类要求（合法 DTO、每层畸形响应、sources、版本一致性、列表排序、
+  node 越界 / 环、错误码透传、请求体白名单、本地非法参数不发请求）；
+  web **682**、全量 **1868**、workflow 仍 **868**、六段 E2E 仍 **227**；
+- 灵敏度（两项）：移除 manifest 的 version 一致性检查 → 对应用例失败；
+  绕过 request 白名单让请求多带 `authorId` / node 多带 `storyBibleId` →
+  请求体与「本地非法 request 不发请求」用例失败；恢复后 21 条全绿；
+- 风险：无新增；UI 卡必须复用这些 DTO 与 parser，不得直接消费 unknown JSON；
+- 未做：Story Bible 页面 / 编辑器 / 版本历史 UI；浏览器 E2E；自动 revision /
+  自动采纳 / 后台重写；decision / Coordinator / Runtime / ToolWorkflow；
+  Entity / WorkSetting / Chapter / 正文；RAG / 图谱；新 migration；推送远端。
+
 ---
 
 ## 2. 当前冻结决策
@@ -1135,14 +1174,14 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-C-REV-01 本地复审通过；下一步 web client；UI 未开始 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-D 本地实现完成待复审；下一步 Story Bible UI / E2E 独立卡；UI 未开始 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、UI / E2E；当前 client 待实现 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、UI / E2E；client 本地实现完成待复审 |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
-| C1-B-D-C-D | Story Bible web client | 待实现：严格 manifest / version / nodes / revision DTO、fetch 与请求构造；不含 UI/E2E |
+| C1-B-D-C-D | Story Bible web client | 本地实现完成待复审：10 个严格 DTO / 7 个 parser / 5 个 fetch 与 request builder；21 条纯单测；不含 UI/E2E |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1330,7 +1369,7 @@ C1-B-D-C-C 卡：
 C1-B-D-C-C-REV-01 卡：
 `docs/tasks/C1-B-D-C-C-REV-01-body-limit-units.md`（本地复审通过）。
 C1-B-D-C-D 卡：
-`docs/tasks/C1-B-D-C-D-story-bible-client-parser.md`（待实现）。
+`docs/tasks/C1-B-D-C-D-story-bible-client-parser.md`（本地实现完成，待复审）。
 
 当前下一步：
 
@@ -1353,8 +1392,12 @@ C1-B-D-C-D 卡：
   `MAX_REVISION_WIRE_BYTES = 96MiB` 分离，严格 Content-Length 解析；
   CJK 620 × 18k 正例整链 201 并读回、96MiB+1 与畸形值 400 零事务；
   14 条 route handler 与 web typecheck 独立复跑通过；web 661、全量 1847；
-- 下一阶段：`C1-B-D-C-D` Story Bible web client / strict parser；
-  只消费既有只读 GET 与 revision POST，不新增 client 信任边界；UI / E2E 后置；
+- `C1-B-D-C-D` 本地实现完成：10 个严格 DTO、7 个 parser、4 个 GET + 1 个 POST，
+  请求体只含 `expectedCurrentVersion` 与 7 字段 node，非法本地参数不发请求；
+  21 条纯单测 / mock fetch；web 682、全量 1868、workflow 868、六段 E2E 227；
+  无 migration，空库 24 / 33 / 35 / 101；
+- 下一阶段：Story Bible UI / E2E 独立卡（待发卡）；
+  只消费本卡 DTO 与 parser，不新增 client 信任边界；UI 未开始；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -1914,6 +1957,17 @@ C1-B-B2-A 的灵敏度验证（两次）：
 - characters 提交沿用规范 JSON 内容哈希幂等与双 fence；旧 Worker 晚返回
   只保留真实 `call_kind='tool'` 遥测；跨作者 / 跨 run / 随机 id 统一 404。
 
+C1-B-D-C-D 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1868**（web 682 / workflow 868 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **227**（六段生产模式回归；本卡无 UI 变更） |
+| migrations | **24** |
+| 数据表 | **33**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **35**（distinct trigger） |
+| CHECK 约束 | **101** |
+
 ---
 
 ## 7. 活跃风险
@@ -2097,7 +2151,7 @@ C1-B-B2-A 的灵敏度验证（两次）：
     `versionNo` query 参数取首个值。C1-B-D-C-C 改用 `getAll('versionNo')`，
     两个及以上（含同值）统一 `VALIDATION_FAILED` 400，并补
     `versionNo=1&versionNo=2` / `versionNo=2&versionNo=2` 用例。~~
-73. （C1-B-D-C-C 后续卡）Story Bible 写入 API 已就绪，但尚无 client parser /
+73. （Story Bible UI 卡）Story Bible 写入 API 与 web client 已就绪，但尚无
     UI / 版本历史 / diff / 撤销 / 恢复。后续 UI 卡必须复用严格 DTO 与 5 字段
     响应，不把 node body 写入 URL / localStorage / 日志。
 74. ~~（C1-B-D-C-C 复审失败）`Content-Length` 是 UTF-8 wire
@@ -2105,8 +2159,10 @@ C1-B-B2-A 的灵敏度验证（两次）：
     都与同一个 32MB 阈值比较。REV-01 已拆成
     `MAX_REVISION_TEXT_CHARS = 32MiB` 与 `MAX_REVISION_WIRE_BYTES = 96MiB`，
     并补 CJK 正例、96MiB+1 与畸形 Content-Length 负例；已复审通过并关闭。~~
-75. （C1-B-D-C-D）Story Bible API 已完成，但 web 侧尚无严格 client parser /
-    fetch / revision request builder；页面不得直接消费 `unknown` JSON。
+75. ~~（C1-B-D-C-D）Story Bible API 已完成，但 web 侧尚无严格 client parser /
+    fetch / revision request builder；页面不得直接消费 `unknown` JSON。~~
+    C1-B-D-C-D 已补齐 10 个严格 DTO、7 个 parser、4 个 GET 与 1 个 POST，
+    页面可直接复用；待复审确认后关闭。
 
 ---
 
