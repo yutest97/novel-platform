@@ -4140,7 +4140,7 @@ finish           → finish
   `MAX_REVISION_WIRE_BYTES`，CJK 用例如实通过，并纠正提交中提前写成
   “本地复审通过”的状态。
 
-**REV-01 本地实现（2026-11-11，待复审）**
+**REV-01 本地复审通过（2026-11-11）**
 
 - 路由使用两个独立常量：字符上限仍为 32MiB（交给 `readJsonObject`），
   wire-byte 上限为 96MiB（只用于 `Content-Length`）；
@@ -4151,5 +4151,6 @@ finish           → finish
   且零事务；
 - 灵敏度：wire-byte 上限改回 32MiB → CJK 正例失败；删除 Content-Length
   预检 → 96MiB+1 与畸形值用例失败；恢复后 14/14 通过；
-- 当前状态仍为“C1-B-D-C-C 首次复审不通过；REV-01 本地实现完成待复审”，
-  UI / client 不得开始。
+- 14 条 route handler 用例与 web typecheck 独立复跑通过；CJK 正例、
+  96MiB+1 与畸形 Content-Length 均按预期工作；
+- C1-B-D-C-C 整体可进入 client 卡；UI / E2E 仍不提前接入。
