@@ -15,8 +15,8 @@
   C1-B-C-B 本地复审通过；C1-B-C-C 本地复审通过；
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
-  C1-B-D-A 本地完成（未推送 / 待复审）；
-  下一步 C1-B-D-A 复审（通过后进入 Story Bible 投影 / 编辑）；
+  C1-B-D-A 本地复审通过；
+  下一步 C1-B-D-B Story Bible 初始投影核心；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -833,7 +833,7 @@
   六段 E2E **227**、空库 **22 / 29 / 27 / 87**、format / lint / typecheck /
   build 与 whitespace check 全部通过。
 
-### C1-B-D-A：一次性 Work 绑定核心（本地完成，待复审）
+### C1-B-D-A：一次性 Work 绑定核心（本地复审通过）
 
 - 新 migration `20261110100000_c1b_d_a_work_binding_core`：append-only 表
   `novel_run_work_bindings`（`run_id` / `author_id` / `work_id` /
@@ -862,6 +862,11 @@
   「Work 行不存在 → `WORK_NOT_FOUND`」覆盖并记录为偏差；
 - **未做**：创建 Work、回写 `novel_artifacts.work_id`、Story Bible / 正式
   Entity 投影、正文 / 逐章场景表、Coordinator / HTTP API / UI、推送远端。
+- **Codex 本地复审通过（2026-11-10）**：绑定双唯一键、同作者复合外键、
+  INSERT guard、append-only、Work 级 advisory lock、事务内重读、幂等 / 改绑 /
+  复用 / 并发 / 零副作用均成立；独立复核全量 **1791**、六段 E2E **227**、
+  空库 **23 / 30 / 29 / 88**、静态检查与 build 全部通过。唯一偏差是任务卡
+  误设了仓库不存在的 Work 软删字段；现行“Work 不存在”语义与模型一致。
 
 ---
 
@@ -946,8 +951,9 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-A 本地完成（待复审）：一次性绑定已具备，Story Bible 投影 / 编辑 / UI 未开始 |
-| C1-B-D-A | 一次性 Work 绑定核心 | 本地完成（待复审）：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-B 待实现：一次性绑定已完成，Story Bible 投影 / 编辑 / UI 未完成 |
+| C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
+| C1-B-D-B | Story Bible 初始投影核心 | 待实现：从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1045,7 +1051,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-A` 本地复审；通过后再开 Story Bible 投影 / 编辑卡；
+- 当前下一步：`C1-B-D-B` Story Bible 初始投影核心；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1118,7 +1124,9 @@ C1-B-C-D 卡：
 C1-B-C-E 卡：
 `docs/tasks/C1-B-C-E-outline-ui-e2e.md`（本地复审通过）。
 C1-B-D-A 卡：
-`docs/tasks/C1-B-D-A-work-binding-core.md`（本地完成，待复审）。
+`docs/tasks/C1-B-D-A-work-binding-core.md`（本地复审通过）。
+C1-B-D-B 卡：
+`docs/tasks/C1-B-D-B-story-bible-projection-core.md`（待实现）。
 
 当前下一步：
 
@@ -1126,10 +1134,10 @@ C1-B-D-A 卡：
   七层动态 allowedTools、七类通用审批 / decision 与三个只读 GET API 均成立；
 - `C1-B-C-E` 本地复审通过：三类候选卡片、双门禁、八路隔离、
   17 条 `@outlines` E2E 均成立；全量 1775、六段 E2E 227；
-- `C1-B-D-A` 本地完成（待复审）：append-only 一次性 Work 绑定、Work 级
+- `C1-B-D-A` 本地复审通过：append-only 一次性 Work 绑定、Work 级
   advisory lock、事务内重读、幂等 / 并发 / 零副作用与 16 条真实 PostgreSQL
   测试；全量 1791、空库 23 / 30 / 29 / 88；
-- 下一阶段：C1-B-D-A 复审通过后进入 Story Bible 投影 / 编辑；
+- 下一阶段：`C1-B-D-B` Story Bible 初始投影核心；
 - 在 C1-B-D 之前不创建 Work、不回写 `novel_artifacts.work_id`、不写 Story
   Bible / 正式 Entity。
 
@@ -1999,6 +2007,10 @@ D-063 C1-B-D-A 实现约定：`bindNovelRunToWorkCore` 使用 Work 级 advisory 
       UPDATE / DELETE 由触发器一律拒绝；只读 reader 只返回 7 字段白名单，
       跨作者 / 不存在统一 404。`works` 表没有软删列，"软删 Work" 场景以
       Work 行不存在覆盖并记录为偏差。
+D-064 C1-B-D-B 只做 Story Bible 初始投影：从一次性 Work binding 绑定的 approved
+      Chapter Outline 及其 approved 依赖生成规范化 Story Bible v1 与节点；版本和节点
+      append-only，初始化同源重试幂等。该卡不编辑旧版本、不写正式 Entity / Work
+      settings、不接 Coordinator / HTTP API / UI；编辑 revision 历史留给后续卡。
 ```
 
 ---
