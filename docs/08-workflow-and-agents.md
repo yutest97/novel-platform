@@ -3971,3 +3971,36 @@ finish           → finish
 - 本卡不接 Coordinator：revision 不在 `ToolWorkflow`、不进入 `allowedTools`、
   不暴露 HTTP 路由；HTTP API / DTO / client、UI 版本历史 / diff / 撤销 / 恢复、
   Entity / 正文写回均后置。
+
+#### 36.27.1 REV-01：revision 安全与规范 digest
+
+> 首次复审发现三个可复现问题：敏感 metadata 键变体绕过、`<svg/onload=...>`
+> 绕过主动内容扫描、v1 CRLF 正文重提生成伪 v2；另有一条 XSS 测试因悬空
+> parent 假阳性。REV-01 只修这三类问题，不新增 migration / API / UI。
+
+**1. 敏感 metadata 键改为语义族匹配**
+
+- 保留 `normalizeMetadataKey`：大小写折叠 + 去掉非字母数字分隔符；
+- 递归覆盖 object / array，按语义族拒绝：
+  - 子串族：`prompt` / `provider` / `model` / `rawresponse` / `cookie` /
+    `authorization` / `token` / `password` / `secret`；
+  - 精确族：`key`、`__proto__` / `constructor` / `prototype`；
+  - key 后缀族：`apikey` / `accesskey` / `privatekey` / `signingkey`；
+- `source` / `ordinal` / `targetKey` / `role` / `characterKeys` 等普通创作
+  元数据保持允许；错误仍统一 `VALIDATION_FAILED`，不回显值。
+
+**2. 主动内容扫描统一 helper**
+
+- title / body / metadata 字符串统一走 `assertSafeActiveContent`；
+- 拒绝标准 HTML 标签、slash 分隔属性（`<svg/onload=...>`、`<a/href=...>`）、
+  HTML 注释与允许空白的 `javascript:`；
+- 普通 Markdown 标点（如 `<https://...>`、`a < b`）不误判；
+- XSS 用例改为 `parentKey=null` 的唯一有效根节点，避免父校验掩盖内容校验。
+
+**3. canonical text 同时用于输入与 current nodes**
+
+- 新增 `canonicalText`：`CRLF` / 单独 `CR` → `LF`，再 trim；
+- 新输入 title / body 与数据库 current nodes 在计算 digest 前都走该 helper；
+- `nodeKey` / `parentKey` 仍只 trim；节点排序与 metadata 规范 JSON 不变；
+- 已存在 v1 body 含 CRLF 时原样重提 → `deduplicated=true`、零写入；真正修改
+  文本仍正常创建 v2，并把换行统一为 LF。

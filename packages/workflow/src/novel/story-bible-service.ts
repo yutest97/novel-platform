@@ -1116,32 +1116,66 @@ const MAX_ORDINAL = 1_000_000;
 const MAX_METADATA_BYTES = 4096;
 const MAX_METADATA_DEPTH = 20;
 
-/** metadata 键统一去掉分隔符 / 大小写后再比对，避免 `api_key` 等绕过。 */
-const FORBIDDEN_METADATA_KEYS = new Set([
-  'proto',
-  'constructor',
-  'prototype',
+/**
+ * metadata 键统一去掉分隔符 / 大小写后再比对，避免 `api_key` / `access-token`
+ * 等变体绕过；同时保留 targetKey / characterKeys 等普通创作元数据。
+ */
+const FORBIDDEN_METADATA_KEY_EXACT = new Set(['proto', 'constructor', 'prototype', 'key']);
+
+/** 语义族子串：出现即拒绝（prompt / provider / model / cookie 等）。 */
+const FORBIDDEN_METADATA_KEY_SUBSTRINGS = [
   'prompt',
   'provider',
   'model',
   'rawresponse',
-  'key',
-  'apikey',
   'cookie',
+  'authorization',
   'token',
   'password',
   'secret',
-]);
+] as const;
 
+/** 以这些后缀结尾同样视为 key 语义族（apiKey / accessKey / privateKey ...）。 */
+const FORBIDDEN_METADATA_KEY_SUFFIXES = [
+  'apikey',
+  'accesskey',
+  'privatekey',
+  'signingkey',
+] as const;
+
+/** 统一的纯文本安全扫描：HTML 标签、slash 分隔属性、注释与伪协议。 */
 const UNSAFE_ACTIVE_CONTENT = [
-  // 任意 HTML / XML 标签（含 <script>、<img onerror>）
-  /<\/?[a-z][a-z0-9-]*(?:\s|\/?>)/i,
-  // javascript: 伪协议
-  /javascript\s*:/i,
+  // HTML 注释
+  /<!--/,
+  // 标准标签：<script>、</script>、<img src=x onerror=...>、<br/>
+  /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/i,
+  // slash 分隔属性：<svg/onload=...>、<a/href=...>
+  /<[a-z][a-z0-9-]*\/[a-z][^>]*>/i,
+  // javascript: 伪协议（允许字符间空白）
+  /j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i,
 ];
 
 function validationFailed(message: string): AuthError {
   return new AuthError('VALIDATION_FAILED', message);
+}
+
+/** 标题 / 正文共用的 canonical text：CRLF / CR 统一 LF，再 trim。 */
+function canonicalText(value: string): string {
+  return value.replace(/\r\n?/g, '\n').trim();
+}
+
+function isForbiddenMetadataKey(key: string): boolean {
+  if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+    return true;
+  }
+  const normalized = normalizeMetadataKey(key);
+  if (FORBIDDEN_METADATA_KEY_EXACT.has(normalized)) {
+    return true;
+  }
+  if (FORBIDDEN_METADATA_KEY_SUBSTRINGS.some((family) => normalized.includes(family))) {
+    return true;
+  }
+  return FORBIDDEN_METADATA_KEY_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
 }
 
 function assertSafeActiveContent(value: string, path: string): void {
@@ -1183,12 +1217,7 @@ function assertMetadataValue(value: unknown, path: string, depth: number): void 
   }
   if (typeof value === 'object') {
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (
-        key === '__proto__' ||
-        key === 'constructor' ||
-        key === 'prototype' ||
-        FORBIDDEN_METADATA_KEYS.has(normalizeMetadataKey(key))
-      ) {
+      if (isForbiddenMetadataKey(key)) {
         throw validationFailed(`${path} 包含不允许的元数据键`);
       }
       assertMetadataValue(item, `${path}.${key}`, depth + 1);
@@ -1279,7 +1308,7 @@ function normalizeRevisionNode(raw: unknown, index: number): StoryBibleNodeDraft
   if (typeof titleRaw !== 'string') {
     throw validationFailed(`${path}.title 必须是字符串`);
   }
-  const title = titleRaw.trim();
+  const title = canonicalText(titleRaw);
   if (title.length < 1 || title.length > MAX_TITLE_LENGTH) {
     throw validationFailed(`${path}.title 长度必须在 1..${MAX_TITLE_LENGTH} 之间`);
   }
@@ -1289,7 +1318,7 @@ function normalizeRevisionNode(raw: unknown, index: number): StoryBibleNodeDraft
   if (typeof bodyRaw !== 'string') {
     throw validationFailed(`${path}.body 必须是字符串`);
   }
-  const body = bodyRaw.replace(/\r\n?/g, '\n').trim();
+  const body = canonicalText(bodyRaw);
   if (body.length < 1 || body.length > MAX_BODY_LENGTH) {
     throw validationFailed(`${path}.body 长度必须在 1..${MAX_BODY_LENGTH} 之间`);
   }
@@ -1387,11 +1416,11 @@ interface DigestNode {
 function digestNodeOfRow(row: NodeRow): DigestNode {
   return {
     nodeType: row.nodeType,
-    nodeKey: row.nodeKey,
-    parentKey: row.parentKey,
+    nodeKey: row.nodeKey.trim(),
+    parentKey: row.parentKey === null ? null : row.parentKey.trim(),
     ordinal: row.ordinal,
-    title: row.title,
-    body: row.body,
+    title: canonicalText(row.title),
+    body: canonicalText(row.body),
     metadata: row.metadata,
   };
 }

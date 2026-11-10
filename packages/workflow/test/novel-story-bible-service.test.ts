@@ -836,6 +836,22 @@ function createRevision(input: Record<string, unknown>) {
   return createStoryBibleRevision(db, input as unknown as CreateStoryBibleRevisionInput);
 }
 
+/** 单节点完整集：parentKey 为 null，避免安全 / parent 校验互相干扰。 */
+function rootNodeInput(
+  overrides: Partial<StoryBibleRevisionNodeInput> = {},
+): StoryBibleRevisionNodeInput {
+  return {
+    nodeType: 'concept',
+    nodeKey: 'concept:test-root',
+    parentKey: null,
+    ordinal: 0,
+    title: '测试根节点',
+    body: '测试根节点正文。',
+    metadata: {},
+    ...overrides,
+  };
+}
+
 async function revisionCounts(storyBibleId: string): Promise<{
   versions: number;
   nodes: number;
@@ -1089,27 +1105,165 @@ describe('createStoryBibleRevision', () => {
 
   it('title / body 中的 script / onerror / javascript: 被拒绝且错误不回显原文', async () => {
     const { storyBibleId } = await seedStoryBible();
-    const change = await modifiedNodeSet(storyBibleId);
-    const first = change.nodes[0];
-    if (first === undefined) {
-      throw new Error('mock 节点集为空');
-    }
+    const counts = await revisionCounts(storyBibleId);
     const base = { authorId, storyBibleId, expectedCurrentVersion: 1 };
     const samples: Array<{ title?: string; body?: string }> = [
       { title: '<script>alert(1)</script>' },
+      { title: '<SCRIPT>alert(1)</SCRIPT>' },
       { body: '<img src=x onerror=alert(1)>' },
       { body: 'javascript:alert(1)' },
+      { body: '<svg/onload=alert(1)>' },
+      { body: '<a/href=javascript:alert(1)>' },
     ];
 
     for (const sample of samples) {
       const error = await expectAuthError(
-        createRevision({ ...base, nodes: [{ ...first, ...sample }] }),
+        createRevision({ ...base, nodes: [rootNodeInput(sample)] }),
         'VALIDATION_FAILED',
       );
       expect(error.message).not.toContain('<script>');
       expect(error.message).not.toContain('onerror');
       expect(error.message).not.toContain('javascript:');
+      expect(error.message).not.toContain('<svg');
     }
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('metadata 敏感键按语义族拒绝：分隔符 / 大小写 / 嵌套对象 / 数组不能绕过', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const counts = await revisionCounts(storyBibleId);
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1 };
+    const cases: unknown[] = [
+      { nested: { accessToken: 'x' } },
+      { nested: { refresh_token: 'x' } },
+      { nested: { clientSecret: 'x' } },
+      { headers: [{ Authorization: 'Bearer x' }] },
+      { privateKey: 'x' },
+      { access_key: 'x' },
+      { modelName: 'x' },
+      { providerName: 'x' },
+      { systemPrompt: 'x' },
+    ];
+
+    for (const metadata of cases) {
+      await expectAuthError(
+        createRevision({ ...base, nodes: [rootNodeInput({ metadata: metadata as never })] }),
+        'VALIDATION_FAILED',
+      );
+    }
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('普通创作 metadata（targetKey / characterKeys）不会被误判', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const node = rootNodeInput({
+      metadata: {
+        source: 'author',
+        targetKey: 'character:1',
+        characterKeys: ['character:1', 'character:2'],
+      },
+    });
+
+    const result = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: [node],
+    });
+    expect(result.deduplicated).toBe(false);
+    expect(result.versionNo).toBe(2);
+
+    const v2 = await readStoryBibleNodes(db, { authorId, storyBibleId, versionNo: 2 });
+    expect(v2.nodes[0]?.metadata).toEqual({
+      source: 'author',
+      targetKey: 'character:1',
+      characterKeys: ['character:1', 'character:2'],
+    });
+  });
+
+  it('metadata 字符串中的 slash 分隔 HTML 属性同样被拒绝', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const counts = await revisionCounts(storyBibleId);
+    const base = { authorId, storyBibleId, expectedCurrentVersion: 1 };
+
+    for (const metadata of [
+      { note: '<svg/onload=alert(1)>' },
+      { note: '<a/href=javascript:alert(1)>' },
+      { note: '<!-- comment -->' },
+    ]) {
+      await expectAuthError(
+        createRevision({ ...base, nodes: [rootNodeInput({ metadata })] }),
+        'VALIDATION_FAILED',
+      );
+    }
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('数据库中的 CRLF / CR 正文与规范化输入视为同内容：幂等且零写入', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const [target] = await currentNodesAsInput(storyBibleId);
+    if (target === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+
+    await tamperWithDisabledTriggers(['story_bible_nodes'], async (tx) => {
+      await tx.storyBibleNode.updateMany({
+        where: { storyBibleId, versionNo: 1, nodeKey: target.nodeKey },
+        data: { body: '第一行\r\n第二行\r第三行' },
+      });
+    });
+
+    const tampered = await currentNodesAsInput(storyBibleId);
+    const changed = tampered.find((node) => node.nodeKey === target.nodeKey);
+    expect(changed?.body.includes('\r')).toBe(true);
+    const counts = await revisionCounts(storyBibleId);
+
+    const result = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: tampered,
+    });
+
+    expect(result.deduplicated).toBe(true);
+    expect(result.versionNo).toBe(1);
+    expect(await revisionCounts(storyBibleId)).toEqual(counts);
+  });
+
+  it('canonical 后正文实际变化仍生成 v2，并把换行统一为 LF', async () => {
+    const { storyBibleId } = await seedStoryBible();
+    const [target] = await currentNodesAsInput(storyBibleId);
+    if (target === undefined) {
+      throw new Error('mock 节点集为空');
+    }
+
+    await tamperWithDisabledTriggers(['story_bible_nodes'], async (tx) => {
+      await tx.storyBibleNode.updateMany({
+        where: { storyBibleId, versionNo: 1, nodeKey: target.nodeKey },
+        data: { body: '第一行\r\n第二行' },
+      });
+    });
+
+    const tampered = await currentNodesAsInput(storyBibleId).then((nodes) =>
+      nodes.map((node) =>
+        node.nodeKey === target.nodeKey
+          ? { ...node, body: '第一行\r\n第二行\r\n新增第三行' }
+          : node,
+      ),
+    );
+
+    const result = await createRevision({
+      authorId,
+      storyBibleId,
+      expectedCurrentVersion: 1,
+      nodes: tampered,
+    });
+    expect(result.deduplicated).toBe(false);
+    expect(result.versionNo).toBe(2);
+
+    const v2 = await readStoryBibleNodes(db, { authorId, storyBibleId, versionNo: 2 });
+    const node = v2.nodes.find((item) => item.nodeKey === target.nodeKey);
+    expect(node?.body).toBe('第一行\n第二行\n新增第三行');
   });
 
   it('不能通过入参修改七类 source manifest：v2 sources 与 v1 完全一致', async () => {

@@ -1158,12 +1158,24 @@ created_at timestamptz not null default clock_timestamp()
     七个字段，未知字段（含 `versionNo` / `source` / `prompt` / `provider` /
     `model` / 原始响应）一律 `VALIDATION_FAILED`；
   - `nodeKey` trim 后 1..120 且提交内唯一；`parentKey` 为 `null` 或指向同一
-    提交的节点，禁止自指与环；`ordinal` 为 0..1,000,000 整数；`title` trim
-    后 1..200；`body` 规范化 CRLF 后 trim 1..20,000；标题 / 正文 / metadata
-    字符串拒绝 HTML 标签与 `javascript:`；
-  - `metadata` 必须是 JSON object，规范 JSON UTF-8 ≤4096 bytes；递归拒绝
-    `__proto__` / `constructor` / `prototype` 以及 prompt / provider / model /
-    raw response / key / API key / Cookie / token / password / secret 等键；
+    提交的节点，禁止自指与环；`ordinal` 为 0..1,000,000 整数；
+  - **canonical text（REV-01）**：`title` / `body` 使用同一个 helper——先把
+    `CRLF` / 单独 `CR` 统一为 `LF`，再 trim；`title` 1..200、`body`
+    1..20,000；`nodeKey` / `parentKey` 仍只做 trim。新输入与从数据库读取的
+    current nodes 在计算 digest 前都走同一 helper，因此 v1 中已存在的 CRLF
+    正文被原样读取、重提时得到 `deduplicated=true`；
+  - **主动内容（REV-01）**：title / body / metadata 字符串统一走纯文本安全
+    helper，拒绝标准 HTML 标签（`<script>` / `<SCRIPT>` / `<img onerror>` /
+    `</a>` 等）、slash 分隔属性（`<svg/onload=...>` / `<a/href=...>`）、
+    HTML 注释与 `javascript:` 伪协议；大小写、空白、`/` 分隔均不能绕过，
+    普通 Markdown 标点不误判；
+  - `metadata` 必须是 JSON object，规范 JSON UTF-8 ≤4096 bytes；递归覆盖
+    object / array，拒绝 `__proto__` / `constructor` / `prototype`，并按
+    **语义族**拒绝 prompt / provider / model / rawResponse / key（含 apiKey /
+    accessKey / privateKey / secretKey）/ cookie / authorization / token（含
+    accessToken / refreshToken / idToken / apiToken）/ password / secret（含
+    clientSecret）；`source` / `ordinal` / `targetKey` / `role` /
+    `characterKeys` 等普通创作元数据仍允许；
   - 新版本原样继承当前版本七类 `(artifact_id, revision_no)`，调用方不能通过
     入参修改 source；
   - digest 只覆盖七类 sources + 完整节点集（节点按 `nodeType / ordinal /

@@ -1236,15 +1236,23 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-408 | revision 生成 | v1 基础上改标题 / 正文、删叶子、加根节点、改 ordinal → `versionNo=2`、`deduplicated=false`、`nodeCount` 正确、digest 为 64 位 hex；header `currentVersion=2`；v2 是完整节点副本 | `packages/workflow/test/novel-story-bible-service.test.ts` |
 | AT-WF-409 | 旧版本不可变 | 创建 v2 后 v1 manifest 与 v1 nodes 完全不变 | 同上 |
 | AT-WF-410 | 版本列表 | `listStoryBibleVersions` 严格返回 `[2, 1]`，只含 `storyBibleId / versionNo / sourceDigest / sources / createdAt`，不出现 node 正文 | 同上 |
-| AT-WF-411 | 幂等 | 同内容（含节点数组倒序）再次提交 → `deduplicated=true`、版本号 / digest / 行数不变。**首次复审不通过：已存在 v1 正文含 CRLF 时，读取后原样重提会生成伪 v2；由 REV-01 修复** | 同上 |
+| AT-WF-411 | 幂等 | 同内容（含节点数组倒序）再次提交 → `deduplicated=true`、版本号 / digest / 行数不变。**首次复审不通过：已存在 v1 正文含 CRLF 时，读取后原样重提会生成伪 v2；REV-01 已验收通过（见 AT-WF-428 / 429）** | 同上 |
 | AT-WF-412 | 旧 expected | `expectedCurrentVersion=1` 而当前为 2 → `NOVEL_STORY_BIBLE_CONFLICT`，header / version / node 零写入 | 同上 |
 | AT-WF-413 | 输入校验 | 空 nodes、未知顶层字段、未知 node 字段 / type、重复 key、空 / 超长 key / title / body、非法 ordinal、非整数 expected → 统一 `VALIDATION_FAILED`，零写入 | 同上 |
 | AT-WF-414 | parent 语义 | 悬空 parent、自指、parent 环 → 统一 `VALIDATION_FAILED` | 同上 |
-| AT-WF-415 | metadata 安全 | 非 object、>4096 bytes、prompt / api_key / model / constructor 等键、含 script 的字符串 → 统一 `VALIDATION_FAILED`。**首次复审不通过：`accessToken` / `clientSecret` / `authorization` 等变体被接受；由 REV-01 修复** | 同上 |
-| AT-WF-416 | XSS 不回显 | title / body 中的 `<script>`、`<img onerror>`、`javascript:` 被拒绝，错误消息只含路径与固定原因，不回显原文。**首次复审不通过：`<svg/onload=...>` 被接受；且原测试使用悬空 parent，无法证明是内容检查拦截；由 REV-01 修复** | 同上 |
+| AT-WF-415 | metadata 安全 | 非 object、>4096 bytes、prompt / api_key / model / constructor 等键、含 script 的字符串 → 统一 `VALIDATION_FAILED`。**首次复审不通过：`accessToken` / `clientSecret` / `authorization` 等变体被接受；REV-01 已验收通过（见 AT-WF-423 / 424）** | 同上 |
+| AT-WF-416 | XSS 不回显 | title / body 中的 `<script>`、`<img onerror>`、`<svg/onload=...>`、`javascript:` 被拒绝，错误消息只含路径与固定原因，不回显原文。**首次复审不通过：`<svg/onload=...>` 被接受；且原测试使用悬空 parent，无法证明是内容检查拦截；REV-01 已验收通过（见 AT-WF-425 / 426）** | 同上 |
 | AT-WF-417 | source 不可改 | 入参出现 `sources` 或 node `prompt` → `VALIDATION_FAILED`；成功 v2 的七类 sources 与 v1 完全一致 | 同上 |
 | AT-WF-418 | 鉴权 / 404 | 跨作者、不存在、畸形 storyBibleId（含 list）→ 统一 `NOVEL_STORY_BIBLE_NOT_FOUND` | 同上 |
 | AT-WF-419 | 并发 | 两个同 expected 并发 revision 只成功一个，另一个 `NOVEL_STORY_BIBLE_CONFLICT`；只新增一套 v2 节点 | 同上 |
 | AT-WF-420 | append-only | v2 version / node 的 UPDATE / DELETE 被数据库拒绝 | 同上 |
 | AT-WF-421 | 失败零副作用 | 来源不再 approved → `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 且零写入；成功 revision 不修改 binding / artifacts / Work / Entity / WorkSetting / Chapter / ChapterVersion | 同上 |
 | AT-WF-422 | 迁移与测试数 | 本卡**无 migration**，空库仍 **24 migrations / 33 表 / 35 触发器 / 101 CHECK**；workflow **863**（新增 15 条 revision 测试）、全量 **1819**；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
+| AT-WF-423 | metadata 敏感族 | `accessToken` / `refreshToken` / `clientSecret` / `authorization` / `privateKey` / `access_key` / `modelName` / `providerName` / `systemPrompt` 递归出现在 object / array 中 → 统一 `VALIDATION_FAILED`，零写入 | `packages/workflow/test/novel-story-bible-service.test.ts` |
+| AT-WF-424 | 创作 metadata 正例 | `source` / `ordinal` / `targetKey` / `characterKeys` 等普通创作元数据不被误判，可正常创建 v2 | 同上 |
+| AT-WF-425 | slash 分隔主动内容 | 在 `parentKey=null` 的唯一有效根节点上，`<svg/onload=...>` / `<a/href=...>` / `<SCRIPT>...</SCRIPT>` 均被拒绝且零写入 | 同上 |
+| AT-WF-426 | XSS 测试有效性 | XSS 用例改用 `parentKey=null` 唯一有效根节点，不再依赖 parent 校验产生假阳性；错误消息只含路径与固定原因 | 同上 |
+| AT-WF-427 | metadata 主动内容 | metadata 字符串中的 `<svg/onload=...>` / `<a/href=javascript:...>` / HTML 注释同样被拒绝，零写入 | 同上 |
+| AT-WF-428 | CRLF 幂等 | 已存在 v1 body 含 `CRLF` / 单独 `CR`，作者读取 current nodes 后原样重提 → `deduplicated=true`、version / node 行数不变 | 同上 |
+| AT-WF-429 | canonical 不吞变更 | 真正修改 CRLF body 的文本 → 正常创建 v2，且 v2 body 已统一为 LF | 同上 |
+| AT-WF-430 | REV-01 回归 | 无 migration，空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；workflow **868**（新增 5 条）、全量 **1824**；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
