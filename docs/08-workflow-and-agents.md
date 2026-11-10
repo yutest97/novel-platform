@@ -4039,3 +4039,12 @@ finish           → finish
   model / 原始响应 / 租约 / run 内部字段；
 - 只有 GET：不提供 revision POST、decision、diff、撤销 / 恢复、UI 或 client；
 - 读取零写入：不改 header / version / node / artifact / run。
+
+**Codex 本地复审通过（2026-11-10）**
+
+- 9 条 route handler 真实 PostgreSQL 用例与 web typecheck 独立复跑通过；
+- `workId + authorId` 归属解析、四个 GET、历史 nodes 隔离、DTO 白名单、
+  401 / 403 / 统一 404 与 `no-store` 均成立；
+- 读取不修改 header / version / node / artifact / run；
+- 非阻塞残余：`nodes?versionNo=1&versionNo=2` 目前取首个值。C1-B-D-C-C
+  统一重复 query 参数拒绝语义，避免代理与应用解释不一致。

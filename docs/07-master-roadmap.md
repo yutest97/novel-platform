@@ -79,12 +79,13 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-A-REV-01 本地复审通过；C1-B-D-C-B 实现完成，待复审 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-B 本地复审通过；C1-B-D-C-C 待实现 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
-| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；不把后端、API、界面塞进同一卡 | C-A-REV-01 本地复审通过；B 只读 API 实现完成，待复审 |
+| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；不把后端、API、界面塞进同一卡 | A / B 本地复审通过；C 写入 API 待实现 |
 | **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | REV-01 本地复审通过 |
-| **C1-B-D-C-B** | Story Bible 只读 HTTP API | 当前 / 历史 manifest 与 nodes 的白名单 GET；不接 revision POST/UI | 实现完成，待复审 |
+| **C1-B-D-C-B** | Story Bible 只读 HTTP API | 当前 / 历史 manifest 与 nodes 的白名单 GET；不接 revision POST/UI | 本地复审通过 |
+| **C1-B-D-C-C** | Story Bible 写入 HTTP API | Work 级 revision POST、严格请求体、201/200/409 与并发；不接 UI | 待实现 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -239,3 +240,4 @@
 | 2026-11-10 | C1-B-D-C-A-REV-01 本地实现完成（未推送 / 待复审）：敏感 metadata 键改为语义族（token / secret / authorization / private key 等，递归 object + array，targetKey / characterKeys 不误判）；主动内容 helper 覆盖标准标签、slash 分隔属性、注释与允许空白的 `javascript:`；XSS 用例改用 `parentKey=null` 唯一有效根节点；新增 `canonicalText`（CRLF / CR → LF + trim）并同时用于新输入与数据库 current nodes；新增 5 条测试；全量 1824（workflow 868）、六段 E2E 227、空库 24 / 33 / 35 / 101、静态检查与 build 通过；三项灵敏度分别捕获精确匹配回退、旧正则回退与 current nodes 跳过 canonical |
 | 2026-11-10 | C1-B-D-C-A-REV-01 本地复审通过：33 条 Story Bible 真实 PostgreSQL 用例通过；语义族 metadata 键、slash 分隔主动内容、有效根节点 XSS、CRLF / CR canonical digest 均成立；服务主事务、expected fence、source 继承、append-only、并发与历史读取未回归；workflow typecheck 与 whitespace check 通过。下一步 C1-B-D-C-B Story Bible 只读 HTTP API，不提前接 revision POST / UI |
 | 2026-11-10 | C1-B-D-C-B 本地实现完成（未推送 / 待复审）：无 migration；新增 `readStoryBibleByWork` 与 4 个只读 GET（当前 manifest、版本列表、指定版本 manifest、当前 / 历史 nodes）；DTO 白名单、401 / 403、畸形 workId 与跨作者统一 404、versionNo 正整数 400、nodes 未知 query 400、no-store、读取零写入；9 条真实 PostgreSQL / route handler 测试；全量 1833（workflow 868、web 647）、六段 E2E 227、空库 24 / 33 / 35 / 101、format / lint / typecheck / build / whitespace check 通过；两项灵敏度分别捕获 authorId 过滤缺失与 nodes 忽略 versionNo。未做 revision POST / decision / diff / 撤销 / 恢复 / UI / client / 推送 |
+| 2026-11-10 | C1-B-D-C-B 本地复审通过：4 个只读 GET、Work + author 归属解析、manifest / history / nodes DTO、401 / 403 / 统一 404、历史隔离与零写入成立；9 条真实 PostgreSQL route handler 用例与 web typecheck 独立复跑通过。下一步 C1-B-D-C-C revision POST，不提前接 UI；顺带统一重复 query 参数拒绝语义 |

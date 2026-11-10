@@ -16,8 +16,8 @@
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
-  C1-B-D-C-A-REV-01 本地复审通过；C1-B-D-C-B 实现完成，待复审；
-  下一步 C1-B-D-C-B 复审通过后再进入 C1-B-D-C-C；
+  C1-B-D-C-A-REV-01、C1-B-D-C-B 本地复审通过；
+  下一步 C1-B-D-C-C Story Bible revision POST API；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -967,7 +967,7 @@
     没有依赖 parent / 错误码碰巧相同；主事务、fence、source 继承、并发、
     append-only、历史读取与零业务副作用未回归。
 
-### C1-B-D-C-B：Story Bible 只读 HTTP API（实现完成，待复审）
+### C1-B-D-C-B：Story Bible 只读 HTTP API（本地复审通过）
 
 - 无 migration，不改表；空库仍 **24 migrations / 33 表 / 35 触发器 / 101 CHECK**；
 - 新增 `readStoryBibleByWork(db, { authorId, workId })`：
@@ -998,6 +998,10 @@
 - 未做：revision POST / decision / diff / 撤销 / 恢复、UI / E2E / client、
   Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter /
   正文、RAG / 图谱、新 migration、推送远端。
+- **Codex 本地复审通过（2026-11-10）**：9 条 route handler 真实 PostgreSQL
+  用例与 web typecheck 独立复跑通过；`workId + authorId` 归属解析、四个 GET、
+  历史 nodes 隔离、DTO 白名单、401 / 403 / 统一 404、`no-store` 与零写入成立。
+  非阻塞残余：重复 `versionNo` query 当前取首个值，由 C1-B-D-C-C 统一收紧。
 
 ---
 
@@ -1082,12 +1086,13 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-B 实现完成，待复审；revision 主流程与只读 API 已就绪；下一步写入 API |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-B 本地复审通过；revision 服务与只读 API 完成；下一步 revision POST |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；revision 服务与只读 API 已实现，写入 API 待开始 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、UI / E2E；当前写入 API 待实现 |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
-| C1-B-D-C-B | Story Bible 只读 HTTP API | 实现完成，待复审：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
+| C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
+| C1-B-D-C-C | Story Bible 写入 HTTP API | 待实现：Work 级 revision POST、严格请求体、201/200/409 与并发；不含 UI |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1185,7 +1190,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-B` 复审通过后再进入 `C1-B-D-C-C` Story Bible 写入 API；
+- 当前下一步：`C1-B-D-C-C` Story Bible revision POST API；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1269,7 +1274,9 @@ C1-B-D-C-A-REV-01 卡：
 `docs/tasks/C1-B-D-C-A-REV-01-revision-security-and-canonical-digest.md`
 （本地复审通过）。
 C1-B-D-C-B 卡：
-`docs/tasks/C1-B-D-C-B-story-bible-read-api.md`（待实现）。
+`docs/tasks/C1-B-D-C-B-story-bible-read-api.md`（本地复审通过）。
+C1-B-D-C-C 卡：
+`docs/tasks/C1-B-D-C-C-story-bible-revision-post-api.md`（待实现）。
 
 当前下一步：
 
@@ -1284,8 +1291,12 @@ C1-B-D-C-B 卡：
   有效根节点 XSS 用例、输入与 current nodes 共用 `canonicalText`；
   33 条 Story Bible 真实 PostgreSQL 测试与 workflow typecheck 通过；
   workflow 868、全量 1824、空库 24 / 33 / 35 / 101；
-- 下一阶段：`C1-B-D-C-B` Story Bible 只读 HTTP API；按 Work 读取当前 /
-  历史 manifest 与 nodes，不含 revision POST / UI；
+- `C1-B-D-C-B` 本地复审通过：4 个只读 GET、Work + author 归属解析、
+  版本列表 / 历史 manifest / nodes、DTO 白名单、统一 404 与零写入；
+  9 条真实 PostgreSQL route handler 测试与 web typecheck 通过；
+  web 647、全量 1833；
+- 下一阶段：`C1-B-D-C-C` Story Bible revision POST API；只接
+  `createStoryBibleRevision`，不接 client / UI / E2E；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2024,6 +2035,10 @@ C1-B-B2-A 的灵敏度验证（两次）：
     REV-01 对“输入节点”和“数据库当前节点”使用同一 `canonicalText`，再比较
     digest；灵敏度：current nodes 跳过 canonical 时 CRLF 幂等用例失败。
     已复审通过并关闭。~~
+72. （C1-B-D-C-B 复审残余，C1-B-D-C-C 处理）只读 nodes 路由对重复
+    `versionNo` query 参数当前取首个值。它不会越过 Story Bible / 作者边界，
+    但代理与应用可能解释不一致。写入 API 卡必须统一重复 query 参数拒绝语义，
+    并补 `versionNo=1&versionNo=2` 用例。
 
 ---
 
@@ -2226,6 +2241,12 @@ D-068 Story Bible API 继续拆分：C1-B-D-C-B 只做作者会话下的只读 H
       按 Work 读取当前 / 历史 manifest 与 nodes；revision POST 与作者 UI 分属
       后续卡。只读 API 不返回 prompt / provider / model / raw response，
       不信任查询参数中的 owner / author，也不提供跨作者探测。
+D-069 Story Bible 写入 API 单独作为 C1-B-D-C-C：只接
+      `POST /api/works/:workId/story-bible/revisions`，请求体不接受
+      `authorId` / `storyBibleId` / source manifest；首次新版本 201，同内容
+      幂等 200，stale / dependency 冲突 409。成功响应只回
+      storyBibleId / versionNo / sourceDigest / nodeCount / deduplicated；
+      不接 client parser / UI。重复 query 参数统一拒绝，避免代理与应用歧义。
 ```
 
 ---
