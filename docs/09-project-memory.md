@@ -15,7 +15,8 @@
   C1-B-C-B 本地复审通过；C1-B-C-C 本地复审通过；
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
-  下一步 C1-B-D-A 一次性 Work 绑定核心；
+  C1-B-D-A 本地完成（未推送 / 待复审）；
+  下一步 C1-B-D-A 复审（通过后进入 Story Bible 投影 / 编辑）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -832,6 +833,36 @@
   六段 E2E **227**、空库 **22 / 29 / 27 / 87**、format / lint / typecheck /
   build 与 whitespace check 全部通过。
 
+### C1-B-D-A：一次性 Work 绑定核心（本地完成，待复审）
+
+- 新 migration `20261110100000_c1b_d_a_work_binding_core`：append-only 表
+  `novel_run_work_bindings`（`run_id` / `author_id` / `work_id` /
+  `chapter_outline_artifact_id` / `chapter_outline_revision_no` / `bound_at`）；
+- 约束：`UNIQUE(run_id)`、`UNIQUE(work_id)`、`UNIQUE(run_id, author_id)`、
+  `CHECK (chapter_outline_revision_no >= 1)`；复合外键钉住同 run / author 的
+  `chapter_outline` artifact、其具体 revision 与 `works(id, author_id)`；
+  INSERT guard 要求 `approved` + 当前 revision +
+  `chapter_outline@1.0.0` + `novel.outline.chapter`；UPDATE / DELETE 一律拒绝；
+- 服务：`bindNovelRunToWorkCore`（Work 级 advisory lock、锁序 run → work →
+  binding、事务内重读、同 run / 同 Work 幂等 `deduplicated=true`、改绑 /
+  复用 / 并发稳定 409、任意失败零副作用）；`readNovelRunWorkBinding` /
+  `readWorkBindingByRun` 只返回 7 字段白名单；
+- 错误码：`NOVEL_RUN_NOT_FOUND` / `WORK_NOT_FOUND` 404，
+  `NOVEL_RUN_NOT_COMPLETED` / `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` /
+  `NOVEL_RUN_ALREADY_BOUND` / `WORK_ALREADY_BOUND` /
+  `NOVEL_RUN_WORK_BINDING_CONFLICT` 409，
+  `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404；
+- 测试：`packages/workflow/test/novel-work-binding-service.test.ts`（16 条真实
+  PostgreSQL，含并发 / 幂等 / append-only / 绕过服务层直插）；
+  workflow **835**、全量 **1791**、六段 E2E **227**、空库
+  **23 migrations / 30 表 / 29 触发器 / 88 CHECK**；
+- 灵敏度：去掉 approved 门禁 → pending 依赖用例失败；DROP
+  `novel_run_work_bindings_work_id_key` → 唯一约束用例失败；
+- **事实**：`works` 表没有软删列，"软删 Work" 无法按字面实现；测试以
+  「Work 行不存在 → `WORK_NOT_FOUND`」覆盖并记录为偏差；
+- **未做**：创建 Work、回写 `novel_artifacts.work_id`、Story Bible / 正式
+  Entity 投影、正文 / 逐章场景表、Coordinator / HTTP API / UI、推送远端。
+
 ---
 
 ## 2. 当前冻结决策
@@ -915,8 +946,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-A 待实现：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
-| C1-B-D-A | 一次性 Work 绑定核心 | 待实现：approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-A 本地完成（待复审）：一次性绑定已具备，Story Bible 投影 / 编辑 / UI 未开始 |
+| C1-B-D-A | 一次性 Work 绑定核心 | 本地完成（待复审）：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1014,12 +1045,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-A` 一次性 Work 绑定核心；
+- 当前下一步：`C1-B-D-A` 本地复审；通过后再开 Story Bible 投影 / 编辑卡；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
-- C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
-  设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
-  `NULL → work_id` 单次迁移），校验作品属于同一作者且只能绑定一次；
-  本卡不实现任何 Work 功能。
+- C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
+  一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
+  Chapter Outline 当前 revision，校验 Work / run 同作者且各自只能绑定一次；
+  本卡不创建 Work、不写回 `novel_artifacts.work_id`、不投影 Story Bible。
 
 C1 方案 v2 已把完整 Agent 能力地图纳入规划：创意、世界观、人物、剧情、全书/分卷/
 章节大纲、Composer、Writer、多稿、文风、Reviewer、Continuity、设定审查、文风审查、
@@ -1087,7 +1118,7 @@ C1-B-C-D 卡：
 C1-B-C-E 卡：
 `docs/tasks/C1-B-C-E-outline-ui-e2e.md`（本地复审通过）。
 C1-B-D-A 卡：
-`docs/tasks/C1-B-D-A-work-binding-core.md`（待实现）。
+`docs/tasks/C1-B-D-A-work-binding-core.md`（本地完成，待复审）。
 
 当前下一步：
 
@@ -1095,8 +1126,12 @@ C1-B-D-A 卡：
   七层动态 allowedTools、七类通用审批 / decision 与三个只读 GET API 均成立；
 - `C1-B-C-E` 本地复审通过：三类候选卡片、双门禁、八路隔离、
   17 条 `@outlines` E2E 均成立；全量 1775、六段 E2E 227；
-- 下一阶段从 `C1-B-D-A` 开始：先建立受控一次性 Work 绑定；
-- 在 C1-B-D 之前不绑定 Work，不写回 Story Bible / 正式 Entity。
+- `C1-B-D-A` 本地完成（待复审）：append-only 一次性 Work 绑定、Work 级
+  advisory lock、事务内重读、幂等 / 并发 / 零副作用与 16 条真实 PostgreSQL
+  测试；全量 1791、空库 23 / 30 / 29 / 88；
+- 下一阶段：C1-B-D-A 复审通过后进入 Story Bible 投影 / 编辑；
+- 在 C1-B-D 之前不创建 Work、不回写 `novel_artifacts.work_id`、不写 Story
+  Bible / 正式 Entity。
 
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
 
@@ -1529,6 +1564,26 @@ C1-B-C-E 完成后的当前数字：
 | 数据库触发器 | **27**（distinct trigger） |
 | CHECK 约束 | **87** |
 
+C1-B-D-A 的两处灵敏度验证：
+
+1. 临时去掉 INSERT guard 的 `artifact.status = 'approved'` 判断 → 「chapter_outline
+   仅 pending_approval 时依赖错误」失败（写入被其它约束以
+   `NOVEL_RUN_WORK_BINDING_CONFLICT` 拒绝而不是依赖错误）；恢复后全绿；
+2. 临时 `DROP INDEX novel_run_work_bindings_work_id_key` → 「数据库唯一约束拒绝同一
+   Work 第二行（绕过服务层检查）」失败；仅靠 advisory lock 与服务层 `existingByWork`
+   兜底时并发用例仍绿，说明该用例确实依赖数据库唯一约束；恢复后全绿。
+
+C1-B-D-A 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1791**（web 638 / workflow 835 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **227**（六段生产模式，无 UI 变更，回归全绿） |
+| migrations | **23** |
+| 数据表 | **30**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **29**（distinct trigger） |
+| CHECK 约束 | **88** |
+
 C1-B-B2-A-REV-01 完成后的历史数字：
 
 | 项目 | 数量 |
@@ -1704,14 +1759,16 @@ C1-B-B2-A 的灵敏度验证（两次）：
 44. （已修复，C1-A-REV-01 / REV-02）调用日志已与 step/state 提交解耦；
     Schema-invalid / invalid-JSON 失败调用也会保留 Provider 已返回的 usage，
     token 预算覆盖所有实际模型调用；只有 Provider 未返回 usage 时才记 0。
-45. `novel_runs.work_id` 当前不可变，而 C1-B 规划需要把 run 绑定到 Work；
-    C1-B 开工前必须设计一次性受控绑定，不允许直接放开任意更新。
+45. （已处理，C1-B-D-A）`novel_runs.work_id` 仍不可变；一次性绑定改由 append-only
+    `novel_run_work_bindings` 承载，校验 approved Chapter Outline 当前 revision、
+    同作者与 `UNIQUE(run_id)` / `UNIQUE(work_id)`，不放开任意更新。
 46. Concept 候选目前只有服务层：approved 候选还不能被后续 Agent 读取为正式输入；
     C1-B-A2 接入时必须只读已批准 revision，禁止把 draft / rejected 当成设定。
 47. （已修复，C1-B-A2）Runtime 已实际产生 `waiting_approval`：
     `artifact.request_approval` 提交后 run 进入确认态；作者确认仍由 A3 的 UI 或
     decision API 签发。
-48. artifact 的 `work_id` 固定为 NULL，尚无 Work 绑定方案；绑定前候选不能视为作品级设定。
+48. （部分处理，C1-B-D-A）artifact 的 `work_id` 仍固定为 NULL；run ↔ Work 的
+    一次性关系只存在于 `novel_run_work_bindings`，正式投影前不能把候选视为作品级设定。
 49. Concept 的“不安全文本”校验是启发式正则，真实模型可能用同义表达绕过；
     它只用于档住明显越权输出，不能替代 Runtime 的工具白名单与作者确认。
 50. approved Concept 尚未被任何后续 Agent 读取为正式输入：C1-B-B 接入时必须只读
@@ -1762,6 +1819,15 @@ C1-B-B2-A 的灵敏度验证（两次）：
     但如果尚未加载过 Characters，`charactersLoading` 可能保持到下一次轮询 /
     重试。数据库 trigger 保证正常服务端不会产生该组合；加入同页 run 切换或
     对抗性依赖响应测试时，应在 mismatch 分支显式结束 loading 并给出稳定提示。
+65. `novel_run_work_bindings` 只记录「哪个 run 初始化了哪个 Work」，不携带任何
+    Story Bible 投影快照；投影卡必须以 binding + approved chapter_outline 当前
+    revision 为唯一输入，并在投影事务内重读，不能信任页面快照。
+66. `works` 表没有软删列，"软删 Work" 无法按字面实现；当前以 Work 行不存在统一
+    `WORK_NOT_FOUND`。若后续引入软删，必须同步收紧绑定门禁、只读 reader 与测试，
+    不能只依赖调用方过滤。
+67. 绑定是 append-only 且 `UNIQUE(run_id)` / `UNIQUE(work_id)`：一旦写错无法改绑
+    或删除，只能新建 run；UI / Coordinator 接入前必须给出明确的一次性提示，
+    避免作者误选 Work。
 
 ---
 
@@ -1925,6 +1991,14 @@ D-062 C1-B-D 先拆 D-A：只用 append-only `novel_run_work_bindings` 建立一
       run ↔ work 关系，必须绑定 approved Chapter Outline 当前 revision 且 Work
       与 Run 同作者；绑定后不可改绑或删除。D-A 不创建 Work、不投影 Story Bible /
       Entity、不接 Coordinator / HTTP / UI；正式投影、编辑和完整 UI 留给后续卡。
+D-063 C1-B-D-A 实现约定：`bindNovelRunToWorkCore` 使用 Work 级 advisory lock + 单事务，
+      锁序 run → work → binding，事务内重读 run / Work / artifact / revision /
+      既有 binding；approved Chapter Outline 当前 revision 完全由数据库推导，
+      客户端只传 `authorId` / `runId` / `workId`；同 run + 同 Work 幂等
+      `deduplicated=true`，改绑 / 复用 / 其它约束冲突统一稳定 409；binding
+      UPDATE / DELETE 由触发器一律拒绝；只读 reader 只返回 7 字段白名单，
+      跨作者 / 不存在统一 404。`works` 表没有软删列，"软删 Work" 场景以
+      Work 行不存在覆盖并记录为偏差。
 ```
 
 ---

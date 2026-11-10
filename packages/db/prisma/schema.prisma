@@ -57,6 +57,7 @@ model User {
   chapterFactDecisions ChapterFactDecision[] @relation("UserChapterFactDecisions")
   novelRuns NovelRun[] @relation("NovelRunAuthor")
   novelArtifacts NovelArtifact[] @relation("NovelArtifactAuthor")
+  novelRunWorkBindings NovelRunWorkBinding[] @relation("NovelRunWorkBindingAuthor")
 
   @@map("users")
 }
@@ -155,6 +156,7 @@ model Work {
   chapterFactDecisions ChapterFactDecision[] @relation("WorkChapterFactDecisions")
   novelRuns NovelRun[]
   novelArtifacts NovelArtifact[] @relation("NovelArtifactWork")
+  novelRunWorkBindings NovelRunWorkBinding[] @relation("NovelRunWorkBindingWork")
   rulePack RulePackage  @relation(fields: [genreRulePackage], references: [code])
 
   @@unique([authorId, title])
@@ -767,11 +769,12 @@ model NovelRun {
   createdAt             DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  author User             @relation("NovelRunAuthor", fields: [authorId], references: [id], onDelete: Restrict)
-  work   Work?            @relation(fields: [workId, authorId], references: [id, authorId], onDelete: Restrict)
-  steps  NovelRunStep[]
-  calls  NovelAgentCall[]
-  artifacts NovelArtifact[] @relation("NovelArtifactRun")
+  author      User                 @relation("NovelRunAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  work        Work?                @relation(fields: [workId, authorId], references: [id, authorId], onDelete: Restrict)
+  steps       NovelRunStep[]
+  calls       NovelAgentCall[]
+  artifacts   NovelArtifact[]      @relation("NovelArtifactRun")
+  workBinding NovelRunWorkBinding? @relation("NovelRunWorkBindingRun")
 
   @@index([authorId, updatedAt])
   @@index([status, createdAt])
@@ -908,9 +911,10 @@ model NovelArtifactRevision {
   dependsOnRevisionNo Int?     @map("depends_on_revision_no")
   createdAt          DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
 
-  artifact   NovelArtifact         @relation(fields: [artifactId, runId, authorId], references: [id, runId, authorId], onDelete: Restrict)
-  sourceStep NovelRunStep?         @relation("NovelArtifactRevisionSourceStep", fields: [sourceStepId, runId], references: [id, runId], onDelete: Restrict)
-  decisions  NovelArtifactDecision[]
+  artifact     NovelArtifact           @relation(fields: [artifactId, runId, authorId], references: [id, runId, authorId], onDelete: Restrict)
+  sourceStep   NovelRunStep?           @relation("NovelArtifactRevisionSourceStep", fields: [sourceStepId, runId], references: [id, runId], onDelete: Restrict)
+  decisions    NovelArtifactDecision[]
+  workBindings NovelRunWorkBinding[]
 
   @@unique([artifactId, revisionNo])
   @@map("novel_artifact_revisions")
@@ -938,4 +942,33 @@ model NovelArtifactDecision {
   @@unique([artifactId, revisionNo])
   @@index([artifactId, decidedAt])
   @@map("novel_artifact_decisions")
+}
+
+/// 规划 run → 正式 Work 的一次性绑定（C1-B-D-A，append-only）。
+///
+/// - 一个 run 最多绑定一次（`UNIQUE(run_id)`）；
+/// - 一个 Work 最多由一个规划 run 初始化（`UNIQUE(work_id)`）；
+/// - 复合外键把 run / work / artifact 的归属钉在同一作者；
+/// - 只能引用同一 run / author 的 approved `chapter_outline` 当前 revision
+///   （schema `chapter_outline@1.0.0` / source `novel.outline.chapter`），
+///   由 INSERT guard 校验；
+/// - 本卡不创建 Work，也不回写 `novel_artifacts.work_id`；
+/// - UPDATE / DELETE 由触发器拒绝。
+model NovelRunWorkBinding {
+  id                       String   @id @default(uuid()) @db.Uuid
+  runId                    String   @unique @map("run_id") @db.Uuid
+  authorId                 String   @map("author_id") @db.Uuid
+  workId                   String   @unique @map("work_id") @db.Uuid
+  chapterOutlineArtifactId String   @map("chapter_outline_artifact_id") @db.Uuid
+  chapterOutlineRevisionNo Int      @map("chapter_outline_revision_no")
+  boundAt                  DateTime @default(dbgenerated("clock_timestamp()")) @map("bound_at") @db.Timestamptz(3)
+
+  run      NovelRun              @relation("NovelRunWorkBindingRun", fields: [runId, authorId], references: [id, authorId], onDelete: Restrict)
+  work     Work                  @relation("NovelRunWorkBindingWork", fields: [workId, authorId], references: [id, authorId], onDelete: Restrict)
+  author   User                  @relation("NovelRunWorkBindingAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  revision NovelArtifactRevision @relation(fields: [chapterOutlineArtifactId, chapterOutlineRevisionNo], references: [artifactId, revisionNo], onDelete: Restrict)
+
+  @@unique([runId, authorId])
+  @@index([authorId, boundAt])
+  @@map("novel_run_work_bindings")
 }

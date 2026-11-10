@@ -3807,3 +3807,55 @@ finish           → finish
   失败与重试、XSS 原文展示、隐藏暂停 / 可见刷新、迟到旧响应丢弃、上游未
   approved 不请求、按钮门禁、依赖 id + revision 不匹配、非法 scene ordinal /
   未知字段拒绝、移动端无横向溢出、无敏感字段泄漏。
+
+---
+
+### 36.25 C1-B-D-A：一次性 Work 绑定核心
+
+> 实现位置：`packages/db/prisma/migrations/20261110100000_c1b_d_a_work_binding_core/`、
+> `packages/workflow/src/novel/work-binding-service.ts`，测试
+> `packages/workflow/test/novel-work-binding-service.test.ts`。
+> 只做「completed run + approved Chapter Outline 当前 revision + 同作者既有
+> Work → append-only binding」；**不创建 Work、不投影 Story Bible / Entity、
+> 不写正文，不接 Coordinator / ToolWorkflow / HTTP API / UI。**
+
+**数据边界**
+
+- 新表 `novel_run_work_bindings`（append-only）：
+  `run_id` / `author_id` / `work_id` / `chapter_outline_artifact_id` /
+  `chapter_outline_revision_no` / `bound_at`；
+- `UNIQUE(run_id)`：一个 run 最多绑定一次；`UNIQUE(work_id)`：一个 Work 最多由
+  一个规划 run 初始化；`UNIQUE(run_id, author_id)` 供复合外键引用；
+- 复合外键钉住「同一 run / author 的 chapter_outline artifact」与「同一
+  artifact 的具体 revision」，并复用 `works(id, author_id)` 唯一键；
+- INSERT guard 校验 artifact 存在、同一 run / author、`chapter_outline`、
+  `approved`、`revision_no = current_revision`、
+  `schema_version='chapter_outline@1.0.0'`、`source_agent='novel.outline.chapter'`；
+- UPDATE / DELETE 一律由触发器拒绝；不修改 `novel_runs.work_id`，不写
+  `novel_artifacts.work_id`。
+
+**服务边界**
+
+- `bindNovelRunToWorkCore(db, { authorId, runId, workId })`：
+  - Work 级 advisory lock + 单事务，固定锁序 run → work → binding；
+  - 事务内重读 run / Work / artifact / revision / 既有 binding，不信任入参快照；
+  - 只接受三个 id；approved Chapter Outline 当前 revision 完全由数据库推导，
+    不接受客户端 `artifactId` / `revisionNo`；
+  - 同 run + 同 Work → 返回既有行且 `deduplicated=true`；
+    同 run + 不同 Work → `NOVEL_RUN_ALREADY_BOUND`；
+    不同 run + 已绑定 Work → `WORK_ALREADY_BOUND`；
+  - `P2002` 按 `run_id` / `work_id` 映射为稳定 409，其它约束冲突 →
+    `NOVEL_RUN_WORK_BINDING_CONFLICT`；失败不改 run / Work / artifact /
+    revision / decision；
+- 只读 `readNovelRunWorkBinding` / `readWorkBindingByRun` 只返回
+  `bindingId / runId / authorId / workId / chapterOutlineArtifactId /
+  chapterOutlineRevisionNo / boundAt`；跨作者 / 不存在 / 畸形 UUID 统一
+  `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404；
+- 稳定错误码：`NOVEL_RUN_NOT_FOUND` 404、`WORK_NOT_FOUND` 404、
+  `NOVEL_RUN_NOT_COMPLETED` 409、`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` 409、
+  `NOVEL_RUN_ALREADY_BOUND` 409、`WORK_ALREADY_BOUND` 409、
+  `NOVEL_RUN_WORK_BINDING_CONFLICT` 409、`NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404；
+- 事实：`works` 表没有软删列，"软删 Work" 无法按字面实现；不存在 / 他人 /
+  无权限统一 `WORK_NOT_FOUND`；
+- 本卡不接 Coordinator：绑定不在 `ToolWorkflow`、不进入 `allowedTools`、
+  不暴露 HTTP 路由；后续卡才做投影、编辑与页面。

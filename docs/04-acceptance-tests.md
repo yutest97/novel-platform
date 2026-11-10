@@ -1179,3 +1179,30 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-375 | Mock outlines 闭环 | `mock-outlines` 下 Concept → World → Characters → Plot → Master → Volume → Chapter 逐层批准后 run 结束；退回 Master / Volume / Chapter 分别产生 revision 2，下一层来源版本指向 v2；日期与 `revisionNo` 来自服务端 | `novel-outline-flow.spec.ts`（真实 Worker 用例） |
 | AT-WF-376 | 迁移与测试数 | 无新增 migration；空库保持 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测 **1775**（web 638 / workflow 819 / works 132 / auth 95 / worker 66 / shared 15 / db 10）；六段浏览器 E2E **227**；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
 | AT-WF-377 | 边界 | 不绑定 Work；不写 Story Bible / Entity / 正文 / 逐章场景表；不新增表 / 列 / migration；不引入 RAG / 图谱；不推送远端 | 代码审查 + `git grep` |
+
+---
+
+## 45. 一次性 Work 绑定核心验收（C1-B-D-A）
+
+> 对应 `docs/07` C1-B-D-A、`docs/08` 第 36.25 节、任务卡
+> `docs/tasks/C1-B-D-A-work-binding-core.md`。
+> 本卡只建立 completed run + approved Chapter Outline 当前 revision + 同作者
+> 既有 Work 的 append-only 绑定；**不创建 Work、不投影 Story Bible / Entity、
+> 不写正文、不接 Coordinator / HTTP API / UI。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-378 | 成功绑定 | run `completed` + chapter_outline `approved` 当前 revision + 同作者 Work → 新增一行 binding，返回 `deduplicated=false`；binding 字段与 artifact / revision 一致，`boundAt` 为 Date | `packages/workflow/test/novel-work-binding-service.test.ts` |
+| AT-WF-379 | 零副作用 | 成功绑定前后 run（status / updatedAt / stateVersion / stepCount）、Work（title / updatedAt）、artifact（`work_id=null` / status / currentRevision）完全一致；Chapter / ChapterVersion / Entity 计数为 0 | 同上 |
+| AT-WF-380 | 幂等 | 同 run + 同 Work 再次调用返回同一 `bindingId`、`deduplicated=true`，数据库只有一行 | 同上 |
+| AT-WF-381 | 改绑与复用 | 同 run + 不同 Work → `NOVEL_RUN_ALREADY_BOUND`；不同 run + 已绑定 Work → `WORK_ALREADY_BOUND`；均不新增行 | 同上 |
+| AT-WF-382 | run 未完成 | run 非 `completed` → `NOVEL_RUN_NOT_COMPLETED`，零写入 | 同上 |
+| AT-WF-383 | Chapter Outline 门禁 | 缺失 chapter_outline 或仅 `pending_approval` → `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；只有 approved volume_outline 也拒绝 | 同上 |
+| AT-WF-384 | 旧 revision | chapter_outline 推进到 revision 2（当前 draft）时服务层拒绝；绕过服务层直插 revision 1 被 INSERT guard 拒绝 | 同上 |
+| AT-WF-385 | Work 归属 | Work 属于其他作者 / 行不存在 / 畸形 UUID → 统一 `WORK_NOT_FOUND` 404，不产生行 | 同上 |
+| AT-WF-386 | 并发 | 两个 run 并发抢同一 Work 只有一个成功、另一个 `WORK_ALREADY_BOUND`；并发同请求只产生一行且一次 `deduplicated=true`；绕过服务层直插第二行被 `UNIQUE(work_id)` 拒绝 | 同上 |
+| AT-WF-387 | append-only | binding UPDATE / DELETE 被数据库触发器拒绝，原行不变 | 同上 |
+| AT-WF-388 | 只读与鉴权 | `readNovelRunWorkBinding` / `readWorkBindingByRun` 只返回 7 字段白名单；跨作者 / 不存在 / 畸形 UUID 统一 `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404 | 同上 |
+| AT-WF-389 | 事实偏差 | `works` 表没有软删列，"软删 Work" 无法按字面实现；本卡以「Work 行不存在 → `WORK_NOT_FOUND`」覆盖该场景并记录为偏差 | 同上（用例注释） |
+| AT-WF-390 | 迁移与测试数 | 新 migration `20261110100000_c1b_d_a_work_binding_core`；空库 **23 migrations / 30 表 / 29 触发器 / 88 CHECK**；全量单测 **1791**（workflow 835）；六段浏览器 E2E **227** 回归；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
+| AT-WF-391 | 边界 | 不创建 Work、不写 `novel_artifacts.work_id`、不投影 Story Bible / Entity、不写正文、不接 Coordinator / HTTP API / UI、不推送远端 | 代码审查 + `git grep` |

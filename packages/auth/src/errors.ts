@@ -70,6 +70,13 @@ export type AuthErrorCode =
   | 'NOVEL_ARTIFACT_ALREADY_APPROVED'
   // 故事候选依赖（C1-B-B1-A）：缺少已批准的前置候选
   | 'NOVEL_ARTIFACT_DEPENDENCY_REQUIRED'
+  // 规划 run → Work 一次性绑定（C1-B-D-A）
+  | 'WORK_NOT_FOUND'
+  | 'NOVEL_RUN_NOT_COMPLETED'
+  | 'NOVEL_RUN_ALREADY_BOUND'
+  | 'WORK_ALREADY_BOUND'
+  | 'NOVEL_RUN_WORK_BINDING_CONFLICT'
+  | 'NOVEL_RUN_WORK_BINDING_NOT_FOUND'
   | 'CONCURRENT_MODIFICATION'
   | 'NOT_FOUND';
 
@@ -166,6 +173,18 @@ const STATUS_BY_CODE: Record<AuthErrorCode, number> = {
   NOVEL_ARTIFACT_ALREADY_APPROVED: 409,
   // 缺少已批准的前置候选：当前类型不能生成
   NOVEL_ARTIFACT_DEPENDENCY_REQUIRED: 409,
+  // 绑定：不区分"不存在"与"不是当前作者"，避免探测
+  WORK_NOT_FOUND: 404,
+  // 规划 run 尚未完成，不能绑定 Work
+  NOVEL_RUN_NOT_COMPLETED: 409,
+  // 同一 run 已绑定另一个 Work
+  NOVEL_RUN_ALREADY_BOUND: 409,
+  // 同一 Work 已被另一个规划 run 初始化
+  WORK_ALREADY_BOUND: 409,
+  // 并发绑定冲突：唯一约束 / 复合外键兜底
+  NOVEL_RUN_WORK_BINDING_CONFLICT: 409,
+  // 绑定读取：不存在或不属于当前作者，统一 404
+  NOVEL_RUN_WORK_BINDING_NOT_FOUND: 404,
   // 并发修改冲突：同一作品的写操作串行化后仍发生写冲突
   CONCURRENT_MODIFICATION: 409,
   NOT_FOUND: 404,
@@ -241,6 +260,13 @@ const MESSAGE_BY_CODE: Record<AuthErrorCode, string> = {
   NOVEL_ARTIFACT_ALREADY_DECIDED: '该故事候选已做出不同决定',
   NOVEL_ARTIFACT_ALREADY_APPROVED: '故事候选已批准，不能继续生成新版本',
   NOVEL_ARTIFACT_DEPENDENCY_REQUIRED: '缺少已批准的前置故事候选',
+  // 绑定：统一 404，不区分"不存在"与"不是当前作者"
+  WORK_NOT_FOUND: '作品不存在',
+  NOVEL_RUN_NOT_COMPLETED: '规划尚未完成，不能绑定作品',
+  NOVEL_RUN_ALREADY_BOUND: '该规划已绑定作品，不能改绑',
+  WORK_ALREADY_BOUND: '该作品已由其它规划初始化',
+  NOVEL_RUN_WORK_BINDING_CONFLICT: '绑定发生并发冲突，请刷新后重试',
+  NOVEL_RUN_WORK_BINDING_NOT_FOUND: '作品绑定不存在',
   // 并发修改冲突
   CONCURRENT_MODIFICATION: '数据已被其他操作修改，请重试',
   NOT_FOUND: '资源不存在',

@@ -1006,6 +1006,53 @@ draft → pending_approval → approved（终态）
 - `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列；
 - 不创建 Work / Story Bible / 正式 Entity / 正文。
 
+**C1-B-D-A（一次性 Work 绑定核心）：增量 migration**
+
+- 新增 `20261110100000_c1b_d_a_work_binding_core`，不改已验收历史迁移；
+- 空库为 **23 migrations / 30 表 / 29 触发器 / 88 CHECK**；
+- 新增 append-only 表 `novel_run_work_bindings`：
+
+```text
+id uuid primary key
+run_id uuid not null
+author_id uuid not null
+work_id uuid not null
+chapter_outline_artifact_id uuid not null
+chapter_outline_revision_no integer not null
+bound_at timestamptz not null default clock_timestamp()
+```
+
+- 唯一约束：`UNIQUE(run_id)`（一个 run 最多绑定一次）、`UNIQUE(work_id)`
+  （一个 Work 最多由一个规划 run 初始化）、`UNIQUE(run_id, author_id)`；
+  `CHECK (chapter_outline_revision_no >= 1)`；
+- 复合外键（全部 `ON DELETE RESTRICT ON UPDATE CASCADE`）：
+  `(run_id, author_id) → novel_runs(id, author_id)`；
+  `(work_id, author_id) → works(id, author_id)`（复用 C1-A 已有的
+  `works_id_author_id_key`，不新增 Work 列）；
+  `(chapter_outline_artifact_id, run_id, author_id) → novel_artifacts(id, run_id, author_id)`；
+  `(chapter_outline_artifact_id, chapter_outline_revision_no) →
+  novel_artifact_revisions(artifact_id, revision_no)`；
+  `author_id → users(id)`；
+- INSERT guard `novel_run_work_bindings_insert_guard`：artifact 必须存在、
+  属于同一 run / author、`artifact_type='chapter_outline'`、`status='approved'`、
+  `chapter_outline_revision_no = current_revision`，且该 revision 的
+  `schema_version='chapter_outline@1.0.0'`、`source_agent='novel.outline.chapter'`，
+  否则 `restrict_violation`；
+- `novel_run_work_bindings_immutable` 触发器：UPDATE / DELETE 一律
+  `restrict_violation`（binding append-only）；
+- 不修改 `novel_runs.work_id`，不写 `novel_artifacts.work_id`，不创建 Work /
+  Chapter / Story Bible / 正式 Entity / 正文；
+- 绑定服务 `packages/workflow/src/novel/work-binding-service.ts`：
+  `bindNovelRunToWorkCore`（Work 级 advisory lock + 事务，锁序 run → work →
+  binding，事务内重读全部事实，同 run / 同 Work 幂等 `deduplicated=true`）、
+  `readNovelRunWorkBinding`、`readWorkBindingByRun`；
+- 稳定错误码：`NOVEL_RUN_NOT_FOUND` 404、`WORK_NOT_FOUND` 404、
+  `NOVEL_RUN_NOT_COMPLETED` 409、`NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` 409、
+  `NOVEL_RUN_ALREADY_BOUND` 409、`WORK_ALREADY_BOUND` 409、
+  `NOVEL_RUN_WORK_BINDING_CONFLICT` 409、`NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404；
+- 事实：`works` 表没有软删列，"软删 Work" 无法按字面实现；不存在 / 他人 /
+  无权限一律 `WORK_NOT_FOUND`。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

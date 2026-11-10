@@ -764,6 +764,16 @@ export {
 } from './novel/chapter-outline-service.js';
 
 export {
+  bindNovelRunToWorkCore,
+  readNovelRunWorkBinding,
+  readWorkBindingByRun,
+  type BindNovelRunToWorkInput,
+  type NovelRunWorkBindingView,
+  type ReadNovelRunWorkBindingInput,
+  type ReadWorkBindingByRunInput,
+} from './novel/work-binding-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHARACTERS,
   commitCharactersApproval,
   commitCharactersCandidate,
