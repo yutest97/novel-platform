@@ -79,11 +79,11 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-A 实现完成，待复审 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-A 首次复审不通过，REV-01 待修复 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
-| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 C-A revision 服务、后续 API 卡、后续 UI / E2E 卡；不把后端、API、界面塞进同一卡 | C-A 实现完成，待复审；API / UI 未开始 |
-| **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | 实现完成，待复审 |
+| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 C-A revision 服务、后续 API 卡、后续 UI / E2E 卡；不把后端、API、界面塞进同一卡 | C-A 首次复审不通过，REV-01 待修复；API / UI 未开始 |
+| **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | 首次复审不通过，REV-01 待修复 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -234,3 +234,4 @@
 | 2026-11-10 | C1-B-D-B 本地完成（未推送 / 待复审）：`story_bibles` / `story_bible_versions` / `story_bible_nodes` 三表 + 七类 revision 复合外键 / INSERT guard / append-only / parent 自引用 / `current_version` 延迟一致性；`projectStoryBibleV1`（Work 级 advisory lock、七类 approved 当前 revision 链校验、确定性节点与 digest、同 digest 幂等）与三个只读 reader；13 条真实 PostgreSQL 测试；全量 1804（workflow 848）、六段 E2E 227、空库 24 / 33 / 35 / 101、静态检查与 build 通过；两项灵敏度分别捕获 world → concept 依赖门禁与 node parent 复合外键。未做编辑 / v2 / Entity 写回 / 正文 / HTTP / UI，未推送 |
 | 2026-11-10 | C1-B-D-B 本地复审通过：三表约束、七类 approved current revision 快照、依赖链、规范化节点、parent 自引用、digest 幂等、并发初始化与 RepeatableRead 读取均成立；独立复核全量 1804、六段 E2E 227、空库 24 / 33 / 35 / 101、静态检查与 build 通过。下一步原 C1-B-D-C，后续拆分为 C1-B-D-C-A revision 服务 |
 | 2026-11-10 | C1-B-D-C-A 本地完成（未推送 / 待复审）：无 migration；`createStoryBibleRevision`（完整节点集、7 字段白名单、parent 悬空/自指/环校验、metadata ≤4096 bytes 与敏感键拒绝、expected fence、七类 source guard、继承 source、不含 versionNo 的规范化 digest、同 digest 幂等、append-only v2+）与 `listStoryBibleVersions`（versionNo 倒序、manifest 白名单）；15 条真实 PostgreSQL 测试；全量 1819（workflow 863）、六段 E2E 227、空库 24 / 33 / 35 / 101、静态检查与 build 通过；两项灵敏度分别捕获 expected fence 与 digest 规范排序。未做 HTTP API / DTO / client、UI / 历史列表 / diff / 撤销 / 恢复、Coordinator / Runtime、Entity / 正文、推送远端 |
+| 2026-11-10 | C1-B-D-C-A 首次本地复审不通过：主事务 / fence / source 继承 / append-only / 历史读取成立，但敏感 metadata 键变体（`accessToken` / `clientSecret` / `authorization`）被接受；`<svg/onload=...>` 绕过主动内容检查；现有 XSS 用例因提交单节点且 parent 悬空而可能被 parent 错误掩盖；已存在的 v1 CRLF 正文按当前节点原样重提会生成伪 v2 而非 dedup。复审已发出 REV-01 修复卡，API / UI 不得开始 |

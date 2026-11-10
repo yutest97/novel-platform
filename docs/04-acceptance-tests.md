@@ -1236,12 +1236,12 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-408 | revision 生成 | v1 基础上改标题 / 正文、删叶子、加根节点、改 ordinal → `versionNo=2`、`deduplicated=false`、`nodeCount` 正确、digest 为 64 位 hex；header `currentVersion=2`；v2 是完整节点副本 | `packages/workflow/test/novel-story-bible-service.test.ts` |
 | AT-WF-409 | 旧版本不可变 | 创建 v2 后 v1 manifest 与 v1 nodes 完全不变 | 同上 |
 | AT-WF-410 | 版本列表 | `listStoryBibleVersions` 严格返回 `[2, 1]`，只含 `storyBibleId / versionNo / sourceDigest / sources / createdAt`，不出现 node 正文 | 同上 |
-| AT-WF-411 | 幂等 | 同内容（含节点数组倒序）再次提交 → `deduplicated=true`、版本号 / digest / 行数不变 | 同上 |
+| AT-WF-411 | 幂等 | 同内容（含节点数组倒序）再次提交 → `deduplicated=true`、版本号 / digest / 行数不变。**首次复审不通过：已存在 v1 正文含 CRLF 时，读取后原样重提会生成伪 v2；由 REV-01 修复** | 同上 |
 | AT-WF-412 | 旧 expected | `expectedCurrentVersion=1` 而当前为 2 → `NOVEL_STORY_BIBLE_CONFLICT`，header / version / node 零写入 | 同上 |
 | AT-WF-413 | 输入校验 | 空 nodes、未知顶层字段、未知 node 字段 / type、重复 key、空 / 超长 key / title / body、非法 ordinal、非整数 expected → 统一 `VALIDATION_FAILED`，零写入 | 同上 |
 | AT-WF-414 | parent 语义 | 悬空 parent、自指、parent 环 → 统一 `VALIDATION_FAILED` | 同上 |
-| AT-WF-415 | metadata 安全 | 非 object、>4096 bytes、prompt / api_key / model / constructor 等键、含 script 的字符串 → 统一 `VALIDATION_FAILED` | 同上 |
-| AT-WF-416 | XSS 不回显 | title / body 中的 `<script>`、`<img onerror>`、`javascript:` 被拒绝，错误消息只含路径与固定原因，不回显原文 | 同上 |
+| AT-WF-415 | metadata 安全 | 非 object、>4096 bytes、prompt / api_key / model / constructor 等键、含 script 的字符串 → 统一 `VALIDATION_FAILED`。**首次复审不通过：`accessToken` / `clientSecret` / `authorization` 等变体被接受；由 REV-01 修复** | 同上 |
+| AT-WF-416 | XSS 不回显 | title / body 中的 `<script>`、`<img onerror>`、`javascript:` 被拒绝，错误消息只含路径与固定原因，不回显原文。**首次复审不通过：`<svg/onload=...>` 被接受；且原测试使用悬空 parent，无法证明是内容检查拦截；由 REV-01 修复** | 同上 |
 | AT-WF-417 | source 不可改 | 入参出现 `sources` 或 node `prompt` → `VALIDATION_FAILED`；成功 v2 的七类 sources 与 v1 完全一致 | 同上 |
 | AT-WF-418 | 鉴权 / 404 | 跨作者、不存在、畸形 storyBibleId（含 list）→ 统一 `NOVEL_STORY_BIBLE_NOT_FOUND` | 同上 |
 | AT-WF-419 | 并发 | 两个同 expected 并发 revision 只成功一个，另一个 `NOVEL_STORY_BIBLE_CONFLICT`；只新增一套 v2 节点 | 同上 |

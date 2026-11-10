@@ -16,8 +16,8 @@
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
-  C1-B-D-C-A 本地实现完成，待复审；
-  下一步 C1-B-D-C-B HTTP API（待拆卡）；
+  C1-B-D-C-A 首次复审不通过，REV-01 待修复；
+  下一步 C1-B-D-C-A-REV-01 敏感键、主动内容与 digest 规范化修复；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -907,7 +907,7 @@
   空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build 与
   whitespace check 全部通过。
 
-### C1-B-D-C-A：Story Bible revision 服务（本地实现完成，待复审）
+### C1-B-D-C-A：Story Bible revision 服务（首次复审不通过，REV-01 待修复）
 
 - 无 migration：复用 `story_bibles` / `story_bible_versions` /
   `story_bible_nodes`，空库仍 24 migrations / 33 表 / 35 触发器 / 101 CHECK；
@@ -942,6 +942,16 @@
 - 未做：HTTP API / decision / DTO / client、UI / 版本历史 / diff / 撤销 /
   恢复、Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter /
   正文、RAG / 图谱、新 migration、推送远端。
+- **首次复审不通过（2026-11-10）**：
+  - `metadata` 敏感键按“规范化后精确匹配”实现，实测 `accessToken` /
+    `clientSecret` / `authorization` 可写入并创建 revision；
+  - 主动内容正则实测接受 `<svg/onload=alert(1)>`；
+  - XSS 原测试只提交一个带悬空 parent 的节点，即使内容检查缺失也会被 parent
+    校验以同一 `VALIDATION_FAILED` 拦下，测试不能证明安全契约；
+  - 已存在 v1 正文含 CRLF 时，`readStoryBibleNodes` 原样重提会被输入规范化成 LF，
+    但 current nodes 重算 digest 未做同样规范化，实测生成伪 v2；
+  - 主事务、expected fence、source 继承、append-only、并发与历史读取成立；
+    上述四类必须由 REV-01 修复后才能进入 HTTP API。
 
 ---
 
@@ -1026,11 +1036,11 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-A 实现完成，待复审：一次性绑定与 v1 投影已完成，revision 服务已完成；HTTP API / UI 未开始 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-A 首次复审不通过，REV-01 待修复：revision 主流程成立，但敏感键 / 主动内容 / 等价换行幂等仍有缺口；HTTP API / UI 未开始 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
 | C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、后续 HTTP API、后续 UI / E2E 三张卡 |
-| C1-B-D-C-A | Story Bible revision 服务 | 实现完成，待复审：完整节点集 → append-only v2+；版本列表 / 历史读取；不接 HTTP API / UI / Entity |
+| C1-B-D-C-A | Story Bible revision 服务 | 首次复审不通过，REV-01 待修复：完整节点集 → append-only v2+；历史读取成立；敏感 metadata 键、主动内容与 CRLF digest 规范化待修 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1128,7 +1138,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-B` Story Bible revision HTTP API（待拆卡）；
+- 当前下一步：`C1-B-D-C-A-REV-01` 修复敏感 metadata 键、主动内容扫描与 CRLF digest；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1207,7 +1217,10 @@ C1-B-D-B 卡：
 C1-B-D-C 原卡：
 `docs/tasks/C1-B-D-C-story-bible-editor-history.md`（范围过大，已拆分并暂停执行）。
 C1-B-D-C-A 卡：
-`docs/tasks/C1-B-D-C-A-story-bible-revision-service.md`（实现完成，待复审）。
+`docs/tasks/C1-B-D-C-A-story-bible-revision-service.md`（首次复审不通过）。
+C1-B-D-C-A-REV-01 卡：
+`docs/tasks/C1-B-D-C-A-REV-01-revision-security-and-canonical-digest.md`
+（待修复）。
 
 当前下一步：
 
@@ -1218,11 +1231,11 @@ C1-B-D-C-A 卡：
   `story_bible_nodes` 三表、七类 approved 当前 revision 链校验、确定性节点与
   digest、同 digest 幂等与三个只读 reader；13 条真实 PostgreSQL 测试；
   全量 1804、空库 24 / 33 / 35 / 101；
-- `C1-B-D-C-A` 实现完成（待复审）：完整节点集 → append-only v2+、版本列表与
-  历史读取、expected fence、source guard、安全校验与 15 条新测试；
-  全量 1819（workflow 863）、空库 24 / 33 / 35 / 101；
-- 下一阶段：`C1-B-D-C-B` Story Bible revision HTTP API（待拆卡）；先只做
-  请求 / 响应 DTO、鉴权与错误码映射，UI / E2E 仍留给后续小卡；
+- `C1-B-D-C-A` 首次复审不通过：主事务、fence、source 继承、append-only 与
+  历史读取成立；但敏感 metadata 键变体、slash-delimited 主动内容与已存在 CRLF
+  正文的幂等比较失败；
+- 下一阶段：`C1-B-D-C-A-REV-01`；修复并通过复审后才进入
+  C1-B-D-C-B HTTP API；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -1946,6 +1959,17 @@ C1-B-B2-A 的灵敏度验证（两次）：
     改节点，并且要在提交时继续保证 `current_version = MAX(version_no)`。当前
     同 binding 只允许一个 digest，若后续上游合法变化，需要先明确“何时允许 v2”
     再放开 digest 冲突。
+69. （C1-B-D-C-A 复审失败，REV-01 待修复）敏感 metadata 键仅做规范化后精确
+    匹配，`accessToken` / `clientSecret` / `authorization` 等常见变体可绕过。
+    REV-01 必须改为命中 token / secret / authorization / private key 等语义族，
+    并补递归正反用例。
+70. （C1-B-D-C-A 复审失败，REV-01 待修复）主动内容检查接受
+    `<svg/onload=...>`，且原 XSS 测试使用悬空 parent，无法区分内容校验与
+    父子校验。REV-01 必须改用有效根节点，并覆盖 slash-delimited 事件属性、
+    大小写与 metadata 字符串。
+71. （C1-B-D-C-A 复审失败，REV-01 待修复）已存在 v1 body 含 CRLF 时，原样
+    重提会因只规范化输入、不规范化 current nodes 而生成伪 v2。REV-01 必须对
+    “输入节点”和“数据库当前节点”使用同一 canonical text，再比较 digest。
 
 ---
 
@@ -2138,6 +2162,12 @@ D-066 原 C1-B-D-C 因同时包含编辑服务、HTTP API 与作者界面，范�
       `expectedCurrentVersion`，服务校验节点类型 / key / parent / 文本安全并生成
       下一版本和新 digest；`current_version` 用版本 fence 推进。D-C-A 仍不写
       Entity / WorkSetting，不接 HTTP / UI；这些能力不得提前塞回本卡。
+D-067 C1-B-D-C-A 的 revision 安全与幂等按实际内容语义验收，不接受“错误码碰巧
+      相同”：敏感 metadata 键必须覆盖常见 token / secret / authorization /
+      private key 变体；主动内容必须拒绝 slash-delimited HTML 事件属性；digest
+      必须对输入节点和数据库当前节点应用同一 canonical text（至少 title trim
+      与 CRLF→LF），否则读取后原样重提不得制造伪版本。相关测试必须使用有效
+      parent 的根节点并验证零写入。
 ```
 
 ---
