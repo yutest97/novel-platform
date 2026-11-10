@@ -15,8 +15,8 @@
   C1-B-C-B 本地复审通过；C1-B-C-C 本地复审通过；
   C1-B-C-D 本地复审通过；
   C1-B-C-E 本地复审通过；
-  C1-B-D-A 本地复审通过；C1-B-D-B 本地完成（待复审）；
-  下一步 Story Bible 编辑 / v2 与页面（待 C1-B-D-B 复审后拆卡）；
+  C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
+  下一步 C1-B-D-C Story Bible 编辑版本历史核心；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -868,7 +868,7 @@
   空库 **23 / 30 / 29 / 88**、静态检查与 build 全部通过。唯一偏差是任务卡
   误设了仓库不存在的 Work 软删字段；现行“Work 不存在”语义与模型一致。
 
-### C1-B-D-B：Story Bible 初始投影核心（本地完成，待复审）
+### C1-B-D-B：Story Bible 初始投影核心（本地复审通过）
 
 - 新 migration `20261110110000_c1b_d_b_story_bible_projection_core`：
   `story_bibles`（每 Work / binding 一行）、append-only
@@ -900,6 +900,11 @@
   `DROP CONSTRAINT story_bible_nodes_parent_fkey` → 悬空 parent 用例失败；
 - 未做：编辑 / revision 历史 / v2、Entity / WorkSetting 写回、正文 / Chapter
   创建、Coordinator / HTTP API / UI、推送远端。
+- **Codex 本地复审通过（2026-11-10）**：三表约束、七类 approved 当前 revision
+  快照、逐层依赖链、规范化节点、parent 自引用、digest 幂等、并发初始化与
+  RepeatableRead 读取均成立；独立复核全量 **1804**、六段 E2E **227**、
+  空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build 与
+  whitespace check 全部通过。
 
 ---
 
@@ -984,9 +989,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-B 本地完成（待复审）：一次性绑定与 v1 投影已完成，编辑 / revision 历史 / v2 / UI 未完成 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C 待实现：一次性绑定与 v1 投影已完成，编辑 / revision 历史 / UI 未完成 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
-| C1-B-D-B | Story Bible 初始投影核心 | 本地完成（待复审）：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
+| C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
+| C1-B-D-C | Story Bible 编辑版本历史核心 | 待实现：完整节点集 → append-only v2+；版本列表 / 历史读取；不接 Entity 写回或 UI |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1159,19 +1165,20 @@ C1-B-C-E 卡：
 C1-B-D-A 卡：
 `docs/tasks/C1-B-D-A-work-binding-core.md`（本地复审通过）。
 C1-B-D-B 卡：
-`docs/tasks/C1-B-D-B-story-bible-projection-core.md`（本地完成，待复审）。
+`docs/tasks/C1-B-D-B-story-bible-projection-core.md`（本地复审通过）。
+C1-B-D-C 卡：
+`docs/tasks/C1-B-D-C-story-bible-editor-history.md`（待实现）。
 
 当前下一步：
 
 - `C1-B-D-A` 本地复审通过：append-only 一次性 Work 绑定、Work 级
   advisory lock、事务内重读、幂等 / 并发 / 零副作用与 16 条真实 PostgreSQL
   测试；全量 1791、空库 23 / 30 / 29 / 88；
-- `C1-B-D-B` 本地完成（待复审）：`story_bibles` / `story_bible_versions` /
+- `C1-B-D-B` 本地复审通过：`story_bibles` / `story_bible_versions` /
   `story_bible_nodes` 三表、七类 approved 当前 revision 链校验、确定性节点与
   digest、同 digest 幂等与三个只读 reader；13 条真实 PostgreSQL 测试；
   全量 1804、空库 24 / 33 / 35 / 101；
-- 下一阶段：`C1-B-D-B` 复审通过后再拆 Story Bible 编辑 / revision 历史 /
-  v2 / 页面卡；
+- 下一阶段：`C1-B-D-C` Story Bible 编辑版本历史核心；
 - 在后续卡之前不编辑 Story Bible、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2081,6 +2088,10 @@ D-065 C1-B-D-B 实现约定：`projectStoryBibleV1` 在事务外读取不可变 
       `NOVEL_STORY_BIBLE_CONFLICT`；`current_version = MAX(version_no)` 由延迟约束
       触发器在提交时兜底；三张表不写 Entity / WorkSetting / 正文，也不修改 binding
       与 `novel_artifacts.work_id`。
+D-066 C1-B-D-C Story Bible 编辑只创建新的 append-only version，不原地修改 v1：
+      作者提交完整节点集与 `expectedCurrentVersion`，服务校验节点类型 / key /
+      parent / 文本安全并生成下一版本和新 digest；`current_version` 用版本 fence
+      推进。该卡仍不写 Entity / WorkSetting、不接 HTTP / UI；作者编辑页面留后续卡。
 ```
 
 ---
