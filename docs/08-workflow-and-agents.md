@@ -4178,8 +4178,8 @@ scene / foreshadowing / question`。
 
 - 每层对象都拒绝未知 / 缺失字段，不使用 passthrough；
 - UUID：storyBibleId / bindingId / workId / authorId / artifactId / nodeId；
-- revisionNo / currentVersion / versionNo 安全正整数；ordinal / nodeCount
-  0..1,000,000；
+- revisionNo / currentVersion / versionNo 安全正整数；ordinal 0..1,000,000；
+  revision result 的 nodeCount 与 nodes 集合均为 1..1000（与 service 完整节点集一致）；
 - sourceDigest 64 位小写 hex；createdAt / updatedAt 可解析时间戳，原样保留
   ISO 字符串；
 - `sources` 恰为七类：concept / world / characters / plot / master_outline /
@@ -4210,18 +4210,22 @@ scene / foreshadowing / question`。
 - POST 请求体只含 `{ expectedCurrentVersion, nodes }`，每个 node 只序列化
   `nodeType / nodeKey / parentKey / ordinal / title / body / metadata`；
   不发送 authorId / storyBibleId / sources / versionNo / prompt / provider；
+- request 在去重、parent 命中、自指 / 环检测与序列化之前先按 service 规范化：
+  `nodeKey` / `parentKey` `trim()`，`title` / `body` 走
+  `canonicalStoryBibleText`（CRLF / CR → LF 后 trim）；本地可判定的重复 key、
+  悬空 / 自指 / 环一律 `VALIDATION_FAILED` 且不发 fetch；
 - POST 只接受 200 / 201；404 `NOVEL_STORY_BIBLE_NOT_FOUND`、409
   `NOVEL_STORY_BIBLE_CONFLICT`、400 `VALIDATION_FAILED` 原样保留；
 - 不写 localStorage / sessionStorage，不记录正文，body 不进 URL。
 
 **测试与回归**
 
-- `apps/web/test/novel-story-bible-client.test.ts` 21 条纯单测 / mock fetch；
-- web **682**、全量 **1868**、workflow 仍 **868**；六段 E2E **227**；
+- `apps/web/test/novel-story-bible-client.test.ts` 27 条纯单测 / mock fetch；
+- web **688**、全量 **1874**、workflow 仍 **868**；六段 E2E **227**；
 - 空库仍 **24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK**；
-- 灵敏度：移除 manifest 版本一致性检查 → 对应用例失败；绕过 request 白名单
-  多带 `authorId` / node 多带 `storyBibleId` → 请求体与“非法 request 不发
-  请求”用例失败；恢复后 21/21；
+- 灵敏度（REV-01 两项）：数量上限放宽回 0..1,000,000 → 2 条边界用例失败；
+  request 跳过 `nodeKey` / `parentKey` trim → canonical key 与重复 key 用例失败；
+  恢复后 27/27；
 - 未做：Story Bible 页面 / 编辑器 / 版本历史 UI；浏览器 E2E；自动 revision /
   自动采纳 / 后台重写；decision / Coordinator / Runtime / ToolWorkflow；
   Entity / WorkSetting / Chapter / 正文；RAG / 图谱；新 migration。
@@ -4235,3 +4239,17 @@ scene / foreshadowing / question`。
 - request builder 的 `nodeKey` / `parentKey` 未按 service 先 trim：
   合法 `" premise "` + child parent `"premise"` 被本地误拒绝；
 - 发 `C1-B-D-C-D-REV-01`，统一 1..1000 边界与 canonical key/text；UI 暂缓。
+
+**REV-01 本地实现（2026-11-11，待复审）**
+
+- revision result `nodeCount` 与 nodes response 的 `nodes` 集合严格 1..1000：
+  响应侧空 / 1001 → `ApiError('INTERNAL_ERROR', status)`；本地 request 侧
+  空 / 1001 → `VALIDATION_FAILED` 且不发 fetch；
+- 新增 `canonicalStoryBibleText(value)`（CRLF / CR → LF 后 trim），与 service
+  `canonicalText` 一致；request 在去重、parent 命中、自指、环检测与序列化之前
+  先 `trim()` `nodeKey` / `parentKey`、canonical `title` / `body`；成功请求只发
+  canonical 后的 7 字段；metadata 规则仍交 API 服务；
+- 新增 6 条用例：nodes / nodeCount 边界、`" premise "` + parent `"premise"`、
+  trim 后重复 key、trim 后悬空 / 自指 / 环、title/body CRLF canonical；
+- 回归：web 688、全量 1874、workflow 868、六段 E2E 227、
+  空库 24 / 33 / 35 / 101、静态检查与 build 通过。

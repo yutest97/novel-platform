@@ -17,8 +17,8 @@
   C1-B-C-E 本地复审通过；
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
   C1-B-D-C-A-REV-01、C1-B-D-C-B、C1-B-D-C-C-REV-01 本地复审通过；
-  C1-B-D-C-D 首次复审不通过，REV-01 待修复；
-  下一步 C1-B-D-C-D-REV-01；UI / E2E 暂缓
+  C1-B-D-C-D 首次复审不通过；C1-B-D-C-D-REV-01 本地实现完成待复审；
+  下一步 C1-B-D-C-D-REV-01 复审；UI / E2E 暂缓
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1098,6 +1098,27 @@
   - request builder 未按 service trim `nodeKey/parentKey`；合法
     `" premise "` + child `"premise"` 被本地误拒绝；
   - 发 `C1-B-D-C-D-REV-01` 统一节点数量边界与 canonical key/text；UI 暂缓。
+- **REV-01 本地实现（2026-11-11，待复审）**：
+  - `STORY_BIBLE_LIMITS.nodeCount` 改为 1,000；revision result `nodeCount` 与
+    nodes response 的 `nodes` 数组均严格 1..1000；空集合 / 1001 个节点在响应侧
+    收敛 `INTERNAL_ERROR`，本地 request 侧 `VALIDATION_FAILED` 且不发 fetch；
+  - 新增 `canonicalStoryBibleText(value)`：CRLF / CR → LF 后 trim，与服务端
+    `canonicalText` 一致；revision request 在去重、parent 命中、自指、环检测与
+    序列化之前先 trim `nodeKey` / `parentKey`、canonical `title` / `body`，
+    成功请求只发送 canonical 后的 7 字段；metadata 规则仍交 API 服务；
+  - `novel-story-bible-client.test.ts` 21 → **27** 条：新增 nodes / nodeCount
+    边界、`" premise "` + parent `"premise"`、trim 后重复 key、trim 后悬空 /
+    自指 / 环、title/body CRLF canonical；
+  - web **688**、全量 **1874**（15 / 10 / 95 / 132 / 868 / 688 / 66）、
+    workflow 仍 **868**；六段 E2E **227**；空库仍
+    24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK；
+  - 灵敏度：① revision result / nodes 上限放宽回 0..1,000,000 → 2 条数量边界
+    用例失败；② request 跳过 `nodeKey` / `parentKey` trim → canonical key 与
+    重复 key 用例失败；恢复后 27/27 全绿；
+  - 未做：Story Bible 页面 / 编辑器 / 版本历史 UI；浏览器 E2E；API / service /
+    DB 改动；自动 revision / 自动采纳 / 后台重写；decision / Coordinator /
+    Runtime / ToolWorkflow；Entity / WorkSetting / Chapter / 正文；
+    RAG / 图谱；新 migration；推送远端。
 
 ---
 
@@ -1182,14 +1203,14 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-D 首次复审不通过；REV-01 待修复；UI 暂缓 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-D 首次复审不通过；REV-01 本地实现完成待复审；UI 暂缓 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、UI / E2E；client REV-01 待修复 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、UI / E2E；client REV-01 本地实现完成待复审 |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
-| C1-B-D-C-D | Story Bible web client | 首次复审不通过，REV-01 待修复：nodeCount / nodes 数量边界与 request canonical key 不一致 |
+| C1-B-D-C-D | Story Bible web client | 首次复审不通过；REV-01 本地实现完成待复审：nodeCount / nodes 1..1000 与 request canonical key/text 已对齐服务端；web 688 / 全量 1874 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1287,7 +1308,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-D-REV-01` 修正 client 数量边界与 canonical key/text；
+- 当前下一步：`C1-B-D-C-D-REV-01` 已本地实现（数量边界与 canonical key/text），
+  等待复审；复审通过后才进入 Story Bible UI；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1379,7 +1401,7 @@ C1-B-D-C-C-REV-01 卡：
 C1-B-D-C-D 卡：
 `docs/tasks/C1-B-D-C-D-story-bible-client-parser.md`（首次复审不通过）。
 C1-B-D-C-D-REV-01 卡：
-`docs/tasks/C1-B-D-C-D-REV-01-client-contract-normalization.md`（待修复）。
+`docs/tasks/C1-B-D-C-D-REV-01-client-contract-normalization.md`（本地实现完成待复审）。
 
 当前下一步：
 
@@ -2169,10 +2191,13 @@ C1-B-D-C-D 完成后的当前数字：
     并补 CJK 正例、96MiB+1 与畸形 Content-Length 负例；已复审通过并关闭。~~
 75. （C1-B-D-C-D）Story Bible API 已完成，但 web client 尚未复审通过；页面不得
     直接消费 `unknown` JSON。C1-B-D-C-D 已补齐 10 个严格 DTO、7 个 parser、
-    4 个 GET 与 1 个 POST，但仍有节点数量边界与 request canonical key 问题。
-76. （C1-B-D-C-D 复审失败，REV-01 待修复）revision result / nodes response
-    未按服务端完整节点集 1..1000 约束；request builder 未按 service trim
-    `nodeKey` / `parentKey`，导致合法首尾空格 key 被本地误拒绝。
+    4 个 GET 与 1 个 POST；节点数量边界与 request canonical key 问题已由 REV-01
+    本地修复，待复审。
+76. （C1-B-D-C-D 复审失败，REV-01 本地实现待复审）revision result / nodes
+    response 未按服务端完整节点集 1..1000 约束；request builder 未按 service trim
+    `nodeKey` / `parentKey`，导致合法首尾空格 key 被本地误拒绝。REV-01 已在本地
+    改为 1..1000 并按 service 先 trim / canonical 再校验、去重与序列化；待复审
+    通过后关闭。
 
 ---
 

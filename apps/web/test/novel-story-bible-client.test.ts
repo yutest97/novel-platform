@@ -342,6 +342,26 @@ describe('parseStoryBibleNode 与 parseStoryBibleNodes', () => {
     ).toThrow();
     expect(() => parseStoryBibleNodes({ ...nodesPayload(), nodes: 'none' })).toThrow();
   });
+
+  it('nodes response 只接受 1..1000 个节点', () => {
+    expect(() => parseStoryBibleNodes(nodesPayload({ nodes: [] }))).toThrow();
+
+    const buildNodes = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        nodePayload({
+          nodeId: `00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
+          nodeKey: `n-${index + 1}`,
+          ordinal: index,
+          title: `节点 ${index + 1}`,
+          body: `正文 ${index + 1}`,
+        }),
+      );
+
+    expect(parseStoryBibleNodes(nodesPayload({ nodes: buildNodes(1_000) })).nodes).toHaveLength(
+      1_000,
+    );
+    expect(() => parseStoryBibleNodes(nodesPayload({ nodes: buildNodes(1_001) }))).toThrow();
+  });
 });
 
 describe('parseStoryBibleRevisionResult', () => {
@@ -353,6 +373,19 @@ describe('parseStoryBibleRevisionResult', () => {
       parseStoryBibleRevisionResult(revisionResultPayload({ deduplicated: 'false' })),
     ).toThrow();
     expect(() => parseStoryBibleRevisionResult(revisionResultPayload({ nodeCount: -1 }))).toThrow();
+  });
+
+  it('nodeCount 只接受 1..1000', () => {
+    expect(parseStoryBibleRevisionResult(revisionResultPayload({ nodeCount: 1 })).nodeCount).toBe(
+      1,
+    );
+    expect(
+      parseStoryBibleRevisionResult(revisionResultPayload({ nodeCount: 1_000 })).nodeCount,
+    ).toBe(1_000);
+    expect(() => parseStoryBibleRevisionResult(revisionResultPayload({ nodeCount: 0 }))).toThrow();
+    expect(() =>
+      parseStoryBibleRevisionResult(revisionResultPayload({ nodeCount: 1_001 })),
+    ).toThrow();
   });
 });
 
@@ -497,6 +530,157 @@ describe('saveStoryBibleRevision 请求构造', () => {
     const result = await saveStoryBibleRevision(WORK_ID, revisionRequest());
     expect(result.deduplicated).toBe(true);
     expect(result.versionNo).toBe(2);
+  });
+
+  it('nodeKey / parentKey trim 后视为同一节点并发送 canonical key', async () => {
+    const fetchMock = stubFetch(201, revisionResultPayload());
+    await saveStoryBibleRevision(WORK_ID, {
+      expectedCurrentVersion: 2,
+      nodes: [
+        {
+          nodeType: 'concept',
+          nodeKey: ' premise ',
+          parentKey: null,
+          ordinal: 0,
+          title: '故事前提',
+          body: '被抹去名字的守灯人。',
+          metadata: { source: 'concept' },
+        },
+        {
+          nodeType: 'location',
+          nodeKey: 'harbor',
+          parentKey: 'premise',
+          ordinal: 1,
+          title: '旧港',
+          body: '封港前的旧港。',
+          metadata: {},
+        },
+      ],
+    });
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string,
+    ) as { nodes: Array<{ nodeKey: string; parentKey: string | null }> };
+    expect(body.nodes[0]?.nodeKey).toBe('premise');
+    expect(body.nodes[0]?.parentKey).toBeNull();
+    expect(body.nodes[1]?.parentKey).toBe('premise');
+  });
+
+  it('trim 后重复 nodeKey 本地拒绝且不发请求', async () => {
+    const fetchMock = stubFetch(201, revisionResultPayload());
+    const error = await capture(
+      saveStoryBibleRevision(WORK_ID, {
+        expectedCurrentVersion: 2,
+        nodes: [
+          {
+            nodeType: 'concept',
+            nodeKey: 'a',
+            parentKey: null,
+            ordinal: 0,
+            title: '甲',
+            body: '甲',
+            metadata: {},
+          },
+          {
+            nodeType: 'concept',
+            nodeKey: ' a ',
+            parentKey: null,
+            ordinal: 1,
+            title: '乙',
+            body: '乙',
+            metadata: {},
+          },
+        ],
+      }),
+    );
+    expect((error as ApiError).code).toBe('VALIDATION_FAILED');
+    expect((error as ApiError).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('trim 后悬空 parent / 自指 / 环本地拒绝且不发请求', async () => {
+    const cases: StoryBibleRevisionRequest[] = [
+      {
+        expectedCurrentVersion: 2,
+        nodes: [
+          {
+            nodeType: 'location',
+            nodeKey: 'harbor',
+            parentKey: ' missing ',
+            ordinal: 0,
+            title: '旧港',
+            body: '旧港',
+            metadata: {},
+          },
+        ],
+      },
+      {
+        expectedCurrentVersion: 2,
+        nodes: [
+          {
+            nodeType: 'concept',
+            nodeKey: 'a',
+            parentKey: ' a ',
+            ordinal: 0,
+            title: '甲',
+            body: '甲',
+            metadata: {},
+          },
+        ],
+      },
+      {
+        expectedCurrentVersion: 2,
+        nodes: [
+          {
+            nodeType: 'concept',
+            nodeKey: 'a',
+            parentKey: ' b ',
+            ordinal: 0,
+            title: '甲',
+            body: '甲',
+            metadata: {},
+          },
+          {
+            nodeType: 'concept',
+            nodeKey: ' b ',
+            parentKey: 'a',
+            ordinal: 1,
+            title: '乙',
+            body: '乙',
+            metadata: {},
+          },
+        ],
+      },
+    ];
+
+    for (const request of cases) {
+      const fetchMock = stubFetch(201, revisionResultPayload());
+      const error = await capture(saveStoryBibleRevision(WORK_ID, request));
+      expect((error as ApiError).code).toBe('VALIDATION_FAILED');
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('title / body 发送前按 canonical text 统一换行与外层空白', async () => {
+    const fetchMock = stubFetch(201, revisionResultPayload());
+    await saveStoryBibleRevision(WORK_ID, {
+      expectedCurrentVersion: 2,
+      nodes: [
+        {
+          nodeType: 'concept',
+          nodeKey: 'premise',
+          parentKey: null,
+          ordinal: 0,
+          title: '  故事\r\n前提  ',
+          body: '  第一行\r\n第二行\r第三行  ',
+          metadata: {},
+        },
+      ],
+    });
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string,
+    ) as { nodes: Array<{ title: string; body: string }> };
+    expect(body.nodes[0]?.title).toBe('故事\n前提');
+    expect(body.nodes[0]?.body).toBe('第一行\n第二行\n第三行');
   });
 
   it('本地非法 workId / versionNo 不发请求', async () => {

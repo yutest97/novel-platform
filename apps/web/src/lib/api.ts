@@ -4181,7 +4181,7 @@ const STORY_BIBLE_LIMITS = {
   title: 200,
   body: 20_000,
   ordinal: 1_000_000,
-  nodeCount: 1_000_000,
+  nodeCount: 1_000,
 } as const;
 
 class StoryBiblePayloadError extends Error {
@@ -4390,7 +4390,7 @@ export function parseStoryBibleNode(value: unknown): StoryBibleNode {
 export function parseStoryBibleNodes(value: unknown): StoryBibleNodes {
   const raw = storyBibleObject(value, ['storyBibleId', 'versionNo', 'sourceDigest', 'nodes']);
   const list = raw['nodes'];
-  if (!Array.isArray(list)) {
+  if (!Array.isArray(list) || list.length < 1 || list.length > STORY_BIBLE_LIMITS.nodes) {
     storyBibleFail();
   }
   const nodes = list.map((item) => parseStoryBibleNode(item));
@@ -4446,7 +4446,7 @@ export function parseStoryBibleRevisionResult(value: unknown): StoryBibleRevisio
     storyBibleId: storyBibleUuid(raw['storyBibleId']),
     versionNo: storyBibleInteger(raw['versionNo'], 1, Number.MAX_SAFE_INTEGER),
     sourceDigest: storyBibleDigest(raw['sourceDigest']),
-    nodeCount: storyBibleInteger(raw['nodeCount'], 0, STORY_BIBLE_LIMITS.nodeCount),
+    nodeCount: storyBibleInteger(raw['nodeCount'], 1, STORY_BIBLE_LIMITS.nodeCount),
     deduplicated: raw['deduplicated'],
   };
 }
@@ -4466,6 +4466,11 @@ function assertStoryBibleVersionNo(versionNo: number): void {
   if (typeof versionNo !== 'number' || !Number.isSafeInteger(versionNo) || versionNo < 1) {
     storyBibleValidationFailed();
   }
+}
+
+/** 与服务端 `canonicalText` 一致：CRLF / CR → LF，再 trim。 */
+function canonicalStoryBibleText(value: string): string {
+  return value.replace(/\r\n?/g, '\n').trim();
 }
 
 /**
@@ -4509,19 +4514,23 @@ function normalizeStoryBibleRevisionRequest(request: StoryBibleRevisionRequest):
     ) {
       storyBibleValidationFailed();
     }
-    const nodeKey = record['nodeKey'];
+    const nodeKeyRaw = record['nodeKey'];
+    if (typeof nodeKeyRaw !== 'string') {
+      storyBibleValidationFailed();
+    }
+    const nodeKey = nodeKeyRaw.trim();
+    if (nodeKey.length < 1 || nodeKey.length > STORY_BIBLE_LIMITS.nodeKey) {
+      storyBibleValidationFailed();
+    }
+    const parentKeyRaw = record['parentKey'];
+    if (parentKeyRaw !== null && typeof parentKeyRaw !== 'string') {
+      storyBibleValidationFailed();
+    }
+    const parentKey = parentKeyRaw === null ? null : parentKeyRaw.trim();
     if (
-      typeof nodeKey !== 'string' ||
-      nodeKey.trim().length < 1 ||
-      nodeKey.trim().length > STORY_BIBLE_LIMITS.nodeKey
+      parentKey !== null &&
+      (parentKey.length < 1 || parentKey.length > STORY_BIBLE_LIMITS.nodeKey)
     ) {
-      storyBibleValidationFailed();
-    }
-    const parentKey = record['parentKey'];
-    if (parentKey !== null && (typeof parentKey !== 'string' || parentKey.trim().length < 1)) {
-      storyBibleValidationFailed();
-    }
-    if (typeof parentKey === 'string' && parentKey.trim().length > STORY_BIBLE_LIMITS.nodeKey) {
       storyBibleValidationFailed();
     }
     const ordinal = record['ordinal'];
@@ -4533,20 +4542,20 @@ function normalizeStoryBibleRevisionRequest(request: StoryBibleRevisionRequest):
     ) {
       storyBibleValidationFailed();
     }
-    const title = record['title'];
-    if (
-      typeof title !== 'string' ||
-      title.trim().length < 1 ||
-      title.trim().length > STORY_BIBLE_LIMITS.title
-    ) {
+    const titleRaw = record['title'];
+    if (typeof titleRaw !== 'string') {
       storyBibleValidationFailed();
     }
-    const body = record['body'];
-    if (
-      typeof body !== 'string' ||
-      body.trim().length < 1 ||
-      body.trim().length > STORY_BIBLE_LIMITS.body
-    ) {
+    const title = canonicalStoryBibleText(titleRaw);
+    if (title.length < 1 || title.length > STORY_BIBLE_LIMITS.title) {
+      storyBibleValidationFailed();
+    }
+    const bodyRaw = record['body'];
+    if (typeof bodyRaw !== 'string') {
+      storyBibleValidationFailed();
+    }
+    const body = canonicalStoryBibleText(bodyRaw);
+    if (body.length < 1 || body.length > STORY_BIBLE_LIMITS.body) {
       storyBibleValidationFailed();
     }
     const metadata = record['metadata'];
@@ -4556,7 +4565,7 @@ function normalizeStoryBibleRevisionRequest(request: StoryBibleRevisionRequest):
     return {
       nodeType: nodeType as StoryBibleNodeType,
       nodeKey,
-      parentKey: parentKey === null ? null : parentKey,
+      parentKey,
       ordinal,
       title,
       body,
