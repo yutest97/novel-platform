@@ -644,6 +644,59 @@ export {
 } from './novel/master-outline-service.js';
 
 export {
+  MAX_VOLUME_OUTLINE_CHARACTER_KEYS,
+  MAX_VOLUME_OUTLINE_FOCUS_CHARS,
+  MAX_VOLUME_OUTLINE_OPEN_QUESTIONS,
+  MAX_VOLUME_OUTLINE_REQUEST_CHARS,
+  MAX_VOLUME_OUTLINE_VOLUMES,
+  MIN_VOLUME_OUTLINE_VOLUMES,
+  NOVEL_VOLUME_OUTLINE_AGENT,
+  NOVEL_VOLUME_OUTLINE_INPUT_SCHEMA,
+  NOVEL_VOLUME_OUTLINE_OUTPUT_SCHEMA,
+  NOVEL_VOLUME_OUTLINE_SCHEMA_VERSION,
+  NOVEL_VOLUME_OUTLINE_TOOL_NAME,
+  runNovelVolumeOutline,
+  validateNovelVolumeOutlineOutput,
+  type NovelVolumeOutlineInput,
+  type NovelVolumeOutlineIssue,
+  type NovelVolumeOutlineOutput,
+  type NovelVolumeOutlineSourceRevision,
+  type NovelVolumeOutlineSourceRevisions,
+  type NovelVolumeOutlineVolume,
+} from './novel/volume-outline-agent.js';
+
+export {
+  NOVEL_VOLUME_OUTLINE_MOCK_CHARACTER_KEYS,
+  NOVEL_VOLUME_OUTLINE_MOCK_OUTPUT,
+  buildNovelVolumeOutlineMockOutput,
+  createNovelVolumeOutlineMockProvider,
+  type NovelVolumeOutlineMockOptions,
+} from './novel/volume-outline-mock.js';
+
+export {
+  NOVEL_ARTIFACT_TYPE_VOLUME_OUTLINE,
+  commitVolumeOutlineApproval,
+  commitVolumeOutlineCandidate,
+  createVolumeOutlineCandidate,
+  decideVolumeOutlineArtifact,
+  decideVolumeOutlineArtifactInTx,
+  prepareVolumeOutlineCandidate,
+  readVolumeOutlineArtifact,
+  readVolumeOutlineArtifactByRun,
+  requestVolumeOutlineApproval,
+  type CommitVolumeOutlineCandidateInput,
+  type CreateVolumeOutlineCandidateInput,
+  type CreateVolumeOutlineCandidateResult,
+  type DecideVolumeOutlineArtifactInput,
+  type DecideVolumeOutlineArtifactTxInput,
+  type NovelVolumeOutlineArtifactView,
+  type PreparedVolumeOutlineCandidate,
+  type RequestVolumeOutlineApprovalInput,
+  type VolumeOutlineApprovalResult,
+  type VolumeOutlineDecisionResult,
+} from './novel/volume-outline-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHARACTERS,
   commitCharactersApproval,
   commitCharactersCandidate,

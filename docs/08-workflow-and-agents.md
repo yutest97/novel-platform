@@ -3514,6 +3514,76 @@ finish           → finish
   脱敏遥测，不写 artifact / step / run；
 - 仅 `novel-mock-provider.ts` 增加 Master Outline Agent 身份分派；
   `artifact-approval.ts` 与既有 HTTP decision route 继续只支持
-  concept / world / characters / plot，master_outline 接入留给 C1-B-C-B；
+  concept / world / characters / plot，master_outline / volume_outline 的
+  generic approval 与 HTTP 接入留给后续 Runtime 卡；
 - 不创建 Work（`workId` 恒 NULL），不写正式 Entity，不生成分卷 / 章节 /
   逐章大纲 / Story Bible，不接 Coordinator / ToolWorkflow / API / UI。
+
+### 36.21 C1-B-C-B：Volume Outline artifact、Agent 与服务层
+
+> 实现位置：`packages/workflow/src/novel/volume-outline-agent.ts` /
+> `volume-outline-mock.ts` / `volume-outline-service.ts`；
+> 迁移 `20261109093000_c1b_c_b_volume_outline_artifact`；
+> 测试 `packages/workflow/test/novel-volume-outline-agent.test.ts` 与
+> `novel-volume-outline-service.test.ts`。
+> 只做候选域 / Agent / Mock / 内部服务；**不接 Coordinator / allowedTools /
+> ToolWorkflow / Runtime / HTTP / UI / 新 E2E，不创建 Work，不生成 Chapter
+> Outline / 逐章场景表 / Story Bible。**
+
+**Agent 契约**
+
+- `novel.outline.volume`、`promptVersion 1.0.0`、schema
+  `volume_outline@1.0.0`、Runtime 工具名 `outline.volume.generate`
+  （本卡**不注册**到 allowedTools / Coordinator / ToolWorkflow）；
+- 输入只含 `requestText`（≤2000）、`authorFocus`（≤2000，可空）与
+  `sourceRevisions`：concept / world / characters / plot / master_outline
+  五类 approved 当前 revision 的安全内容；直接复用既有强类型，不重定义近似类型；
+- 输出严格：`overview`（1..600）/ `volumes`（1..12，`ordinal / title(≤80) /
+  purpose(≤300) / coreConflict / escalation / climax / outcome(≤400) /
+  characterKeys`）/ `openQuestions`（0..6，≤300）；
+- 代码侧语义校验：ordinal 从 1 连续、`volumes.title` 去重、卷内
+  `characterKeys` 去重且必须命中 **approved Characters** 的真实 key、
+  openQuestions 去重、全部文本 trim 非空；
+- 危险文本拒绝：HTML、Markdown、代码围栏、SQL、Prisma、路径、shell、tool 名、
+  prompt / provider / model、数据库写入意图、正文片段、章节场景表、逐章计划、
+  Chapter Outline、Story Bible；错误只报告路径与固定原因，不回显输入或原始输出；
+  失败调用仍保留 Provider 已返回的安全 usage 元数据。
+
+**Mock**
+
+- `createNovelVolumeOutlineMockProvider` 输出固定 3 个连续卷，每卷至少引用
+  一个 approved Characters 的真实 key；
+- 只引用 `characterKey`，不复制上游正文、作者请求或 focus；缺省 key 使用固定
+  三个 mock key；组合 `createNovelMockProvider` 按 `你是 novel.outline.volume`
+  分派，未知 Agent 仍返回 `MODEL_INVALID_RESPONSE`。
+
+**服务层**
+
+- prepare：校验 provider / focus / run 归属 / active 状态 / artifact 非
+  approved / pending_approval / `sourceStepId`，再读取 **approved master_outline
+  当前 revision**，并沿 approved revision 重新校验 plot → characters → world →
+  concept；任一断点统一 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`；模型调用后立即写
+  `call_kind='tool'` 脱敏遥测；
+- commit：同一事务锁定 run + artifact，复核状态 / `state_version` /
+  `current_revision` / artifact snapshot / master_outline artifactId +
+  revisionNo；同内容幂等返回 `deduplicated=true`；新内容首次 revision 1、
+  退回后 revision N+1，且 volume_outline revision 只钉 approved master_outline
+  artifact id / revisionNo；
+- approved 为终态，不允许继续生成；rejected 后允许下一 revision；
+- `requestVolumeOutlineApproval` / `decideVolumeOutlineArtifact`：复用通用
+  artifact 的状态与事务语义，但本卡**不接入** `artifact-approval.ts` / 既有 HTTP
+  decision 分派；同决定幂等、不同决定
+  `NOVEL_ARTIFACT_ALREADY_DECIDED`、旧 revision / 非 waiting stale、
+  `expectedVersion` 冲突；批准 / 退回与 run `queued` 同事务；
+- `readVolumeOutlineArtifact` / `readVolumeOutlineArtifactByRun`：typed reader
+  只接受 `artifact_type='volume_outline'` 且校验 `volume_outline@1.0.0` /
+  `novel.outline.volume`；异类型 id、随机 id、跨 run、跨作者统一 404；
+- 旧 Worker 晚返回：`state_version` + `current_revision` 双 fence，并复核
+  master_outline 依赖 id / revision；失败只保留脱敏遥测，不写 artifact /
+  step / run；
+- 仅 `novel-mock-provider.ts` 增加 Volume Outline Agent 身份分派；
+  `artifact-approval.ts` 与既有 HTTP decision route 继续只支持
+  concept / world / characters / plot；
+- 不创建 Work（`workId` 恒 NULL），不写正式 Entity，不生成 Chapter Outline /
+  逐章大纲 / 逐章场景表 / Story Bible，不接 Coordinator / ToolWorkflow /
+  Runtime / API / UI。
