@@ -1,16 +1,19 @@
 /**
- * Story Bible v1 初始投影核心（C1-B-D-B）。
+ * Story Bible 投影、revision 与只读核心（C1-B-D-B / C1-B-D-C-A / C1-B-D-C-B）。
  *
  * 边界：
  * - 只读一次性绑定 run 的七类 approved 当前 revision，投影为规范化 nodes；
  * - 只写 `story_bibles` / `story_bible_versions` / `story_bible_nodes`；
- * - 不编辑旧版本、不生成 v2、不接 Coordinator / HTTP / UI；
- * - 不写 `work_settings` / `entities` / `entity_attributes`，不创建 Chapter / 正文；
+ * - revision 只接受作者提交的完整节点集，append-only 写 version + 1；
+ * - 只读 reader 支持按 storyBibleId / Work 读取 manifest、版本列表与 nodes；
+ * - 不接 Coordinator / HTTP / UI，不写 `work_settings` / `entities` / `entity_attributes`，
+ *   不创建 Chapter / 正文；
  * - 不接受调用方传入 content / revision，来源只从数据库读取。
  *
  * 确定性：
  * - 节点 key / 排序 / metadata 全部由结构化候选字段机械生成；
- * - `source_digest` 使用规范 JSON（键排序）计算，同来源重复调用返回同一 v1。
+ * - `source_digest` 使用规范 JSON（键排序）计算，同来源重复调用返回同一 v1；
+ * - title / body 使用同一 canonical text（CRLF/CR → LF + trim）参与 digest。
  */
 
 import { AuthError } from '@novel/auth';
@@ -236,6 +239,12 @@ export interface ReadStoryBibleInput {
   readonly storyBibleId: string;
 }
 
+/** 按 Work 解析当前 Story Bible；不接受客户端自报 storyBibleId。 */
+export interface ReadStoryBibleByWorkInput {
+  readonly authorId: string;
+  readonly workId: string;
+}
+
 export interface ReadStoryBibleVersionInput extends ReadStoryBibleInput {
   readonly versionNo: number;
 }
@@ -328,6 +337,14 @@ function normalizeBindingId(value: unknown): string {
 }
 
 function normalizeStoryBibleId(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+  }
+  return value.toLowerCase();
+}
+
+/** Work 定位失败与"无 Story Bible"返回同一 404，避免探测作品是否存在。 */
+function normalizeWorkId(value: unknown): string {
   if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
     throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
   }
@@ -1882,6 +1899,45 @@ export async function readStoryBible(
     async (tx) => {
       const header = await tx.storyBible.findFirst({
         where: { id: storyBibleId, authorId: input.authorId },
+        select: HEADER_SELECT,
+      });
+      if (header === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      const version = await tx.storyBibleVersion.findUnique({
+        where: {
+          storyBibleId_versionNo: {
+            storyBibleId: header.id,
+            versionNo: header.currentVersion,
+          },
+        },
+        select: VERSION_SELECT,
+      });
+      if (version === null) {
+        throw new AuthError('NOVEL_STORY_BIBLE_NOT_FOUND');
+      }
+      return toManifestView(header, version);
+    },
+    { isolationLevel: 'RepeatableRead' },
+  );
+}
+
+/**
+ * 按 Work 读取当前 manifest（C1-B-D-C-B）。
+ *
+ * 只接受会话作者 id + 路径 workId；畸形 workId / 其他作者 / 无 Story Bible
+ * 统一 `NOVEL_STORY_BIBLE_NOT_FOUND`，不返回 nodes 或上游内容。
+ */
+export async function readStoryBibleByWork(
+  db: PrismaClient,
+  input: ReadStoryBibleByWorkInput,
+): Promise<StoryBibleManifestView> {
+  const workId = normalizeWorkId(input.workId);
+
+  return db.$transaction(
+    async (tx) => {
+      const header = await tx.storyBible.findFirst({
+        where: { workId, authorId: input.authorId },
         select: HEADER_SELECT,
       });
       if (header === null) {

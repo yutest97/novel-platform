@@ -1192,6 +1192,34 @@ created_at timestamptz not null default clock_timestamp()
   `NOVEL_STORY_BIBLE_CONFLICT` 409、
   `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 409；错误不回显节点正文或 metadata。
 
+**C1-B-D-C-B（Story Bible 只读 HTTP API）：无 migration**
+
+- 四个只读 GET（身份只来自会话 Cookie，不接受请求体 / query 自报作者）：
+  - `GET /api/works/:workId/story-bible` → 当前 manifest；
+  - `GET /api/works/:workId/story-bible/versions` → `{ versions }`，按
+    `versionNo` 倒序；
+  - `GET /api/works/:workId/story-bible/versions/:versionNo` → 指定版本 manifest；
+  - `GET /api/works/:workId/story-bible/nodes?versionNo=N` → 当前或指定版本 nodes；
+- DTO 白名单（不新增字段）：
+  - manifest：`storyBibleId / authorId / workId / bindingId / currentVersion /
+    createdAt / updatedAt / version`；
+  - version：`storyBibleId / versionNo / sourceDigest / sources / createdAt`，
+    `sources` 只含七类 `{ artifactId, revisionNo }`；
+  - nodes：`storyBibleId / versionNo / sourceDigest / nodes[]`，node 只含
+    `nodeId / nodeType / nodeKey / parentKey / ordinal / title / body /
+    metadata / createdAt`；
+  - 不返回 prompt / provider / model / 原始响应 / 租约 / run / step 内部字段；
+- 访问语义：
+  - 未登录 401，非作者（含管理员）403；
+  - `workId` 畸形、跨作者、Work 不存在、Work 无 Story Bible 统一
+    `NOVEL_STORY_BIBLE_NOT_FOUND` 404，错误体一致，避免探测作品存在性；
+  - `versionNo` 必须是 `^[1-9][0-9]*$`，畸形值 `VALIDATION_FAILED` 400；
+    合法但不存在的版本与跨作者一致返回 404；
+  - `nodes` query 只接受 `versionNo`，未知 key `VALIDATION_FAILED` 400；
+  - 所有响应 `Cache-Control: no-store`；
+- 读取零写入：不修改 header / version / node / artifact / run，不生成 revision；
+- 不提供 revision POST、decision、diff、撤销 / 恢复、UI 或 client。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

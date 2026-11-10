@@ -4013,3 +4013,29 @@ finish           → finish
 - 主事务、expected fence、source 继承、并发、append-only、历史读取和
   零业务副作用未回归；
 - 下一阶段只接只读 HTTP API；revision POST、UI / E2E 继续分开。
+
+#### 36.27.2 C1-B-D-C-B：Story Bible 只读 HTTP API
+
+> 实现位置：`apps/web/app/api/works/[id]/story-bible/**`，测试
+> `apps/web/test/story-bible-read-api.test.ts`。无 migration，不接 UI / client。
+
+**服务与路由边界**
+
+- 新增 `readStoryBibleByWork(db, { authorId, workId })`：`workId` 畸形 / 跨作者 /
+  Work 不存在 / Work 无 Story Bible 统一 `NOVEL_STORY_BIBLE_NOT_FOUND`；
+  内部按 `workId + authorId` 读取 header 与 current version，返回与
+  `readStoryBible` 相同的 manifest 白名单；
+- 4 个只读 GET 路由：
+  - `GET /api/works/:workId/story-bible` 当前 manifest；
+  - `GET /api/works/:workId/story-bible/versions` 版本 manifest 列表；
+  - `GET /api/works/:workId/story-bible/versions/[versionNo]` 指定版本 manifest；
+  - `GET /api/works/:workId/story-bible/nodes` 当前 / 指定版本 nodes；
+- 路由只做参数校验与 DTO 透传：
+  - `versionNo` 必须 `^[1-9][0-9]*$`，畸形值 `VALIDATION_FAILED` 400；
+    合法但不存在 → 404；
+  - `nodes` query 只接受 `versionNo`，未知 key → 400；
+  - 401 / 403 / 统一 404 与既有作品接口一致，全部 `no-store`；
+- 响应只含 manifest / version / nodes 白名单字段，不含 prompt / provider /
+  model / 原始响应 / 租约 / run 内部字段；
+- 只有 GET：不提供 revision POST、decision、diff、撤销 / 恢复、UI 或 client；
+- 读取零写入：不改 header / version / node / artifact / run。
