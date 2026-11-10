@@ -75,7 +75,7 @@
 | **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-C 待实现 |
 | **C1-B-C-A** | Master Outline artifact 与 Agent | 全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | REV-01 本地复审通过 |
-| **C1-B-C-B** | Volume Outline artifact 与 Agent | 分卷结构候选、approved Master Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地完成（未推送 / 待复审） |
+| **C1-B-C-B** | Volume Outline artifact 与 Agent | 分卷结构候选、approved Master Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 待实现 |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
@@ -216,3 +216,4 @@
 | 2026-11-09 | C1-B-C-A-REV-01 本地完成（未推送 / 待复审）：撤回 `artifact-approval.ts` 的 master_outline 分派，HTTP decision route 仍只支持 concept / world / characters / plot；direct service 与四个审批函数保留；新增 2 条边界测试证明通用审批 / decision 对 master_outline 返回 404 且零副作用；workflow 716、全量 1631、五段 E2E 210、空库 20 / 29 / 27 / 87、静态检查与 build 通过。下一步等待 REV-01 复审 |
 | 2026-11-09 | C1-B-C-A-REV-01 本地复审通过：generic approval / HTTP decision 已恢复只支持四类，direct service 完整保留；两条边界测试证明 master_outline 走通用审批 / decision 均 404 且零副作用；独立复核 workflow 716、全量 1631、五段 E2E 210、空库 20 / 29 / 27 / 87、静态检查与 build 通过。下一步 C1-B-C-B Volume Outline artifact、Agent 与服务层 |
 | 2026-11-09 | C1-B-C-B 本地完成（未推送 / 待复审）：volume_outline artifact / `novel.outline.volume` / `volume_outline@1.0.0`、approved Master Outline 直接依赖与 approved 链二次校验、严格 Schema + 危险文本拒绝、确定性 Mock、服务层双 fence / 幂等 / 审批 / typed reader / 脱敏遥测；未改 `artifact-approval.ts`、未接 Coordinator / Runtime / HTTP / UI；空库 21 / 29 / 27 / 87。下一步等待本地复审 |
+| 2026-11-10 | C1-B-C-B 本地复审通过：volume_outline artifact、approved Master Outline 直接依赖、approved 全链二次校验、严格 Agent / Mock / direct service、typed reader 与 generic approval 边界均成立；独立复核 workflow 761、全量 1676、五段 E2E 210、空库 21 / 29 / 27 / 87、静态检查与 build 通过。下一步 C1-B-C-C Chapter Outline artifact 与 Agent |
