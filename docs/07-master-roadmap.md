@@ -73,10 +73,10 @@
 | **C1-B-B3-A** | Plot artifact 与 Agent | plot 候选域、`novel.plot`、approved Characters 依赖、Mock、服务层；不接 API/UI | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-B** | Plot Coordinator 与 API | Coordinator 1.4、`plot.generate`、四链动态 allowedTools、通用审批与 Plot GET API | 本地复审通过（未推送 / 未过远端 CI） |
 | **C1-B-B3-C** | Plot 候选 UI 与 E2E | 主线 / 转折 / 支线 / 伏笔展示、批准退回与浏览器闭环 | 本地复审通过（未推送 / 未过远端 CI） |
-| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-C 待实现 |
+| **C1-B-C** | 三级大纲 | 全书 / 分卷 / 章节大纲候选；未确认大纲不得驱动写作 | C1-B-C-C 本地复审通过 |
 | **C1-B-C-A** | Master Outline artifact 与 Agent | 全书结构候选、approved Plot 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | REV-01 本地复审通过 |
 | **C1-B-C-B** | Volume Outline artifact 与 Agent | 分卷结构候选、approved Master Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
-| **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 待实现 |
+| **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | 待 C1-B-C |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
@@ -217,3 +217,4 @@
 | 2026-11-09 | C1-B-C-A-REV-01 本地复审通过：generic approval / HTTP decision 已恢复只支持四类，direct service 完整保留；两条边界测试证明 master_outline 走通用审批 / decision 均 404 且零副作用；独立复核 workflow 716、全量 1631、五段 E2E 210、空库 20 / 29 / 27 / 87、静态检查与 build 通过。下一步 C1-B-C-B Volume Outline artifact、Agent 与服务层 |
 | 2026-11-09 | C1-B-C-B 本地完成（未推送 / 待复审）：volume_outline artifact / `novel.outline.volume` / `volume_outline@1.0.0`、approved Master Outline 直接依赖与 approved 链二次校验、严格 Schema + 危险文本拒绝、确定性 Mock、服务层双 fence / 幂等 / 审批 / typed reader / 脱敏遥测；未改 `artifact-approval.ts`、未接 Coordinator / Runtime / HTTP / UI；空库 21 / 29 / 27 / 87。下一步等待本地复审 |
 | 2026-11-10 | C1-B-C-B 本地复审通过：volume_outline artifact、approved Master Outline 直接依赖、approved 全链二次校验、严格 Agent / Mock / direct service、typed reader 与 generic approval 边界均成立；独立复核 workflow 761、全量 1676、五段 E2E 210、空库 21 / 29 / 27 / 87、静态检查与 build 通过。下一步 C1-B-C-C Chapter Outline artifact 与 Agent |
+| 2026-11-10 | C1-B-C-C 本地完成（未推送 / 待复审）：chapter_outline artifact / `novel.outline.chapter` / `chapter_outline@1.0.0`、approved Volume Outline 直接依赖与 approved 全链二次校验、严格 Schema（卷数 / ordinal / chapterNo 全书连续 / title 唯一 / scene ordinal / characterKey 白名单）+ 危险文本拒绝、确定性 Mock、服务层双 fence / 幂等 / 审批 / typed reader / 脱敏遥测；未改 `artifact-approval.ts`、未接 Coordinator / Runtime / HTTP / UI；空库 22 / 29 / 27 / 87。下一步等待本地复审 |

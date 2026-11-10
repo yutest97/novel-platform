@@ -960,6 +960,34 @@ draft → pending_approval → approved（终态）
   `volume_outline@1.0.0` / `novel.outline.volume`；异类型 id 统一
   `NOVEL_ARTIFACT_NOT_FOUND`。
 
+**C1-B-C-C（Chapter Outline artifact 与 Agent）：增量 migration**
+
+- 新增 `20261109100000_c1b_c_c_chapter_outline_artifact`，不改已验收历史迁移；
+- 空库为 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- `novel_artifacts_type_check` 扩展为
+  `concept | world | characters | plot | master_outline | volume_outline | chapter_outline`；
+- revision schema CHECK 扩展为
+  `concept@1.0.0 | world@1.0.0 | characters@1.0.0 | plot@1.0.0 |
+  master_outline@1.0.0 | volume_outline@1.0.0 | chapter_outline@1.0.0`；
+- `novel_artifact_revisions_guard` 增加 chapter_outline 分支：
+  - `chapter_outline → chapter_outline@1.0.0`，错误配对直接拒绝；
+  - chapter_outline revision 必须记录依赖，依赖必须是**同一 run / author、
+    已 approved、current_revision 匹配**的 volume_outline；
+  - chapter_outline revision 不允许直接依赖 concept / world / characters /
+    plot / master_outline / chapter_outline 自身；
+  - chapter_outline 对 Concept / World / Characters / Plot / Master Outline 的
+    间接依赖由 approved volume_outline revision 及其 approved 上游自身钉住，
+    数据库不复制整条依赖链；
+- 不放宽任何既有约束：`UNIQUE(run_id, artifact_type)`、append-only、
+  decision 一致性、`current_revision = MAX(revision_no)`、approved 终态、
+  run / author 复合外键；
+- `work_id`、`novel_agent_calls`、`novel_runs` 状态机均不新增列；
+- chapter_outline 的 `work_id` 仍为 NULL；不创建 Work / Chapter / 正文 /
+  Story Bible / 正式 Entity / 逐章场景表；
+- typed reader 查询条件必须限定 `artifact_type = 'chapter_outline'`，并校验
+  `chapter_outline@1.0.0` / `novel.outline.chapter`；异类型 id 统一
+  `NOVEL_ARTIFACT_NOT_FOUND`。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

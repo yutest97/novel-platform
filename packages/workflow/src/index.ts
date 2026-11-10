@@ -697,6 +697,65 @@ export {
 } from './novel/volume-outline-service.js';
 
 export {
+  MAX_CHAPTER_OUTLINE_CHAPTERS_PER_VOLUME,
+  MAX_CHAPTER_OUTLINE_CHAPTER_NO,
+  MAX_CHAPTER_OUTLINE_CHARACTER_KEYS,
+  MAX_CHAPTER_OUTLINE_FOCUS_CHARS,
+  MAX_CHAPTER_OUTLINE_FORESHADOWING,
+  MAX_CHAPTER_OUTLINE_OPEN_QUESTIONS,
+  MAX_CHAPTER_OUTLINE_REQUEST_CHARS,
+  MAX_CHAPTER_OUTLINE_SCENES,
+  MAX_CHAPTER_OUTLINE_VOLUMES,
+  NOVEL_CHAPTER_OUTLINE_AGENT,
+  NOVEL_CHAPTER_OUTLINE_INPUT_SCHEMA,
+  NOVEL_CHAPTER_OUTLINE_OUTPUT_SCHEMA,
+  NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION,
+  NOVEL_CHAPTER_OUTLINE_TOOL_NAME,
+  runNovelChapterOutline,
+  validateNovelChapterOutlineOutput,
+  type NovelChapterOutlineChapter,
+  type NovelChapterOutlineInput,
+  type NovelChapterOutlineIssue,
+  type NovelChapterOutlineOutput,
+  type NovelChapterOutlineScene,
+  type NovelChapterOutlineSourceRevision,
+  type NovelChapterOutlineSourceRevisions,
+  type NovelChapterOutlineVolume,
+} from './novel/chapter-outline-agent.js';
+
+export {
+  NOVEL_CHAPTER_OUTLINE_MOCK_CHARACTER_KEYS,
+  NOVEL_CHAPTER_OUTLINE_MOCK_OUTPUT,
+  NOVEL_CHAPTER_OUTLINE_MOCK_VOLUME_ORDINALS,
+  buildNovelChapterOutlineMockOutput,
+  createNovelChapterOutlineMockProvider,
+  type NovelChapterOutlineMockOptions,
+} from './novel/chapter-outline-mock.js';
+
+export {
+  NOVEL_ARTIFACT_TYPE_CHAPTER_OUTLINE,
+  commitChapterOutlineApproval,
+  commitChapterOutlineCandidate,
+  createChapterOutlineCandidate,
+  decideChapterOutlineArtifact,
+  decideChapterOutlineArtifactInTx,
+  prepareChapterOutlineCandidate,
+  readChapterOutlineArtifact,
+  readChapterOutlineArtifactByRun,
+  requestChapterOutlineApproval,
+  type ChapterOutlineApprovalResult,
+  type ChapterOutlineDecisionResult,
+  type CommitChapterOutlineCandidateInput,
+  type CreateChapterOutlineCandidateInput,
+  type CreateChapterOutlineCandidateResult,
+  type DecideChapterOutlineArtifactInput,
+  type DecideChapterOutlineArtifactTxInput,
+  type NovelChapterOutlineArtifactView,
+  type PreparedChapterOutlineCandidate,
+  type RequestChapterOutlineApprovalInput,
+} from './novel/chapter-outline-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHARACTERS,
   commitCharactersApproval,
   commitCharactersCandidate,

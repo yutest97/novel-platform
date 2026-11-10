@@ -1,9 +1,9 @@
 /**
- * C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B / C1-B-C-A / C1-B-C-B：
+ * C1-B-A2 / C1-B-B1-B1 / C1-B-B2-B / C1-B-B3-B / C1-B-C-A / C1-B-C-B / C1-B-C-C：
  * 单实例小说 Mock Provider。
  *
  * 同一个 Provider 同时承载 Coordinator / Concept / World / Characters / Plot /
- * Master Outline / Volume Outline 七个 Agent；
+ * Master Outline / Volume Outline / Chapter Outline 八个 Agent；
  * 分派依据是 **Agent 的 system prompt 身份标识**（请求内容），而不是调用次数或全局状态：
  * - 含 `novel.concept` → 返回严格 Schema 的 Concept 输出；
  * - 含 `novel.world` → 返回严格 Schema 的 World 输出；
@@ -11,14 +11,16 @@
  * - 含 `novel.plot` → 返回严格 Schema 的 Plot 输出；
  * - 含 `novel.outline.master` → 返回严格 Schema 的 Master Outline 输出；
  * - 含 `novel.outline.volume` → 返回严格 Schema 的 Volume Outline 输出；
+ * - 含 `novel.outline.chapter` → 返回严格 Schema 的 Chapter Outline 输出；
  * - 含 Coordinator 身份 → 返回 Coordinator 1.4 action。
  *
- * 七套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
+ * 八套输出都分别通过各自的严格 Schema / 语义校验；未知 Agent 直接失败，
  * 不会静默回落到某个默认输出。
  */
 
 import type { ModelJsonInput, ModelJsonResult, ModelProvider } from '../model-types.js';
 import { ModelProviderError } from '../model-types.js';
+import { createNovelChapterOutlineMockProvider } from './chapter-outline-mock.js';
 import { createNovelCharactersMockProvider } from './characters-mock.js';
 import { createNovelConceptMockProvider } from './concept-mock.js';
 import { createNovelCoordinatorMockProvider } from './coordinator-mock-provider.js';
@@ -37,6 +39,7 @@ function agentKindOf(
   | 'plot'
   | 'master_outline'
   | 'volume_outline'
+  | 'chapter_outline'
   | null {
   const system = input.messages
     .filter((message) => message.role === 'system')
@@ -59,6 +62,9 @@ function agentKindOf(
   }
   if (system.includes('你是 novel.outline.volume')) {
     return 'volume_outline';
+  }
+  if (system.includes('你是 novel.outline.chapter')) {
+    return 'chapter_outline';
   }
   if (system.includes('唯一语义调度中心')) {
     return 'coordinator';
@@ -85,6 +91,7 @@ export function createNovelMockProvider(options: NovelMockProviderOptions = {}):
   const plot = createNovelPlotMockProvider();
   const masterOutline = createNovelMasterOutlineMockProvider();
   const volumeOutline = createNovelVolumeOutlineMockProvider();
+  const chapterOutline = createNovelChapterOutlineMockProvider();
 
   return {
     name: 'mock',
@@ -111,6 +118,9 @@ export function createNovelMockProvider(options: NovelMockProviderOptions = {}):
       }
       if (kind === 'volume_outline') {
         return volumeOutline.generateJson(input);
+      }
+      if (kind === 'chapter_outline') {
+        return chapterOutline.generateJson(input);
       }
       throw new ModelProviderError('MODEL_INVALID_RESPONSE', 'Mock Provider 无法识别 Agent 请求');
     },

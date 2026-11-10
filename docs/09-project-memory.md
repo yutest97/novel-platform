@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-09
+- 更新日期：2026-11-10
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -12,7 +12,8 @@
   C1-B-B3-B 本地复审通过；
   C1-B-B3-C 本地复审通过；
   C1-B-C-A-REV-01 本地复审通过；
-  C1-B-C-B 本地复审通过；下一步 C1-B-C-C Chapter Outline；
+  C1-B-C-B 本地复审通过；C1-B-C-C 本地完成（未推送 / 待复审）；
+  下一步等待 C1-B-C-C 本地复审；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -745,6 +746,49 @@
   **761**、全量 **1676**、五段 E2E **210**、空库 **21 / 29 / 27 / 87**、
   format / lint / typecheck / build 与 whitespace check 全部通过。
 
+### C1-B-C-C：Chapter Outline artifact、Agent 与服务层（本地完成，未推送 / 待复审）
+
+- 新增 migration `20261109100000_c1b_c_c_chapter_outline_artifact`：
+  `novel_artifacts_type_check` 扩展为
+  `concept | world | characters | plot | master_outline | volume_outline |
+  chapter_outline`；revision schema CHECK 扩展为七个 `@1.0.0`；revision guard
+  增加 chapter_outline 分支：必须依赖**同一 run / author、已 approved、
+  current_revision 匹配**的 volume_outline，直接依赖 concept / world /
+  characters / plot / master_outline / chapter_outline 自身被拒绝；不新增表 /
+  列，不放宽既有约束；空库 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；
+- Agent：`packages/workflow/src/novel/chapter-outline-agent.ts`，
+  `novel.outline.chapter`、`1.0.0`、`chapter_outline@1.0.0`、工具名
+  `outline.chapter.generate`（不注册到 allowedTools / Coordinator / ToolWorkflow）；
+  输入只含 `requestText` / `authorFocus` / 六类 approved 当前 revision；
+  输出 `overview / volumes / openQuestions`，volumes 必须与 approved Volume
+  Outline 的卷数 / ordinal / 顺序完全一致，每卷 chapters 1..20，chapterNo
+  全书连续（不按卷重计）、title 全书唯一、scenes 1..5 且 ordinal 连续、
+  characterKeys 1..6、foreshadowing 0..4、openQuestions 0..6；
+  代码侧校验 title / characterKey / foreshadowing / openQuestions 去重、
+  characterKey 必须命中 approved Characters、危险文本拒绝（含正文片段、
+  完整对白稿、Story Bible、分卷大纲替代稿）；
+- Mock：`chapter-outline-mock.ts` 严格跟随 approved Volume Outline 的卷数 /
+  ordinal，每卷固定 3 章，chapterNo 全书连续，scene ordinal 连续，只引用
+  approved characterKey，不复制上游正文 / 请求 / focus；组合
+  `createNovelMockProvider` 按 `你是 novel.outline.chapter` 分派；
+- 服务层：`chapter-outline-service.ts` prepare / commit / request / decide /
+  read；prepare 读取 approved volume_outline 当前 revision，复核其
+  master_outline 依赖后沿 approved revision 重新校验 plot → characters →
+  world → concept；commit 行锁 + `state_version` + `current_revision` 双 fence，
+  并复核 volume_outline artifactId / revisionNo；同内容幂等；rejected 后
+  revision N+1；approved 终态；typed reader 只接受 chapter_outline 且校验
+  schema / source；旧 Worker 晚返回只写脱敏遥测；仅
+  `novel-mock-provider.ts` 增加 Chapter Outline 身份分派；
+  `artifact-approval.ts` 未修改；
+- 测试：`novel-chapter-outline-agent.test.ts`（20）、
+  `novel-chapter-outline-service.test.ts`（25）；workflow **806**；五段 E2E
+  **210** 回归不变；
+- 灵敏度见 §6；
+- **未做**：Coordinator / Runtime / ToolWorkflow 接线、HTTP API、UI / 浏览器
+  E2E、Work 绑定、正文 / 逐章场景表渲染、Story Bible / 正式 Entity、
+  RAG / 图谱、新表 / 新列、推送远端。
+- 本地复审待进行（本次为交付，不自行宣称复审通过）。
+
 ---
 
 ## 2. 当前冻结决策
@@ -822,10 +866,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-B3-A | Plot artifact 与 Agent | 本地复审通过：plot 候选域、`novel.plot` / `plot@1.0.0`、approved Characters 依赖链、确定性 Mock、服务层与 50 条单测；workflow 651 / 全量 1528 / E2E 196 |
 | C1-B-B3-B | Plot Coordinator 与 API | 本地复审通过：Coordinator 1.4 / 1.3 冻结、四链 allowedTools、`plot.generate`、通用审批、`mock-plot` 与 GET API；workflow 670 / 全量 1554 / E2E 196 |
 | C1-B-B3-C | Plot 候选 UI 与 E2E | 本地复审通过：严格 DTO / content、五路隔离、两段门禁、批准退回、404 / 局部错误、XSS / 窄屏与 14 条 `@plot` E2E；全量 1585 / E2E 210 |
-| C1-B-C | 三级大纲 | 全书 / 分卷 / 章节大纲候选与确认门禁；C1-B-C-C 待实现 |
+| C1-B-C | 三级大纲 | 全书 / 分卷 / 章节大纲候选与确认门禁；C1-B-C-C 本地完成（待复审） |
 | C1-B-C-A | Master Outline artifact 与 Agent | REV-01 本地复审通过：master_outline 候选域、Agent、Mock、服务层与 direct approval / decision；通用 HTTP 分派保持四类 |
 | C1-B-C-B | Volume Outline artifact 与 Agent | 本地复审通过：分卷结构候选、approved Master Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
-| C1-B-C-C | Chapter Outline artifact 与 Agent | 待实现：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
+| C1-B-C-C | Chapter Outline artifact 与 Agent | 本地完成（待复审）：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-D | 故事圣经编辑与 Work 绑定 | 待 C1-B-C：完整编辑、历史 revision、确认投影与受控 Work 绑定 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
@@ -912,8 +956,14 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   双 fence / 幂等 / 审批 / typed reader / 脱敏遥测；未改
   `artifact-approval.ts`、未接 Coordinator / Runtime / HTTP / UI；
   workflow 761 / 全量 1676、五段 E2E 210、空库 21 / 29 / 27 / 87；
-- 当前下一步：`C1-B-C-C` Chapter Outline artifact 与 Agent；其后再做
-  Coordinator/API/UI；
+- `C1-B-C-C` 本地完成（未推送 / 待复审）：chapter_outline 候选域、
+  `novel.outline.chapter` / `chapter_outline@1.0.0`、approved Volume Outline
+  直接依赖与 approved 全链二次校验、严格 Schema（卷数 / ordinal / chapterNo
+  全书连续 / title 唯一 / scene ordinal / characterKey 白名单）+ 危险文本拒绝、
+  确定性 Mock、双 fence / 幂等 / 审批 / typed reader / 脱敏遥测；未改
+  `artifact-approval.ts`、未接 Coordinator / Runtime / HTTP / UI；
+  workflow 806、空库 22 / 29 / 27 / 87；
+- 当前下一步：等待 `C1-B-C-C` 本地复审；其后再做 Coordinator/API/UI；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置：`novel_runs.work_id` 在 C1-A migration 中不可变。C1-B 开工前必须
   设计受控的一次性绑定方案（专用绑定表，或新的未发布 migration 允许
@@ -980,13 +1030,14 @@ C1-B-C-A-REV-01 卡：
 C1-B-C-B 卡：
 `docs/tasks/C1-B-C-B-volume-outline-artifact-agent.md`（本地复审通过）。
 C1-B-C-C 卡：
-`docs/tasks/C1-B-C-C-chapter-outline-artifact-agent.md`（待实现）。
+`docs/tasks/C1-B-C-C-chapter-outline-artifact-agent.md`（本地完成，待复审）。
 
 当前下一步：
 
-- 执行 `C1-B-C-C`：只做 Chapter Outline artifact、Agent、Mock 与
-  direct service；不得接 Coordinator / Runtime / generic approval / HTTP / UI；
-- 后续再拆 Coordinator/API/UI；
+- `C1-B-C-C` 已本地完成（未推送 / 待复审）：只做 Chapter Outline artifact、
+  Agent、Mock 与 direct service；未接 Coordinator / Runtime / generic approval /
+  HTTP / UI；
+- 复审通过后再拆 Coordinator/API/UI；
 - 在 C1-B-D 之前不绑定 Work，不写回 Story Bible / 正式 Entity。
 
 C1-A 同时交付最小“写新小说”动态问答页，确保每个阶段都有作者可感知的纵向切片。
@@ -1366,6 +1417,26 @@ C1-B-C-B 的两处灵敏度验证：
 2. 临时移除 `readArtifact` 的 `artifact_type = 'volume_outline'` 条件与 revision
    身份断言 → 「typed reader 只接受 volume_outline artifact」失败（读取同 run 的
    master_outline 成功）；恢复后全绿。
+
+C1-B-C-C 的两处灵敏度验证：
+
+1. 临时同时移除 prepare / commit 对 approved volume_outline 的 `status='approved'`
+   过滤 → 「仅有 draft / rejected / pending volume_outline 时拒绝生成」失败
+   （draft 分卷被接受并成功写入 chapter_outline）；恢复后 45 条全绿；
+2. 临时移除 `readArtifact` 的 `artifact_type = 'chapter_outline'` 条件与 revision
+   身份断言 → 「typed reader 只接受 chapter_outline artifact」失败（读取同 run 的
+   volume_outline 成功）；恢复后 45 条全绿。
+
+C1-B-C-C 完成后的当前数字：
+
+| 项目 | 数量 |
+| --- | --- |
+| 全量单测 | **1721**（web 597 / workflow 806 / works 132 / auth 95 / worker 66 / shared 15 / db 10） |
+| 浏览器 E2E | **210**（五段生产模式；本轮无 UI / API 变更，回归全绿） |
+| migrations | **22** |
+| 数据表 | **29**（不含 `_prisma_migrations`） |
+| 数据库触发器 | **27**（distinct trigger） |
+| CHECK 约束 | **87** |
 
 C1-B-B2-A-REV-01 完成后的历史数字：
 

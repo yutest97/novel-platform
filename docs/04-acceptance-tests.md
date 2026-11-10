@@ -1110,3 +1110,24 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-337 | 迁移与测试数 | 新增 `20261109093000_c1b_c_b_volume_outline_artifact`：空库 **21 migrations / 29 表 / 27 触发器 / 87 CHECK**；五段浏览器 E2E 回归 **210** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
 | AT-WF-338 | 边界 | 不接 Coordinator / allowedTools / ToolWorkflow / Runtime / generic artifact approval / HTTP / UI / 新 E2E；不创建 Work；不写回正式 Entity / Story Bible；不生成 Chapter Outline / 逐章场景表；不引入 RAG / 图谱；不新增表 / 列；不推送远端 | 代码审查 + `git grep` |
 | AT-WF-339 | 通用审批不支持 volume_outline | 对 volume_outline draft 调用 `commitArtifactApprovalInTx`、对 `pending_approval` 调用 `decideArtifact` 均返回 `NOVEL_ARTIFACT_NOT_FOUND`，且 artifact / run 状态与 `state_version` 不变、不新增 decision；`packages/workflow/src/novel/artifact-approval.ts` 不含 `volume_outline` / `VOLUME_OUTLINE` | 同上 |
+
+## 42. Chapter Outline artifact、Agent 与服务层验收（C1-B-C-C）
+
+> 对应 `docs/07` C1-B-C-C、`docs/08` 第 36.22 节、任务卡
+> `docs/tasks/C1-B-C-C-chapter-outline-artifact-agent.md`。
+> 本轮只做 Chapter Outline 候选域、`novel.outline.chapter`、Mock 与服务层；
+> **不接 Coordinator / Runtime / HTTP / UI / 新 E2E，不新增表。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-340 | 数据库约束 | `novel_artifacts_type_check` 只允许 `concept / world / characters / plot / master_outline / volume_outline / chapter_outline`；schema CHECK 只允许七个 `@1.0.0`；chapter_outline artifact 写入非 `chapter_outline@1.0.0` revision 整体回滚；`UNIQUE(run_id, artifact_type)`、append-only、decision 一致性、`current_revision = MAX`、approved 终态、复合外键均未放宽 | `packages/workflow/test/novel-chapter-outline-service.test.ts` |
+| AT-WF-341 | chapter_outline 依赖 | chapter_outline revision 必须记录依赖；依赖只能是同一 run / author 的 approved volume_outline 当前 revision；依赖 draft / rejected / 旧 volume_outline revision、master_outline 等异类型 artifact 均被数据库拒绝并整体回滚 | 同上 |
+| AT-WF-342 | 依赖门禁 | 无 / draft / rejected / pending_approval Volume Outline 时 prepare 拒绝且不调用模型、不写 chapter_outline；approved Volume Outline 的 master_outline → plot → characters → world → concept 间接依赖链在 prepare 阶段重新校验，断点返回 `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` | 同上 |
+| AT-WF-343 | 输入投影 | 模型输入只含 `requestText` / `authorFocus` / 六类 approved 当前 revision（concept / world / characters / plot / master_outline / volume_outline）；只读 approved 当前 revision，draft / rejected / 旧 revision 不进入模型；不含 prompt / provider / model / Key / 数据层字段 | 同上 + `novel-chapter-outline-agent.test.ts` |
+| AT-WF-344 | Agent / Mock 契约 | 合法输出通过同一 Schema + 语义校验；拒绝未知字段、trim 空、volumes 与 approved Volume Outline 卷数 / ordinal / 顺序不一致、chapterNo 不按全书连续递增、title 全书重复、scenes.ordinal 不连续、悬空 / 重复 characterKey、foreshadowing / openQuestions 重复、HTML / Markdown / 代码围栏 / SQL / Prisma / 路径 / shell / 工具名 / 写库意图 / 正文片段 / 完整对白稿 / Story Bible / 分卷大纲替代稿；错误不回显内容；Mock 确定性、严格跟随 approved 分卷、每卷固定 3 章、chapterNo 全书连续、scene ordinal 连续、只引用 approved characterKey、不复制上游正文 / requestText / focus；组合 Mock Provider 按 `你是 novel.outline.chapter` 分派 | `packages/workflow/test/novel-chapter-outline-agent.test.ts` |
+| AT-WF-345 | revision / 幂等 / 终态 | 首次生成 revision 1 且记录 approved volume_outline 依赖；同内容 `deduplicated=true` 不新增 revision；rejected 后可生成 revision 2 且仍依赖同一 volume_outline；approved 后禁止继续生成（`NOVEL_ARTIFACT_ALREADY_APPROVED`） | `novel-chapter-outline-service.test.ts` |
+| AT-WF-346 | 审批 / 隔离 / reader | 申请确认 `draft → pending_approval` + run `waiting_approval`；决定 `pending_approval → approved / rejected` 与 run `queued` 同事务；同决定幂等、不同决定 `NOVEL_ARTIFACT_ALREADY_DECIDED`、旧 revision / 非 waiting 状态 stale、`expectedVersion` 冲突；typed reader 只接受 `artifact_type='chapter_outline'` 且校验 `chapter_outline@1.0.0` / `novel.outline.chapter`，同 run 的 volume_outline id、随机 id、跨 run、跨作者均 404；by-run 只返回 chapter_outline | 同上 |
+| AT-WF-347 | 旧 Worker / 遥测 / 不写实体 | 模型调用期间 run 状态或 volume_outline 当前 revision 变化：旧 Worker commit 返回 `NOVEL_ARTIFACT_VERSION_CONFLICT` / `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED`，不写 chapter_outline / step / run，只保留 `call_kind='tool'` 脱敏遥测；成功与非法输出各写一条遥测（失败保留 provider / model / usage / 错误码），不存 prompt / 原始输出 / Key；不创建 Work、不写正式 Entity / Story Bible / 正式 Chapter / 正文 | 同上 |
+| AT-WF-348 | 迁移与测试数 | 新增 `20261109100000_c1b_c_c_chapter_outline_artifact`：空库 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；五段浏览器 E2E 回归 **210** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
+| AT-WF-349 | 边界 | 不接 Coordinator / allowedTools / ToolWorkflow / Runtime / generic artifact approval / HTTP / UI / 新 E2E；不创建 Work；不写回正式 Entity / Story Bible / 正式 Chapter / 正文；不生成逐章场景表渲染或章节正文任务；不引入 RAG / 图谱；不新增表 / 列；不推送远端 | 代码审查 + `git grep` |
+| AT-WF-350 | 通用审批不支持 chapter_outline | 对 chapter_outline draft 调用 `commitArtifactApprovalInTx`、对 `pending_approval` 调用 `decideArtifact` 均返回 `NOVEL_ARTIFACT_NOT_FOUND`，且 artifact / run 状态与 `state_version` 不变、不新增 decision；`packages/workflow/src/novel/artifact-approval.ts` 不含 `chapter_outline` / `CHAPTER_OUTLINE` | 同上 |
