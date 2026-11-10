@@ -3084,3 +3084,972 @@ export async function decidePlotArtifact(
     throw error;
   }
 }
+
+/* ------------------------------------ 三级大纲候选（C1-B-C-E） */
+
+/** 三类 outline artifact 共用四态（与 `novel_artifacts` 状态机一致）。 */
+export type OutlineArtifactStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected';
+
+const OUTLINE_ARTIFACT_STATUSES: readonly OutlineArtifactStatus[] = [
+  'draft',
+  'pending_approval',
+  'approved',
+  'rejected',
+];
+
+export type OutlineDecisionValue = 'approved' | 'rejected';
+
+export interface MasterOutlineCharacterArc {
+  readonly characterKey: string;
+  readonly startingState: string;
+  readonly desire: string;
+  readonly turningPoint: string;
+  readonly endingState: string;
+}
+
+export interface MasterOutlineAct {
+  readonly ordinal: number;
+  readonly title: string;
+  readonly purpose: string;
+  readonly conflict: string;
+  readonly turningPoint: string;
+  readonly outcome: string;
+}
+
+/** Master Outline Agent 的结构化内容（与 `NOVEL_MASTER_OUTLINE_OUTPUT_SCHEMA` 一致）。 */
+export interface MasterOutlineContent {
+  readonly title: string;
+  readonly logline: string;
+  readonly themes: readonly string[];
+  readonly centralQuestion: string;
+  readonly characterArcs: readonly MasterOutlineCharacterArc[];
+  readonly acts: readonly MasterOutlineAct[];
+  readonly ending: string;
+  readonly openQuestions: readonly string[];
+}
+
+export interface VolumeOutlineVolume {
+  readonly ordinal: number;
+  readonly title: string;
+  readonly purpose: string;
+  readonly coreConflict: string;
+  readonly escalation: string;
+  readonly climax: string;
+  readonly outcome: string;
+  readonly characterKeys: readonly string[];
+}
+
+/** Volume Outline Agent 的结构化内容。 */
+export interface VolumeOutlineContent {
+  readonly overview: string;
+  readonly volumes: readonly VolumeOutlineVolume[];
+  readonly openQuestions: readonly string[];
+}
+
+export interface ChapterOutlineScene {
+  readonly ordinal: number;
+  readonly goal: string;
+  readonly conflict: string;
+  readonly outcome: string;
+}
+
+export interface ChapterOutlineChapter {
+  readonly chapterNo: number;
+  readonly title: string;
+  readonly goal: string;
+  readonly coreConflict: string;
+  readonly scenes: readonly ChapterOutlineScene[];
+  readonly outcome: string;
+  readonly foreshadowing: readonly string[];
+  readonly characterKeys: readonly string[];
+}
+
+export interface ChapterOutlineVolume {
+  readonly volumeOrdinal: number;
+  readonly chapters: readonly ChapterOutlineChapter[];
+}
+
+/** Chapter Outline Agent 的结构化内容。 */
+export interface ChapterOutlineContent {
+  readonly overview: string;
+  readonly volumes: readonly ChapterOutlineVolume[];
+  readonly openQuestions: readonly string[];
+}
+
+export interface OutlineDecision {
+  readonly value: OutlineDecisionValue;
+  readonly decidedAt: string;
+}
+
+/** GET /api/novel-runs/:runId/artifacts/master-outline 的只读 DTO（12 字段）。 */
+export interface MasterOutlineArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: OutlineArtifactStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: MasterOutlineContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly plotArtifactId: string;
+  readonly plotRevisionNo: number;
+  readonly decision: OutlineDecision | null;
+}
+
+/** GET .../artifacts/volume-outline 的只读 DTO（12 字段）。 */
+export interface VolumeOutlineArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: OutlineArtifactStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: VolumeOutlineContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly masterOutlineArtifactId: string;
+  readonly masterOutlineRevisionNo: number;
+  readonly decision: OutlineDecision | null;
+}
+
+/** GET .../artifacts/chapter-outline 的只读 DTO（12 字段）。 */
+export interface ChapterOutlineArtifact {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly status: OutlineArtifactStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly content: ChapterOutlineContent;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly volumeOutlineArtifactId: string;
+  readonly volumeOutlineRevisionNo: number;
+  readonly decision: OutlineDecision | null;
+}
+
+/** POST decision 的成功响应（与通用 decision 契约一致）。 */
+export interface OutlineDecisionResult {
+  readonly artifactId: string;
+  readonly runId: string;
+  readonly revisionNo: number;
+  readonly decision: OutlineDecisionValue;
+  readonly status: OutlineArtifactStatus;
+  readonly decidedAt: string;
+  readonly runVersion: number;
+  readonly deduplicated: boolean;
+}
+
+const MASTER_OUTLINE_SCHEMA_VERSION = 'master_outline@1.0.0';
+const MASTER_OUTLINE_SOURCE_AGENT = 'novel.outline.master';
+const VOLUME_OUTLINE_SCHEMA_VERSION = 'volume_outline@1.0.0';
+const VOLUME_OUTLINE_SOURCE_AGENT = 'novel.outline.volume';
+const CHAPTER_OUTLINE_SCHEMA_VERSION = 'chapter_outline@1.0.0';
+const CHAPTER_OUTLINE_SOURCE_AGENT = 'novel.outline.chapter';
+
+const MASTER_OUTLINE_MIN_ACTS = 3;
+const MASTER_OUTLINE_MAX_ACTS = 7;
+const MASTER_OUTLINE_MAX_CHARACTER_ARCS = 8;
+const MASTER_OUTLINE_MAX_THEMES = 6;
+const MASTER_OUTLINE_MAX_OPEN_QUESTIONS = 6;
+
+const VOLUME_OUTLINE_MIN_VOLUMES = 1;
+const VOLUME_OUTLINE_MAX_VOLUMES = 12;
+const VOLUME_OUTLINE_MAX_CHARACTER_KEYS = 6;
+const VOLUME_OUTLINE_MAX_OPEN_QUESTIONS = 6;
+
+const CHAPTER_OUTLINE_MAX_VOLUMES = 12;
+const CHAPTER_OUTLINE_MAX_CHAPTERS_PER_VOLUME = 20;
+const CHAPTER_OUTLINE_MAX_CHAPTER_NO = 240;
+const CHAPTER_OUTLINE_MAX_SCENES = 5;
+const CHAPTER_OUTLINE_MAX_CHARACTER_KEYS = 6;
+const CHAPTER_OUTLINE_MAX_FORESHADOWING = 4;
+const CHAPTER_OUTLINE_MAX_OPEN_QUESTIONS = 6;
+
+class OutlinePayloadError extends Error {
+  constructor() {
+    super('大纲候选响应不合法');
+    this.name = 'OutlinePayloadError';
+  }
+}
+
+function outlineFail(): never {
+  throw new OutlinePayloadError();
+}
+
+function outlineObject(value: unknown, allowedKeys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    outlineFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!allowedKeys.includes(key)) {
+      outlineFail();
+    }
+  }
+  return raw;
+}
+
+function outlineText(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > maxLength) {
+    outlineFail();
+  }
+  return value;
+}
+
+function outlineInteger(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    outlineFail();
+  }
+  return value;
+}
+
+function outlineBoundedInteger(value: unknown, maxValue: number): number {
+  const parsed = outlineInteger(value);
+  if (parsed > maxValue) {
+    outlineFail();
+  }
+  return parsed;
+}
+
+function outlineUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    outlineFail();
+  }
+  return value;
+}
+
+function outlineTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 64 || Number.isNaN(Date.parse(value))) {
+    outlineFail();
+  }
+  return value;
+}
+
+function isOutlineStatus(value: unknown): value is OutlineArtifactStatus {
+  return (
+    typeof value === 'string' && (OUTLINE_ARTIFACT_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+function isOutlineDecisionValue(value: unknown): value is OutlineDecisionValue {
+  return value === 'approved' || value === 'rejected';
+}
+
+function parseOutlineDecision(value: unknown): OutlineDecision | null {
+  if (value === null) {
+    return null;
+  }
+  const raw = outlineObject(value, ['value', 'decidedAt']);
+  if (!isOutlineDecisionValue(raw['value'])) {
+    outlineFail();
+  }
+  return {
+    value: raw['value'],
+    decidedAt: outlineTimestamp(raw['decidedAt']),
+  };
+}
+
+function parseOutlineStringArray(
+  value: unknown,
+  minItems: number,
+  maxItems: number,
+  maxChars: number,
+): readonly string[] {
+  if (!Array.isArray(value) || value.length < minItems || value.length > maxItems) {
+    outlineFail();
+  }
+  const items = value.map((item) => outlineText(item, maxChars));
+  if (new Set(items).size !== items.length) {
+    outlineFail();
+  }
+  return items;
+}
+
+/**
+ * 解析 outline characterKeys：数量、slug、去重，并必须引用当前 approved Characters 的真实 key。
+ *
+ * 空集合表示当前没有可引用人物，任何 key 都会被拒绝（服务端同样会校验）。
+ */
+function parseOutlineCharacterKeys(
+  value: unknown,
+  approvedCharacterKeys: ReadonlySet<string>,
+  maxItems: number,
+): readonly string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > maxItems) {
+    outlineFail();
+  }
+  const keys: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !CHARACTER_KEY_PATTERN.test(item)) {
+      outlineFail();
+    }
+    if (keys.includes(item) || !approvedCharacterKeys.has(item)) {
+      outlineFail();
+    }
+    keys.push(item);
+  }
+  return keys;
+}
+
+function parseOutlineDecisionEnvelope(
+  raw: Record<string, unknown>,
+  status: OutlineArtifactStatus,
+  schemaVersion: string,
+  sourceAgent: string,
+  dependencyArtifactKey: string,
+  dependencyRevisionKey: string,
+): {
+  readonly status: OutlineArtifactStatus;
+  readonly currentRevision: number;
+  readonly revisionNo: number;
+  readonly schemaVersion: string;
+  readonly sourceAgent: string;
+  readonly sourceAgentVersion: string;
+  readonly dependencyArtifactId: string;
+  readonly dependencyRevisionNo: number;
+  readonly decision: OutlineDecision | null;
+} {
+  const currentRevision = outlineInteger(raw['currentRevision']);
+  const revisionNo = outlineInteger(raw['revisionNo']);
+  if (revisionNo !== currentRevision) {
+    outlineFail();
+  }
+  if (outlineText(raw['schemaVersion'], 64) !== schemaVersion) {
+    outlineFail();
+  }
+  if (outlineText(raw['sourceAgent'], 64) !== sourceAgent) {
+    outlineFail();
+  }
+  const decision = parseOutlineDecision(raw['decision']);
+  if (status === 'approved') {
+    if (decision === null || decision.value !== 'approved') {
+      outlineFail();
+    }
+  } else if (status === 'rejected') {
+    if (decision === null || decision.value !== 'rejected') {
+      outlineFail();
+    }
+  } else if (decision !== null) {
+    outlineFail();
+  }
+  return {
+    status,
+    currentRevision,
+    revisionNo,
+    schemaVersion,
+    sourceAgent,
+    sourceAgentVersion: outlineText(raw['sourceAgentVersion'], 64),
+    dependencyArtifactId: outlineUuid(raw[dependencyArtifactKey]),
+    dependencyRevisionNo: outlineInteger(raw[dependencyRevisionKey]),
+    decision,
+  };
+}
+
+/** 严格解析 Master Outline 内容：数量、长度、act ordinal 连续与 characterKey 引用。 */
+export function parseMasterOutlineContent(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+): MasterOutlineContent {
+  const raw = outlineObject(value, [
+    'title',
+    'logline',
+    'themes',
+    'centralQuestion',
+    'characterArcs',
+    'acts',
+    'ending',
+    'openQuestions',
+  ]);
+  const approvedKeys = new Set(approvedCharacterKeys);
+
+  const characterArcs = raw['characterArcs'];
+  if (
+    !Array.isArray(characterArcs) ||
+    characterArcs.length < 1 ||
+    characterArcs.length > MASTER_OUTLINE_MAX_CHARACTER_ARCS
+  ) {
+    outlineFail();
+  }
+  const arcs = characterArcs.map((item) => {
+    const arc = outlineObject(item, [
+      'characterKey',
+      'startingState',
+      'desire',
+      'turningPoint',
+      'endingState',
+    ]);
+    const characterKey = arc['characterKey'];
+    if (
+      typeof characterKey !== 'string' ||
+      !CHARACTER_KEY_PATTERN.test(characterKey) ||
+      !approvedKeys.has(characterKey)
+    ) {
+      outlineFail();
+    }
+    return {
+      characterKey,
+      startingState: outlineText(arc['startingState'], 300),
+      desire: outlineText(arc['desire'], 300),
+      turningPoint: outlineText(arc['turningPoint'], 300),
+      endingState: outlineText(arc['endingState'], 300),
+    };
+  });
+  if (new Set(arcs.map((arc) => arc.characterKey)).size !== arcs.length) {
+    outlineFail();
+  }
+
+  const acts = raw['acts'];
+  if (
+    !Array.isArray(acts) ||
+    acts.length < MASTER_OUTLINE_MIN_ACTS ||
+    acts.length > MASTER_OUTLINE_MAX_ACTS
+  ) {
+    outlineFail();
+  }
+
+  return {
+    title: outlineText(raw['title'], 100),
+    logline: outlineText(raw['logline'], 300),
+    themes: parseOutlineStringArray(raw['themes'], 1, MASTER_OUTLINE_MAX_THEMES, 80),
+    centralQuestion: outlineText(raw['centralQuestion'], 300),
+    characterArcs: arcs,
+    acts: acts.map((item, index) => {
+      const act = outlineObject(item, [
+        'ordinal',
+        'title',
+        'purpose',
+        'conflict',
+        'turningPoint',
+        'outcome',
+      ]);
+      const ordinal = outlineBoundedInteger(act['ordinal'], MASTER_OUTLINE_MAX_ACTS);
+      if (ordinal !== index + 1) {
+        outlineFail();
+      }
+      return {
+        ordinal,
+        title: outlineText(act['title'], 80),
+        purpose: outlineText(act['purpose'], 300),
+        conflict: outlineText(act['conflict'], 300),
+        turningPoint: outlineText(act['turningPoint'], 300),
+        outcome: outlineText(act['outcome'], 300),
+      };
+    }),
+    ending: outlineText(raw['ending'], 600),
+    openQuestions: parseOutlineStringArray(
+      raw['openQuestions'],
+      0,
+      MASTER_OUTLINE_MAX_OPEN_QUESTIONS,
+      300,
+    ),
+  };
+}
+
+/** 严格解析 Volume Outline 内容：1..12 卷、ordinal 连续与 characterKey 引用。 */
+export function parseVolumeOutlineContent(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+): VolumeOutlineContent {
+  const raw = outlineObject(value, ['overview', 'volumes', 'openQuestions']);
+  const approvedKeys = new Set(approvedCharacterKeys);
+  const volumes = raw['volumes'];
+  if (
+    !Array.isArray(volumes) ||
+    volumes.length < VOLUME_OUTLINE_MIN_VOLUMES ||
+    volumes.length > VOLUME_OUTLINE_MAX_VOLUMES
+  ) {
+    outlineFail();
+  }
+
+  return {
+    overview: outlineText(raw['overview'], 600),
+    volumes: volumes.map((item, index) => {
+      const volume = outlineObject(item, [
+        'ordinal',
+        'title',
+        'purpose',
+        'coreConflict',
+        'escalation',
+        'climax',
+        'outcome',
+        'characterKeys',
+      ]);
+      const ordinal = outlineBoundedInteger(volume['ordinal'], VOLUME_OUTLINE_MAX_VOLUMES);
+      if (ordinal !== index + 1) {
+        outlineFail();
+      }
+      return {
+        ordinal,
+        title: outlineText(volume['title'], 80),
+        purpose: outlineText(volume['purpose'], 300),
+        coreConflict: outlineText(volume['coreConflict'], 400),
+        escalation: outlineText(volume['escalation'], 400),
+        climax: outlineText(volume['climax'], 400),
+        outcome: outlineText(volume['outcome'], 400),
+        characterKeys: parseOutlineCharacterKeys(
+          volume['characterKeys'],
+          approvedKeys,
+          VOLUME_OUTLINE_MAX_CHARACTER_KEYS,
+        ),
+      };
+    }),
+    openQuestions: parseOutlineStringArray(
+      raw['openQuestions'],
+      0,
+      VOLUME_OUTLINE_MAX_OPEN_QUESTIONS,
+      300,
+    ),
+  };
+}
+
+/**
+ * 严格解析 Chapter Outline 内容。
+ *
+ * - 卷结构与当前 approved Volume Outline 的 ordinal / 顺序完全一致；
+ * - chapterNo 全书连续、title 全书唯一；
+ * - scene ordinal 连续、characterKey 命中 approved Characters。
+ */
+export function parseChapterOutlineContent(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+  approvedVolumeOrdinals: readonly number[],
+): ChapterOutlineContent {
+  const raw = outlineObject(value, ['overview', 'volumes', 'openQuestions']);
+  const approvedKeys = new Set(approvedCharacterKeys);
+  const volumes = raw['volumes'];
+  if (
+    !Array.isArray(volumes) ||
+    volumes.length < 1 ||
+    volumes.length > CHAPTER_OUTLINE_MAX_VOLUMES ||
+    volumes.length !== approvedVolumeOrdinals.length
+  ) {
+    outlineFail();
+  }
+
+  let nextChapterNo = 1;
+  const titles: string[] = [];
+  const parsedVolumes = volumes.map((item, volumeIndex) => {
+    const volume = outlineObject(item, ['volumeOrdinal', 'chapters']);
+    const volumeOrdinal = outlineBoundedInteger(
+      volume['volumeOrdinal'],
+      CHAPTER_OUTLINE_MAX_VOLUMES,
+    );
+    if (volumeOrdinal !== approvedVolumeOrdinals[volumeIndex]) {
+      outlineFail();
+    }
+    const chapters = volume['chapters'];
+    if (
+      !Array.isArray(chapters) ||
+      chapters.length < 1 ||
+      chapters.length > CHAPTER_OUTLINE_MAX_CHAPTERS_PER_VOLUME
+    ) {
+      outlineFail();
+    }
+    return {
+      volumeOrdinal,
+      chapters: chapters.map((chapterItem) => {
+        const chapter = outlineObject(chapterItem, [
+          'chapterNo',
+          'title',
+          'goal',
+          'coreConflict',
+          'scenes',
+          'outcome',
+          'foreshadowing',
+          'characterKeys',
+        ]);
+        const chapterNo = outlineBoundedInteger(
+          chapter['chapterNo'],
+          CHAPTER_OUTLINE_MAX_CHAPTER_NO,
+        );
+        if (chapterNo !== nextChapterNo) {
+          outlineFail();
+        }
+        nextChapterNo += 1;
+        const title = outlineText(chapter['title'], 80);
+        if (titles.includes(title)) {
+          outlineFail();
+        }
+        titles.push(title);
+        const scenes = chapter['scenes'];
+        if (
+          !Array.isArray(scenes) ||
+          scenes.length < 1 ||
+          scenes.length > CHAPTER_OUTLINE_MAX_SCENES
+        ) {
+          outlineFail();
+        }
+        return {
+          chapterNo,
+          title,
+          goal: outlineText(chapter['goal'], 300),
+          coreConflict: outlineText(chapter['coreConflict'], 300),
+          scenes: scenes.map((sceneItem, sceneIndex) => {
+            const scene = outlineObject(sceneItem, ['ordinal', 'goal', 'conflict', 'outcome']);
+            const ordinal = outlineBoundedInteger(scene['ordinal'], CHAPTER_OUTLINE_MAX_SCENES);
+            if (ordinal !== sceneIndex + 1) {
+              outlineFail();
+            }
+            return {
+              ordinal,
+              goal: outlineText(scene['goal'], 300),
+              conflict: outlineText(scene['conflict'], 300),
+              outcome: outlineText(scene['outcome'], 300),
+            };
+          }),
+          outcome: outlineText(chapter['outcome'], 400),
+          foreshadowing: parseOutlineStringArray(
+            chapter['foreshadowing'],
+            0,
+            CHAPTER_OUTLINE_MAX_FORESHADOWING,
+            300,
+          ),
+          characterKeys: parseOutlineCharacterKeys(
+            chapter['characterKeys'],
+            approvedKeys,
+            CHAPTER_OUTLINE_MAX_CHARACTER_KEYS,
+          ),
+        };
+      }),
+    };
+  });
+
+  return {
+    overview: outlineText(raw['overview'], 600),
+    volumes: parsedVolumes,
+    openQuestions: parseOutlineStringArray(
+      raw['openQuestions'],
+      0,
+      CHAPTER_OUTLINE_MAX_OPEN_QUESTIONS,
+      300,
+    ),
+  };
+}
+
+/** 严格解析 Master Outline GET DTO（12 字段）。 */
+export function parseMasterOutlineArtifact(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+): MasterOutlineArtifact {
+  const raw = outlineObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'plotArtifactId',
+    'plotRevisionNo',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isOutlineStatus(status)) {
+    outlineFail();
+  }
+  const envelope = parseOutlineDecisionEnvelope(
+    raw,
+    status,
+    MASTER_OUTLINE_SCHEMA_VERSION,
+    MASTER_OUTLINE_SOURCE_AGENT,
+    'plotArtifactId',
+    'plotRevisionNo',
+  );
+  return {
+    artifactId: outlineUuid(raw['artifactId']),
+    runId: outlineUuid(raw['runId']),
+    status: envelope.status,
+    currentRevision: envelope.currentRevision,
+    revisionNo: envelope.revisionNo,
+    schemaVersion: envelope.schemaVersion,
+    content: parseMasterOutlineContent(raw['content'], approvedCharacterKeys),
+    sourceAgent: envelope.sourceAgent,
+    sourceAgentVersion: envelope.sourceAgentVersion,
+    plotArtifactId: envelope.dependencyArtifactId,
+    plotRevisionNo: envelope.dependencyRevisionNo,
+    decision: envelope.decision,
+  };
+}
+
+/** 严格解析 Volume Outline GET DTO（12 字段）。 */
+export function parseVolumeOutlineArtifact(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+): VolumeOutlineArtifact {
+  const raw = outlineObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'masterOutlineArtifactId',
+    'masterOutlineRevisionNo',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isOutlineStatus(status)) {
+    outlineFail();
+  }
+  const envelope = parseOutlineDecisionEnvelope(
+    raw,
+    status,
+    VOLUME_OUTLINE_SCHEMA_VERSION,
+    VOLUME_OUTLINE_SOURCE_AGENT,
+    'masterOutlineArtifactId',
+    'masterOutlineRevisionNo',
+  );
+  return {
+    artifactId: outlineUuid(raw['artifactId']),
+    runId: outlineUuid(raw['runId']),
+    status: envelope.status,
+    currentRevision: envelope.currentRevision,
+    revisionNo: envelope.revisionNo,
+    schemaVersion: envelope.schemaVersion,
+    content: parseVolumeOutlineContent(raw['content'], approvedCharacterKeys),
+    sourceAgent: envelope.sourceAgent,
+    sourceAgentVersion: envelope.sourceAgentVersion,
+    masterOutlineArtifactId: envelope.dependencyArtifactId,
+    masterOutlineRevisionNo: envelope.dependencyRevisionNo,
+    decision: envelope.decision,
+  };
+}
+
+/** 严格解析 Chapter Outline GET DTO（12 字段）。 */
+export function parseChapterOutlineArtifact(
+  value: unknown,
+  approvedCharacterKeys: readonly string[],
+  approvedVolumeOrdinals: readonly number[],
+): ChapterOutlineArtifact {
+  const raw = outlineObject(value, [
+    'artifactId',
+    'runId',
+    'status',
+    'currentRevision',
+    'revisionNo',
+    'schemaVersion',
+    'content',
+    'sourceAgent',
+    'sourceAgentVersion',
+    'volumeOutlineArtifactId',
+    'volumeOutlineRevisionNo',
+    'decision',
+  ]);
+  const status = raw['status'];
+  if (!isOutlineStatus(status)) {
+    outlineFail();
+  }
+  const envelope = parseOutlineDecisionEnvelope(
+    raw,
+    status,
+    CHAPTER_OUTLINE_SCHEMA_VERSION,
+    CHAPTER_OUTLINE_SOURCE_AGENT,
+    'volumeOutlineArtifactId',
+    'volumeOutlineRevisionNo',
+  );
+  return {
+    artifactId: outlineUuid(raw['artifactId']),
+    runId: outlineUuid(raw['runId']),
+    status: envelope.status,
+    currentRevision: envelope.currentRevision,
+    revisionNo: envelope.revisionNo,
+    schemaVersion: envelope.schemaVersion,
+    content: parseChapterOutlineContent(
+      raw['content'],
+      approvedCharacterKeys,
+      approvedVolumeOrdinals,
+    ),
+    sourceAgent: envelope.sourceAgent,
+    sourceAgentVersion: envelope.sourceAgentVersion,
+    volumeOutlineArtifactId: envelope.dependencyArtifactId,
+    volumeOutlineRevisionNo: envelope.dependencyRevisionNo,
+    decision: envelope.decision,
+  };
+}
+
+/** 严格解析通用 decision 成功响应。 */
+export function parseOutlineDecisionResult(value: unknown): OutlineDecisionResult {
+  return parseOutlineDecisionResultImpl(value);
+}
+
+function parseOutlineDecisionResultImpl(value: unknown): OutlineDecisionResult {
+  const raw = outlineObject(value, [
+    'artifactId',
+    'runId',
+    'revisionNo',
+    'decision',
+    'status',
+    'decidedAt',
+    'runVersion',
+    'deduplicated',
+  ]);
+  const decision = raw['decision'];
+  if (!isOutlineDecisionValue(decision)) {
+    outlineFail();
+  }
+  const status = raw['status'];
+  if (!isOutlineStatus(status) || status !== decision) {
+    outlineFail();
+  }
+  if (typeof raw['deduplicated'] !== 'boolean') {
+    outlineFail();
+  }
+  return {
+    artifactId: outlineUuid(raw['artifactId']),
+    runId: outlineUuid(raw['runId']),
+    revisionNo: outlineInteger(raw['revisionNo']),
+    decision,
+    status,
+    decidedAt: outlineTimestamp(raw['decidedAt']),
+    runVersion: outlineInteger(raw['runVersion']),
+    deduplicated: raw['deduplicated'],
+  };
+}
+
+/** 读取当前作者的 Master Outline 候选（404 保留 `NOVEL_ARTIFACT_NOT_FOUND`）。 */
+export async function fetchMasterOutlineArtifact(
+  runId: string,
+  input: { readonly approvedCharacterKeys: readonly string[]; readonly signal?: AbortSignal },
+): Promise<MasterOutlineArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/master-outline`,
+    input.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: input.signal },
+  );
+  try {
+    return parseMasterOutlineArtifact(body, input.approvedCharacterKeys);
+  } catch (error) {
+    if (error instanceof OutlinePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/** 读取当前作者的 Volume Outline 候选。 */
+export async function fetchVolumeOutlineArtifact(
+  runId: string,
+  input: { readonly approvedCharacterKeys: readonly string[]; readonly signal?: AbortSignal },
+): Promise<VolumeOutlineArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/volume-outline`,
+    input.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: input.signal },
+  );
+  try {
+    return parseVolumeOutlineArtifact(body, input.approvedCharacterKeys);
+  } catch (error) {
+    if (error instanceof OutlinePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/** 读取当前作者的 Chapter Outline 候选。 */
+export async function fetchChapterOutlineArtifact(
+  runId: string,
+  input: {
+    readonly approvedCharacterKeys: readonly string[];
+    readonly approvedVolumeOrdinals: readonly number[];
+    readonly signal?: AbortSignal;
+  },
+): Promise<ChapterOutlineArtifact> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/chapter-outline`,
+    input.signal === undefined ? { method: 'GET' } : { method: 'GET', signal: input.signal },
+  );
+  try {
+    return parseChapterOutlineArtifact(
+      body,
+      input.approvedCharacterKeys,
+      input.approvedVolumeOrdinals,
+    );
+  } catch (error) {
+    if (error instanceof OutlinePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+async function decideOutlineArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: OutlineDecisionValue;
+  },
+  signal: AbortSignal | undefined,
+): Promise<OutlineDecisionResult> {
+  const { body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(
+      artifactId,
+    )}/decision`,
+    {
+      method: 'POST',
+      body: {
+        expectedVersion: input.expectedVersion,
+        revisionNo: input.revisionNo,
+        decision: input.decision,
+      },
+      ...(signal === undefined ? {} : { signal }),
+    },
+  );
+  try {
+    return parseOutlineDecisionResult(body);
+  } catch (error) {
+    if (error instanceof OutlinePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', 500);
+    }
+    throw error;
+  }
+}
+
+/** 批准 / 退回 Master Outline（请求体只有三个字段，不发送 `artifactType`）。 */
+export function decideMasterOutlineArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: OutlineDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<OutlineDecisionResult> {
+  return decideOutlineArtifact(runId, artifactId, input, options.signal);
+}
+
+/** 批准 / 退回 Volume Outline。 */
+export function decideVolumeOutlineArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: OutlineDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<OutlineDecisionResult> {
+  return decideOutlineArtifact(runId, artifactId, input, options.signal);
+}
+
+/** 批准 / 退回 Chapter Outline。 */
+export function decideChapterOutlineArtifact(
+  runId: string,
+  artifactId: string,
+  input: {
+    readonly expectedVersion: number;
+    readonly revisionNo: number;
+    readonly decision: OutlineDecisionValue;
+  },
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<OutlineDecisionResult> {
+  return decideOutlineArtifact(runId, artifactId, input, options.signal);
+}

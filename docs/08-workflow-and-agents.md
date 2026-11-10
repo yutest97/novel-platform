@@ -3742,3 +3742,68 @@ finish           → finish
   Concept → World → Characters → Plot → Master → Volume → Chapter，各自 approve
   后 `finish`；
 - rejected 只重做对应层；不联网、不读时钟、不回显原文。
+
+### 36.24 C1-B-C-E：三级大纲候选 UI 与浏览器 E2E
+
+> 实现位置：`apps/web/src/lib/api.ts`（三类 DTO / parser / fetch / decision）、
+> `apps/web/src/lib/novel-outline-view.ts`、
+> `apps/web/app/novel-runs/[runId]/page.tsx`，测试
+> `apps/web/test/novel-outline-client.test.ts` /
+> `novel-outline-view.test.ts` 与 `apps/web/e2e/novel-outline-flow.spec.ts`。
+> 只做展示 / 决策 / 请求生命周期与 E2E；**不绑定 Work，不创建 Story Bible /
+> Entity / 正文 / 逐章场景表，不新增 migration / API。**
+
+**API client**
+
+- 三类 GET DTO 严格 12 字段白名单：artifact / run / status / currentRevision /
+  revisionNo / schemaVersion / content / sourceAgent / sourceAgentVersion /
+  上一层的 artifactId + revisionNo / decision；
+- 固定断言 `schemaVersion`、`sourceAgent`、`revisionNo === currentRevision`、
+  `approved` / `rejected` 与 decision 自洽、`pending_approval` / `draft` 无 decision；
+- 未知字段、错误类型、畸形 UUID / 时间戳与畸形成功响应统一收敛
+  `INTERNAL_ERROR` 500；404 原样保留 `NOVEL_ARTIFACT_NOT_FOUND`；
+- decision 只发送 `{ expectedVersion, revisionNo, decision }`，通用
+  `POST /artifacts/:artifactId/decision`，409 稳定错误码原样抛出。
+
+**内容 parser**
+
+- Master：themes 1..6 去重、characterArcs 1..8 且 characterKey 去重并命中
+  approved Characters、acts 3..7 且 ordinal 从 1 连续、ending ≤600；
+- Volume：volumes 1..12 且 ordinal 连续、characterKeys 1..6 命中 approved
+  Characters、openQuestions 0..6；
+- Chapter：volumes 的卷数 / volumeOrdinal / 顺序必须与当前 approved Volume
+  完全一致；chapterNo 全书连续 ≤240、title 全书唯一、scenes 1..5 且 ordinal
+  连续、foreshadowing 0..4、characterKeys 命中 approved Characters。
+
+**展示策略（`novel-outline-view.ts`）**
+
+- 三类候选四状态中文标签 / 说明；`outlineVersionText` 直接使用服务端
+  `revisionNo` / `currentRevision`；
+- `shouldLoadMasterOutline` / `shouldLoadVolumeOutline` /
+  `shouldLoadChapterOutline` 只认可直接上游 `approved`；
+- 按钮双门禁：run `waiting_approval` + 候选 `pending_approval`；
+- 来源文案 `基于剧情版本 vN` / `基于全书结构版本 vN` / `基于分卷结构版本 vN`；
+- `matchesApprovedPlot` / `matchesApprovedMaster` / `matchesApprovedVolume`
+  同时比较 artifactId 与 revisionNo；
+- acts / volumes / chapters / scenes 稳定排序；characterKey 解析当前 Characters
+  名称，未知 key 使用固定安全文案。
+
+**页面**
+
+- Master 卡在 Plot approved 后出现，Volume 卡在 Master approved 后出现，
+  Chapter 卡在 Volume approved 后出现；上游未批准时不请求、不展示；
+- 八路隔离：run / Concept / World / Characters / Plot / Master / Volume /
+  Chapter 各自独立单调序号 + AbortController，自身或任一上游序号被替换即整体
+  丢弃；页面隐藏暂停八路，恢复可见立即刷新并重置退避；
+- 404 显示“还没有候选”信息态；读取失败保留上一次成功候选并显示局部错误与
+  重试；decision 冲突提示并重读；
+- 全部字段纯文本渲染，不使用 `dangerouslySetInnerHTML`。
+
+**浏览器 E2E**
+
+- 真实 Worker 走 `mock-outlines`：四类候选逐层批准 → run 结束；退回 Master /
+  Volume / Chapter 分别产生 revision 2，下一层来源指向 v2；
+- 拦截用例覆盖：双击只发一个 decision、409 后重读八路、404 信息态、局部读取
+  失败与重试、XSS 原文展示、隐藏暂停 / 可见刷新、迟到旧响应丢弃、上游未
+  approved 不请求、按钮门禁、依赖 id + revision 不匹配、非法 scene ordinal /
+  未知字段拒绝、移动端无横向溢出、无敏感字段泄漏。

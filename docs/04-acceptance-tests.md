@@ -1154,3 +1154,28 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-360 | Mock outlines 全链 | `mock-outlines` 按 Concept → World → Characters → Plot → Master → Volume → Chapter 顺序推进，各自 approve 后 `finish`；rejected 只重做对应层；不联网、不读时钟、不回显原文 | `novel-outline-coordinator.test.ts` |
 | AT-WF-361 | 迁移与测试数 | 无新增 migration；空库保持 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；五段浏览器 E2E 回归 **210** 不变；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 五段 Playwright + 空库迁移检查 |
 | AT-WF-362 | 边界 | 不新增大纲 UI / 决策按钮 / 浏览器 E2E；不绑定 Work；不写 Story Bible / Entity / 正文；不新增表 / 列 / migration；不引入 RAG / 图谱；不推送远端 | 代码审查 + `git grep` |
+
+## 44. 三级大纲候选 UI 与浏览器 E2E 验收（C1-B-C-E）
+
+> 对应 `docs/07` C1-B-C-E、`docs/08` 第 36.24 节、任务卡
+> `docs/tasks/C1-B-C-E-outline-ui-e2e.md`。
+> 本轮只做大纲候选卡片、决策按钮、八路请求隔离与浏览器 E2E；**不做 Work 绑定、
+> Story Bible / 正式 Entity、正文 / 逐章场景表，不新增 migration / API。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-363 | 三类 DTO 严格解析 | Master / Volume / Chapter 领取 12 字段白名单；未知字段、错误 schema / source、`revisionNo !== currentRevision`、状态与 decision 不自洽一律 `INTERNAL_ERROR` 500；404 保留 `NOVEL_ARTIFACT_NOT_FOUND` | `apps/web/test/novel-outline-client.test.ts` |
+| AT-WF-364 | Master 内容校验 | title ≤100、logline / centralQuestion ≤300、themes 1..6 且去重、ending ≤600、openQuestions 0..6；characterArcs 1..8 且 characterKey 去重并命中 approved Characters；acts 3..7 且 ordinal 从 1 连续 | 同上 |
+| AT-WF-365 | Volume 内容校验 | overview ≤600、volumes 1..12 且 ordinal 连续、title ≤80、purpose ≤300、coreConflict / escalation / climax / outcome ≤400；characterKeys 1..6 去重且命中 approved Characters；openQuestions 0..6 | 同上 |
+| AT-WF-366 | Chapter 内容校验 | volumes 必须与 approved Volume 的卷数 / ordinal / 顺序完全一致；每卷 chapters 1..20；chapterNo 全书连续且 ≤240；title 全书唯一；scenes 1..5 且 ordinal 连续；foreshadowing 0..4；characterKeys 1..6 命中 approved Characters | 同上 |
+| AT-WF-367 | decision 契约 | 只发送 `expectedVersion` / `revisionNo` / `decision` 三字段；409 稳定错误码原样保留；畸形成功响应收敛 `INTERNAL_ERROR` | 同上 |
+| AT-WF-368 | 三卡字段与展示 | Master 展示书名 / 简介 / 主题 / 核心问题 / 人物弧光 / 幕结构 / 结局 / 问题 / 版本 / 决定时间；Volume 展示概览 / 分卷 / 问题；Chapter 展示概览 / 卷 / 章 / 场景 / 伏笔 / 人物；characterKey 解析为当前 Characters 名称，未知 key 显示固定安全文案；acts / volumes / chapters / scenes 按 ordinal 稳定排序 | `apps/web/test/novel-outline-view.test.ts` + `apps/web/e2e/novel-outline-flow.spec.ts` |
+| AT-WF-369 | 依赖与来源 | Master 仅在 Plot approved 后加载，展示 `基于剧情版本 vN`；Volume 仅在 Master approved 后加载，展示 `基于全书结构版本 vN`；Chapter 仅在 Volume approved 后加载，展示 `基于分卷结构版本 vN`；依赖 artifactId + revisionNo 任一不匹配时不展示候选 | 同上 |
+| AT-WF-370 | 按钮双门禁 | 批准 / 退回按钮只在 run `waiting_approval` + 候选 `pending_approval` 时出现；run 为非 waiting_approval 时显示“等待创作流程进入确认阶段”；同一候选双击 / 同时点两个按钮只发一个 decision | `apps/web/e2e/novel-outline-flow.spec.ts` |
+| AT-WF-371 | 状态与决策结果 | 四状态中文标签 / 说明完整；批准提示下一层生成中，退回明确提示等待重新生成；批准 / 退回成功后更新本地状态并重读；409 / stale 提示并重读，不清空已有候选 | 同上 |
+| AT-WF-372 | 八路请求隔离 | run / Concept / World / Characters / Plot / Master / Volume / Chapter 各自独立单调序号 + AbortController；旧 run / 旧 revision / 旧候选晚返回不覆盖新状态；页面隐藏暂停八路，恢复可见立即刷新并重置退避 | 同上（迟到 Master / run 用例） |
+| AT-WF-373 | 缺失与局部错误 | 上游未 approved、候选 404 时下游不请求、不展示；404 显示“还没有候选”信息态；读取失败保留上一次成功候选并显示局部错误与重试 | 同上 |
+| AT-WF-374 | 纯文本与安全 | 标题 / 主题 / 幕 / 场景等全部按纯文本渲染，`<script>` / `<img onerror>` 只显示原文；页面不使用 `dangerouslySetInnerHTML`；响应与页面不出现口令、邮箱、Cookie、token、prompt、provider / model | `novel-outline-view.test.ts` + `novel-outline-flow.spec.ts` |
+| AT-WF-375 | Mock outlines 闭环 | `mock-outlines` 下 Concept → World → Characters → Plot → Master → Volume → Chapter 逐层批准后 run 结束；退回 Master / Volume / Chapter 分别产生 revision 2，下一层来源版本指向 v2；日期与 `revisionNo` 来自服务端 | `novel-outline-flow.spec.ts`（真实 Worker 用例） |
+| AT-WF-376 | 迁移与测试数 | 无新增 migration；空库保持 **22 migrations / 29 表 / 27 触发器 / 87 CHECK**；全量单测 **1775**（web 638 / workflow 819 / works 132 / auth 95 / worker 66 / shared 15 / db 10）；六段浏览器 E2E **227**；`format:check` / `lint` / `typecheck` / `build` / whitespace check 通过 | 全量 `pnpm test` + 六段 Playwright + 空库迁移检查 |
+| AT-WF-377 | 边界 | 不绑定 Work；不写 Story Bible / Entity / 正文 / 逐章场景表；不新增表 / 列 / migration；不引入 RAG / 图谱；不推送远端 | 代码审查 + `git grep` |

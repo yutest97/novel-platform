@@ -2,12 +2,13 @@
 
 /**
  * 动态问答页（C1-A）+ 故事创意候选确认（C1-B-A3）+ 世界观候选确认（C1-B-B1-B2）
- * + 人物候选确认（C1-B-B2-C）+ Plot 候选确认（C1-B-B3-C）。
+ * + 人物候选确认（C1-B-B2-C）+ Plot 候选确认（C1-B-B3-C）
+ * + 全书 / 分卷 / 章节大纲候选确认（C1-B-C-E）。
  *
  * 行为边界：
  * - 轮询节奏 1s → 2s → 5s；页面隐藏时暂停，重新可见时立即刷新并重置退避；
- * - run / Concept / World / Characters / Plot 使用**各自独立的单调序号 +
- *   AbortController**：旧响应晚返回不得覆盖新 run / 新 revision / 新候选；
+ * - run / Concept / World / Characters / Plot / Master / Volume / Chapter 使用**各自独立的
+ *   单调序号 + AbortController**：旧响应晚返回不得覆盖新 run / 新 revision / 新候选；
  * - 回答 / 决策提交使用服务端 `version` 与 `revisionNo` 乐观并发：
  *   冲突只提示并重新拉取，不用本地输入覆盖服务端状态；
  * - 决策按钮只在 run `waiting_approval` + 候选 `pending_approval` 时出现；
@@ -23,14 +24,20 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   cancelNovelRun,
+  decideChapterOutlineArtifact,
   decideCharactersArtifact,
   decideConceptArtifact,
+  decideMasterOutlineArtifact,
   decidePlotArtifact,
+  decideVolumeOutlineArtifact,
   decideWorldArtifact,
+  fetchChapterOutlineArtifact,
   fetchCharactersArtifact,
   fetchConceptArtifact,
+  fetchMasterOutlineArtifact,
   fetchNovelRun,
   fetchPlotArtifact,
+  fetchVolumeOutlineArtifact,
   fetchWorldArtifact,
   formatDateTime,
   messageOf,
@@ -39,11 +46,15 @@ import {
   type ChapterCharactersDecisionValue,
   type ChapterConceptArtifact,
   type ChapterConceptDecisionValue,
+  type ChapterOutlineArtifact,
   type ChapterPlotArtifact,
   type ChapterPlotDecisionValue,
   type ChapterWorldArtifact,
   type ChapterWorldDecisionValue,
+  type MasterOutlineArtifact,
   type NovelRunView,
+  type OutlineDecisionValue,
+  type VolumeOutlineArtifact,
 } from '@/lib/api';
 import {
   CHARACTERS_WAITING_NOTICE,
@@ -101,6 +112,36 @@ import {
   sortPlotTurningPoints,
 } from '@/lib/novel-plot-view';
 import {
+  canDecideOutlineArtifact,
+  chapterOutlineDecisionNotice,
+  chapterOutlineProvenanceText,
+  chapterOutlineStatusLabel,
+  chapterOutlineStatusNotice,
+  isOutlineDecisionConflict,
+  isOutlineMissingError,
+  isStaleOutlineResponse,
+  masterOutlineDecisionNotice,
+  masterOutlineProvenanceText,
+  masterOutlineStatusLabel,
+  masterOutlineStatusNotice,
+  matchesApprovedMaster,
+  matchesApprovedPlot,
+  matchesApprovedVolume,
+  outlineVersionText,
+  resolveOutlineCharacterName,
+  shouldLoadChapterOutline,
+  shouldLoadMasterOutline,
+  shouldLoadVolumeOutline,
+  sortChapterOutlineScenes,
+  sortChapterOutlineVolumes,
+  sortMasterOutlineActs,
+  sortVolumeOutlineVolumes,
+  volumeOutlineDecisionNotice,
+  volumeOutlineProvenanceText,
+  volumeOutlineStatusLabel,
+  volumeOutlineStatusNotice,
+} from '@/lib/novel-outline-view';
+import {
   canCancelNovelRun,
   isPageHidden,
   isTerminalNovelStatus,
@@ -150,6 +191,21 @@ export default function NovelRunPage(): React.ReactElement {
   const [plotError, setPlotError] = useState('');
   const plotLoadedRef = useRef(false);
 
+  const [master, setMaster] = useState<MasterOutlineArtifact | null>(null);
+  const [masterLoading, setMasterLoading] = useState(false);
+  const [masterError, setMasterError] = useState('');
+  const masterLoadedRef = useRef(false);
+
+  const [volume, setVolume] = useState<VolumeOutlineArtifact | null>(null);
+  const [volumeLoading, setVolumeLoading] = useState(false);
+  const [volumeError, setVolumeError] = useState('');
+  const volumeLoadedRef = useRef(false);
+
+  const [chapter, setChapter] = useState<ChapterOutlineArtifact | null>(null);
+  const [chapterLoading, setChapterLoading] = useState(false);
+  const [chapterError, setChapterError] = useState('');
+  const chapterLoadedRef = useRef(false);
+
   const [deciding, setDeciding] = useState<ChapterConceptDecisionValue | null>(null);
   const [decisionError, setDecisionError] = useState('');
   const decisionInFlightRef = useRef(false);
@@ -166,6 +222,18 @@ export default function NovelRunPage(): React.ReactElement {
   const [plotDeciding, setPlotDeciding] = useState<ChapterPlotDecisionValue | null>(null);
   const [plotDecisionError, setPlotDecisionError] = useState('');
   const plotDecisionInFlightRef = useRef(false);
+
+  const [masterDeciding, setMasterDeciding] = useState<OutlineDecisionValue | null>(null);
+  const [masterDecisionError, setMasterDecisionError] = useState('');
+  const masterDecisionInFlightRef = useRef(false);
+
+  const [volumeDeciding, setVolumeDeciding] = useState<OutlineDecisionValue | null>(null);
+  const [volumeDecisionError, setVolumeDecisionError] = useState('');
+  const volumeDecisionInFlightRef = useRef(false);
+
+  const [chapterDeciding, setChapterDeciding] = useState<OutlineDecisionValue | null>(null);
+  const [chapterDecisionError, setChapterDecisionError] = useState('');
+  const chapterDecisionInFlightRef = useRef(false);
 
   const [answer, setAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -188,6 +256,9 @@ export default function NovelRunPage(): React.ReactElement {
     let worldController: AbortController | null = null;
     let charactersController: AbortController | null = null;
     let plotController: AbortController | null = null;
+    let masterController: AbortController | null = null;
+    let volumeController: AbortController | null = null;
+    let chapterController: AbortController | null = null;
     let attempt = 0;
     /** run 请求序号。 */
     let seq = 0;
@@ -199,6 +270,10 @@ export default function NovelRunPage(): React.ReactElement {
     let charactersSeq = 0;
     /** Plot 请求序号：与 run / Concept / World / Characters 独立。 */
     let plotSeq = 0;
+    /** Master / Volume / Chapter 请求序号：与全部上游独立。 */
+    let masterSeq = 0;
+    let volumeSeq = 0;
+    let chapterSeq = 0;
 
     const invalidateWorld = (): void => {
       worldController?.abort();
@@ -214,6 +289,51 @@ export default function NovelRunPage(): React.ReactElement {
       plotController?.abort();
       plotSeq += 1;
     };
+
+    const invalidateMaster = (): void => {
+      masterController?.abort();
+      masterSeq += 1;
+    };
+
+    const invalidateVolume = (): void => {
+      volumeController?.abort();
+      volumeSeq += 1;
+    };
+
+    const invalidateChapter = (): void => {
+      chapterController?.abort();
+      chapterSeq += 1;
+    };
+
+    const clearChapterState = (): void => {
+      setChapterLoading(false);
+      setChapter(null);
+      setChapterError('');
+    };
+
+    const clearVolumeAndBelow = (): void => {
+      invalidateVolume();
+      setVolumeLoading(false);
+      setVolume(null);
+      setVolumeError('');
+      invalidateChapter();
+      clearChapterState();
+    };
+
+    /** 上游未批准 / 缺失时作废全部下游候选，不用旧内容填充。 */
+    const clearOutlines = (): void => {
+      invalidateMaster();
+      setMasterLoading(false);
+      setMaster(null);
+      setMasterError('');
+      clearVolumeAndBelow();
+    };
+
+    /**
+     * 八路序号统一判定：自身序号 + 全部上游序号任一被替换，响应整体丢弃。
+     */
+    const staleOutlineChain = (pairs: readonly (readonly [number, number])[]): boolean =>
+      disposed || pairs.some(([atRead, current]) => isStaleOutlineResponse(atRead, current));
 
     const clearTimer = (): void => {
       if (timer !== null) {
@@ -283,6 +403,7 @@ export default function NovelRunPage(): React.ReactElement {
           setPlotLoading(false);
           setPlot(null);
           setPlotError('');
+          clearOutlines();
         }
       } catch (error) {
         if (
@@ -312,6 +433,7 @@ export default function NovelRunPage(): React.ReactElement {
           setPlotLoading(false);
           setPlot(null);
           setPlotError('');
+          clearOutlines();
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
@@ -364,6 +486,7 @@ export default function NovelRunPage(): React.ReactElement {
           setPlotLoading(false);
           setPlot(null);
           setPlotError('');
+          clearOutlines();
         }
       } catch (error) {
         if (
@@ -390,6 +513,7 @@ export default function NovelRunPage(): React.ReactElement {
           setPlotLoading(false);
           setPlot(null);
           setPlotError('');
+          clearOutlines();
           return;
         }
         // 读取失败不清空已加载角色候选：保留上一次成功内容，只显示局部错误。
@@ -439,6 +563,21 @@ export default function NovelRunPage(): React.ReactElement {
         setPlotError('');
         plotLoadedRef.current = true;
         setPlotLoading(false);
+        if (shouldLoadMasterOutline(artifact.status)) {
+          // 只有已批准 Plot 才触发全书结构读取：依赖链在这里显式推进。
+          void readMaster(
+            runSeq,
+            artifactSeqAtRead,
+            worldSeqAtRead,
+            charactersSeqAtRead,
+            currentPlot,
+            artifact,
+            charactersView.content.characters.map((character) => character.characterKey),
+          );
+        } else {
+          // Plot 未批准：作废全部下游大纲候选。
+          clearOutlines();
+        }
       } catch (error) {
         if (
           disposed ||
@@ -461,10 +600,261 @@ export default function NovelRunPage(): React.ReactElement {
         if (isPlotMissingError(error)) {
           setPlot(null);
           setPlotError('');
+          clearOutlines();
           return;
         }
         // 读取失败不清空已加载 Plot 候选：保留上一次成功内容，只显示局部错误。
         setPlotError(messageOf(error));
+      }
+    };
+
+    const readMaster = async (
+      runSeq: number,
+      artifactSeqAtRead: number,
+      worldSeqAtRead: number,
+      charactersSeqAtRead: number,
+      plotSeqAtRead: number,
+      plotView: ChapterPlotArtifact,
+      approvedCharacterKeys: readonly string[],
+    ): Promise<void> => {
+      if (isPageHidden()) {
+        return;
+      }
+      masterController?.abort();
+      const currentMaster = ++masterSeq;
+      masterController = new AbortController();
+      if (!masterLoadedRef.current) {
+        setMasterLoading(true);
+      }
+      const stale = (): boolean =>
+        staleOutlineChain([
+          [currentMaster, masterSeq],
+          [runSeq, seq],
+          [artifactSeqAtRead, artifactSeq],
+          [worldSeqAtRead, worldSeq],
+          [charactersSeqAtRead, charactersSeq],
+          [plotSeqAtRead, plotSeq],
+        ]);
+      try {
+        const artifact = await fetchMasterOutlineArtifact(runId, {
+          approvedCharacterKeys,
+          signal: masterController.signal,
+        });
+        if (stale()) {
+          return;
+        }
+        // 全书结构必须依赖当前展示的已批准 Plot，旧依赖的候选一律不展示。
+        if (!matchesApprovedPlot(artifact, plotView)) {
+          setMasterLoading(false);
+          setMaster(null);
+          setMasterError('');
+          clearVolumeAndBelow();
+          return;
+        }
+        setMaster(artifact);
+        setMasterError('');
+        masterLoadedRef.current = true;
+        setMasterLoading(false);
+        if (shouldLoadVolumeOutline(artifact.status)) {
+          void readVolume(
+            runSeq,
+            artifactSeqAtRead,
+            worldSeqAtRead,
+            charactersSeqAtRead,
+            plotSeqAtRead,
+            currentMaster,
+            artifact,
+            approvedCharacterKeys,
+          );
+        } else {
+          // 全书结构未批准：作废分卷 / 章节候选。
+          invalidateVolume();
+          setVolumeLoading(false);
+          setVolume(null);
+          setVolumeError('');
+          invalidateChapter();
+          clearChapterState();
+        }
+      } catch (error) {
+        if (stale()) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        masterLoadedRef.current = true;
+        setMasterLoading(false);
+        if (isOutlineMissingError(error)) {
+          setMaster(null);
+          setMasterError('');
+          clearVolumeAndBelow();
+          return;
+        }
+        // 读取失败不清空已加载候选：保留上一次成功内容，只显示局部错误。
+        setMasterError(messageOf(error));
+      }
+    };
+
+    const readVolume = async (
+      runSeq: number,
+      artifactSeqAtRead: number,
+      worldSeqAtRead: number,
+      charactersSeqAtRead: number,
+      plotSeqAtRead: number,
+      masterSeqAtRead: number,
+      masterView: MasterOutlineArtifact,
+      approvedCharacterKeys: readonly string[],
+    ): Promise<void> => {
+      if (isPageHidden()) {
+        return;
+      }
+      volumeController?.abort();
+      const currentVolume = ++volumeSeq;
+      volumeController = new AbortController();
+      if (!volumeLoadedRef.current) {
+        setVolumeLoading(true);
+      }
+      const stale = (): boolean =>
+        staleOutlineChain([
+          [currentVolume, volumeSeq],
+          [runSeq, seq],
+          [artifactSeqAtRead, artifactSeq],
+          [worldSeqAtRead, worldSeq],
+          [charactersSeqAtRead, charactersSeq],
+          [plotSeqAtRead, plotSeq],
+          [masterSeqAtRead, masterSeq],
+        ]);
+      try {
+        const artifact = await fetchVolumeOutlineArtifact(runId, {
+          approvedCharacterKeys,
+          signal: volumeController.signal,
+        });
+        if (stale()) {
+          return;
+        }
+        if (!matchesApprovedMaster(artifact, masterView)) {
+          setVolumeLoading(false);
+          setVolume(null);
+          setVolumeError('');
+          invalidateChapter();
+          clearChapterState();
+          return;
+        }
+        setVolume(artifact);
+        setVolumeError('');
+        volumeLoadedRef.current = true;
+        setVolumeLoading(false);
+        if (shouldLoadChapterOutline(artifact.status)) {
+          void readChapter(
+            runSeq,
+            artifactSeqAtRead,
+            worldSeqAtRead,
+            charactersSeqAtRead,
+            plotSeqAtRead,
+            masterSeqAtRead,
+            currentVolume,
+            artifact,
+            approvedCharacterKeys,
+          );
+        } else {
+          // 分卷结构未批准：作废章节候选。
+          invalidateChapter();
+          clearChapterState();
+        }
+      } catch (error) {
+        if (stale()) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        volumeLoadedRef.current = true;
+        setVolumeLoading(false);
+        if (isOutlineMissingError(error)) {
+          setVolume(null);
+          setVolumeError('');
+          invalidateChapter();
+          clearChapterState();
+          return;
+        }
+        setVolumeError(messageOf(error));
+      }
+    };
+
+    const readChapter = async (
+      runSeq: number,
+      artifactSeqAtRead: number,
+      worldSeqAtRead: number,
+      charactersSeqAtRead: number,
+      plotSeqAtRead: number,
+      masterSeqAtRead: number,
+      volumeSeqAtRead: number,
+      volumeView: VolumeOutlineArtifact,
+      approvedCharacterKeys: readonly string[],
+    ): Promise<void> => {
+      if (isPageHidden()) {
+        return;
+      }
+      chapterController?.abort();
+      const currentChapter = ++chapterSeq;
+      chapterController = new AbortController();
+      if (!chapterLoadedRef.current) {
+        setChapterLoading(true);
+      }
+      const stale = (): boolean =>
+        staleOutlineChain([
+          [currentChapter, chapterSeq],
+          [runSeq, seq],
+          [artifactSeqAtRead, artifactSeq],
+          [worldSeqAtRead, worldSeq],
+          [charactersSeqAtRead, charactersSeq],
+          [plotSeqAtRead, plotSeq],
+          [masterSeqAtRead, masterSeq],
+          [volumeSeqAtRead, volumeSeq],
+        ]);
+      try {
+        const artifact = await fetchChapterOutlineArtifact(runId, {
+          approvedCharacterKeys,
+          approvedVolumeOrdinals: volumeView.content.volumes.map((item) => item.ordinal),
+          signal: chapterController.signal,
+        });
+        if (stale()) {
+          return;
+        }
+        if (!matchesApprovedVolume(artifact, volumeView)) {
+          setChapterLoading(false);
+          setChapter(null);
+          setChapterError('');
+          return;
+        }
+        setChapter(artifact);
+        setChapterError('');
+        chapterLoadedRef.current = true;
+        setChapterLoading(false);
+      } catch (error) {
+        if (stale()) {
+          return;
+        }
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (handleSessionError(error, router)) {
+          return;
+        }
+        chapterLoadedRef.current = true;
+        setChapterLoading(false);
+        if (isOutlineMissingError(error)) {
+          setChapter(null);
+          setChapterError('');
+          return;
+        }
+        setChapterError(messageOf(error));
       }
     };
 
@@ -505,6 +895,7 @@ export default function NovelRunPage(): React.ReactElement {
           setPlotLoading(false);
           setPlot(null);
           setPlotError('');
+          clearOutlines();
         }
       } catch (error) {
         if (disposed || isStaleResponse(currentArtifact, artifactSeq)) {
@@ -531,6 +922,7 @@ export default function NovelRunPage(): React.ReactElement {
           setPlotLoading(false);
           setPlot(null);
           setPlotError('');
+          clearOutlines();
           return;
         }
         // 读取失败不清空已有候选：保留上一次成功内容，只显示局部错误。
@@ -549,6 +941,9 @@ export default function NovelRunPage(): React.ReactElement {
       invalidateWorld();
       invalidateCharacters();
       invalidatePlot();
+      invalidateMaster();
+      invalidateVolume();
+      invalidateChapter();
       const current = ++seq;
       // 新一轮 run 读取开始即作废旧 artifact 在途请求。
       artifactSeq += 1;
@@ -588,7 +983,8 @@ export default function NovelRunPage(): React.ReactElement {
         clearTimer();
         return;
       }
-      // 恢复可见：立即拉取一次（run + concept + world + characters + plot），并重置 1s → 2s → 5s 退避。
+      // 恢复可见：立即拉取一次（run + concept + world + characters + plot + 三级大纲），
+      // 并重置 1s → 2s → 5s 退避。
       attempt = 0;
       void tick();
     };
@@ -602,11 +998,17 @@ export default function NovelRunPage(): React.ReactElement {
       worldSeq += 1;
       charactersSeq += 1;
       plotSeq += 1;
+      masterSeq += 1;
+      volumeSeq += 1;
+      chapterSeq += 1;
       runController?.abort();
       artifactController?.abort();
       worldController?.abort();
       charactersController?.abort();
       plotController?.abort();
+      masterController?.abort();
+      volumeController?.abort();
+      chapterController?.abort();
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -852,6 +1254,150 @@ export default function NovelRunPage(): React.ReactElement {
     }
   };
 
+  const handleMasterOutlineDecision = async (decision: OutlineDecisionValue): Promise<void> => {
+    if (
+      run === null ||
+      master === null ||
+      masterDeciding !== null ||
+      masterDecisionInFlightRef.current
+    ) {
+      return;
+    }
+    if (!canDecideOutlineArtifact(run.status, master)) {
+      return;
+    }
+
+    masterDecisionInFlightRef.current = true;
+    setMasterDeciding(decision);
+    setMasterDecisionError('');
+    setNotice('');
+    try {
+      const result = await decideMasterOutlineArtifact(runId, master.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: master.revisionNo,
+        decision,
+      });
+      setMaster((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(masterOutlineDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setMasterDecisionError(messageOf(error));
+      if (isOutlineDecisionConflict(error)) {
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      masterDecisionInFlightRef.current = false;
+      setMasterDeciding(null);
+    }
+  };
+
+  const handleVolumeOutlineDecision = async (decision: OutlineDecisionValue): Promise<void> => {
+    if (
+      run === null ||
+      volume === null ||
+      volumeDeciding !== null ||
+      volumeDecisionInFlightRef.current
+    ) {
+      return;
+    }
+    if (!canDecideOutlineArtifact(run.status, volume)) {
+      return;
+    }
+
+    volumeDecisionInFlightRef.current = true;
+    setVolumeDeciding(decision);
+    setVolumeDecisionError('');
+    setNotice('');
+    try {
+      const result = await decideVolumeOutlineArtifact(runId, volume.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: volume.revisionNo,
+        decision,
+      });
+      setVolume((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(volumeOutlineDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setVolumeDecisionError(messageOf(error));
+      if (isOutlineDecisionConflict(error)) {
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      volumeDecisionInFlightRef.current = false;
+      setVolumeDeciding(null);
+    }
+  };
+
+  const handleChapterOutlineDecision = async (decision: OutlineDecisionValue): Promise<void> => {
+    if (
+      run === null ||
+      chapter === null ||
+      chapterDeciding !== null ||
+      chapterDecisionInFlightRef.current
+    ) {
+      return;
+    }
+    if (!canDecideOutlineArtifact(run.status, chapter)) {
+      return;
+    }
+
+    chapterDecisionInFlightRef.current = true;
+    setChapterDeciding(decision);
+    setChapterDecisionError('');
+    setNotice('');
+    try {
+      const result = await decideChapterOutlineArtifact(runId, chapter.artifactId, {
+        expectedVersion: run.version,
+        revisionNo: chapter.revisionNo,
+        decision,
+      });
+      setChapter((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              status: result.status,
+              decision: { value: result.decision, decidedAt: result.decidedAt },
+            },
+      );
+      setNotice(chapterOutlineDecisionNotice(decision));
+      setPollNonce((value) => value + 1);
+    } catch (error) {
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      setChapterDecisionError(messageOf(error));
+      if (isOutlineDecisionConflict(error)) {
+        setPollNonce((value) => value + 1);
+      }
+    } finally {
+      chapterDecisionInFlightRef.current = false;
+      setChapterDeciding(null);
+    }
+  };
+
   const handleCancel = async (): Promise<void> => {
     if (run === null || cancelling || cancelInFlightRef.current) {
       return;
@@ -898,6 +1444,15 @@ export default function NovelRunPage(): React.ReactElement {
     run !== null && characters !== null && canDecideCharactersArtifact(run.status, characters);
   const charactersApproved = characters !== null && shouldLoadPlotArtifact(characters.status);
   const canDecidePlot = run !== null && plot !== null && canDecidePlotArtifact(run.status, plot);
+  const plotApproved = plot !== null && shouldLoadMasterOutline(plot.status);
+  const canDecideMaster =
+    run !== null && master !== null && canDecideOutlineArtifact(run.status, master);
+  const masterApproved = master !== null && shouldLoadVolumeOutline(master.status);
+  const canDecideVolume =
+    run !== null && volume !== null && canDecideOutlineArtifact(run.status, volume);
+  const volumeApproved = volume !== null && shouldLoadChapterOutline(volume.status);
+  const canDecideChapter =
+    run !== null && chapter !== null && canDecideOutlineArtifact(run.status, chapter);
 
   return (
     <main className="page">
@@ -1753,6 +2308,752 @@ export default function NovelRunPage(): React.ReactElement {
                   {plotDecisionError === '' ? null : (
                     <p className="error" role="alert" data-testid="novel-plot-decision-error">
                       {plotDecisionError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {plotApproved ? (
+            <section className="card" data-testid="novel-master-outline-card">
+              <h2>全书结构候选</h2>
+              {masterLoading ? (
+                <p className="hint" role="status" data-testid="novel-master-outline-loading">
+                  正在读取全书结构候选…
+                </p>
+              ) : null}
+
+              {masterError === '' ? null : (
+                <>
+                  <p className="error" role="alert" data-testid="novel-master-outline-error">
+                    {masterError}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setPollNonce((value) => value + 1);
+                    }}
+                    data-testid="novel-master-outline-retry"
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
+
+              {master === null ? (
+                masterLoading || masterError !== '' ? null : (
+                  <p className="hint" data-testid="novel-master-outline-empty">
+                    还没有全书结构候选
+                  </p>
+                )
+              ) : (
+                <div data-testid="novel-master-outline-detail">
+                  <p data-testid="novel-master-outline-status">
+                    {masterOutlineStatusLabel(master.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-master-outline-status-notice">
+                    {masterOutlineStatusNotice(master.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-master-outline-provenance">
+                    {masterOutlineProvenanceText(master)}
+                  </p>
+
+                  <p>
+                    <strong>书名：</strong>
+                    <span data-testid="novel-master-outline-title" style={PLAIN_TEXT_STYLE}>
+                      {master.content.title}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>一句话简介：</strong>
+                    <span data-testid="novel-master-outline-logline" style={PLAIN_TEXT_STYLE}>
+                      {master.content.logline}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-master-outline-themes">
+                    <strong>主题：</strong>
+                    {master.content.themes.map((theme, index) => (
+                      <p
+                        key={`${index}-${theme}`}
+                        className="hint"
+                        data-testid="novel-master-outline-theme"
+                        style={PLAIN_TEXT_STYLE}
+                      >
+                        {theme}
+                      </p>
+                    ))}
+                  </div>
+
+                  <p>
+                    <strong>核心问题：</strong>
+                    <span
+                      data-testid="novel-master-outline-central-question"
+                      style={PLAIN_TEXT_STYLE}
+                    >
+                      {master.content.centralQuestion}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-master-outline-character-arcs">
+                    <strong>人物弧光：</strong>
+                    {master.content.characterArcs.map((arc) => (
+                      <article
+                        key={arc.characterKey}
+                        className="card"
+                        data-testid="novel-master-outline-character-arc"
+                      >
+                        <h3
+                          data-testid="novel-master-outline-arc-character"
+                          style={PLAIN_TEXT_STYLE}
+                        >
+                          {resolveOutlineCharacterName(
+                            arc.characterKey,
+                            characters === null ? [] : characters.content.characters,
+                          )}
+                        </h3>
+                        <p>
+                          <strong>起点：</strong>
+                          <span
+                            data-testid="novel-master-outline-arc-starting"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {arc.startingState}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>欲望：</strong>
+                          <span
+                            data-testid="novel-master-outline-arc-desire"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {arc.desire}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>转折：</strong>
+                          <span
+                            data-testid="novel-master-outline-arc-turning"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {arc.turningPoint}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>终点：</strong>
+                          <span
+                            data-testid="novel-master-outline-arc-ending"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {arc.endingState}
+                          </span>
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+
+                  <div data-testid="novel-master-outline-acts">
+                    <strong>幕结构：</strong>
+                    {sortMasterOutlineActs(master.content.acts).map((act) => (
+                      <article
+                        key={act.ordinal}
+                        className="card"
+                        data-testid="novel-master-outline-act"
+                      >
+                        <p className="hint" data-testid="novel-master-outline-act-ordinal">
+                          第 {act.ordinal} 幕
+                        </p>
+                        <h3 data-testid="novel-master-outline-act-title" style={PLAIN_TEXT_STYLE}>
+                          {act.title}
+                        </h3>
+                        <p>
+                          <strong>目的：</strong>
+                          <span
+                            data-testid="novel-master-outline-act-purpose"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {act.purpose}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>冲突：</strong>
+                          <span
+                            data-testid="novel-master-outline-act-conflict"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {act.conflict}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>转折：</strong>
+                          <span
+                            data-testid="novel-master-outline-act-turning"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {act.turningPoint}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>结果：</strong>
+                          <span
+                            data-testid="novel-master-outline-act-outcome"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {act.outcome}
+                          </span>
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+
+                  <p>
+                    <strong>结局：</strong>
+                    <span data-testid="novel-master-outline-ending" style={PLAIN_TEXT_STYLE}>
+                      {master.content.ending}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-master-outline-open-questions">
+                    <strong>待解答问题：</strong>
+                    {master.content.openQuestions.length === 0 ? (
+                      <p className="hint" data-testid="novel-master-outline-open-questions-empty">
+                        没有待解答问题
+                      </p>
+                    ) : (
+                      <ul>
+                        {master.content.openQuestions.map((question, index) => (
+                          <li
+                            key={`${index}-${question}`}
+                            data-testid="novel-master-outline-open-question"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {question}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <p className="hint" data-testid="novel-master-outline-version">
+                    {outlineVersionText(master)}
+                  </p>
+                  {master.decision === null ? null : (
+                    <p className="hint" data-testid="novel-master-outline-decided-at">
+                      决定于 {formatDateTime(master.decision.decidedAt)}
+                    </p>
+                  )}
+                  {master.status === 'pending_approval' && !canDecideMaster ? (
+                    <p className="hint" data-testid="novel-master-outline-awaiting-run">
+                      全书结构候选已就绪，等待创作流程进入确认阶段。
+                    </p>
+                  ) : null}
+
+                  {canDecideMaster ? (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void handleMasterOutlineDecision('approved');
+                        }}
+                        disabled={masterDeciding !== null}
+                        data-testid="novel-master-outline-approve"
+                      >
+                        {masterDeciding === 'approved' ? '提交中…' : '批准这版全书结构'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void handleMasterOutlineDecision('rejected');
+                        }}
+                        disabled={masterDeciding !== null}
+                        data-testid="novel-master-outline-reject"
+                      >
+                        {masterDeciding === 'rejected' ? '提交中…' : '退回重做'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {masterDecisionError === '' ? null : (
+                    <p
+                      className="error"
+                      role="alert"
+                      data-testid="novel-master-outline-decision-error"
+                    >
+                      {masterDecisionError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {masterApproved ? (
+            <section className="card" data-testid="novel-volume-outline-card">
+              <h2>分卷结构候选</h2>
+              {volumeLoading ? (
+                <p className="hint" role="status" data-testid="novel-volume-outline-loading">
+                  正在读取分卷结构候选…
+                </p>
+              ) : null}
+
+              {volumeError === '' ? null : (
+                <>
+                  <p className="error" role="alert" data-testid="novel-volume-outline-error">
+                    {volumeError}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setPollNonce((value) => value + 1);
+                    }}
+                    data-testid="novel-volume-outline-retry"
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
+
+              {volume === null ? (
+                volumeLoading || volumeError !== '' ? null : (
+                  <p className="hint" data-testid="novel-volume-outline-empty">
+                    还没有分卷结构候选
+                  </p>
+                )
+              ) : (
+                <div data-testid="novel-volume-outline-detail">
+                  <p data-testid="novel-volume-outline-status">
+                    {volumeOutlineStatusLabel(volume.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-volume-outline-status-notice">
+                    {volumeOutlineStatusNotice(volume.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-volume-outline-provenance">
+                    {volumeOutlineProvenanceText(volume)}
+                  </p>
+
+                  <p>
+                    <strong>总体概览：</strong>
+                    <span data-testid="novel-volume-outline-overview" style={PLAIN_TEXT_STYLE}>
+                      {volume.content.overview}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-volume-outline-volumes">
+                    <strong>分卷：</strong>
+                    {sortVolumeOutlineVolumes(volume.content.volumes).map((item) => (
+                      <article
+                        key={item.ordinal}
+                        className="card"
+                        data-testid="novel-volume-outline-volume"
+                      >
+                        <p className="hint" data-testid="novel-volume-outline-volume-ordinal">
+                          第 {item.ordinal} 卷
+                        </p>
+                        <h3
+                          data-testid="novel-volume-outline-volume-title"
+                          style={PLAIN_TEXT_STYLE}
+                        >
+                          {item.title}
+                        </h3>
+                        <p>
+                          <strong>目的：</strong>
+                          <span
+                            data-testid="novel-volume-outline-volume-purpose"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {item.purpose}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>核心冲突：</strong>
+                          <span
+                            data-testid="novel-volume-outline-volume-conflict"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {item.coreConflict}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>升级：</strong>
+                          <span
+                            data-testid="novel-volume-outline-volume-escalation"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {item.escalation}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>高潮：</strong>
+                          <span
+                            data-testid="novel-volume-outline-volume-climax"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {item.climax}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>结果：</strong>
+                          <span
+                            data-testid="novel-volume-outline-volume-outcome"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {item.outcome}
+                          </span>
+                        </p>
+                        <p className="hint" data-testid="novel-volume-outline-volume-characters">
+                          {item.characterKeys
+                            .map((key) =>
+                              resolveOutlineCharacterName(
+                                key,
+                                characters === null ? [] : characters.content.characters,
+                              ),
+                            )
+                            .join('、')}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+
+                  <div data-testid="novel-volume-outline-open-questions">
+                    <strong>待解答问题：</strong>
+                    {volume.content.openQuestions.length === 0 ? (
+                      <p className="hint" data-testid="novel-volume-outline-open-questions-empty">
+                        没有待解答问题
+                      </p>
+                    ) : (
+                      <ul>
+                        {volume.content.openQuestions.map((question, index) => (
+                          <li
+                            key={`${index}-${question}`}
+                            data-testid="novel-volume-outline-open-question"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {question}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <p className="hint" data-testid="novel-volume-outline-version">
+                    {outlineVersionText(volume)}
+                  </p>
+                  {volume.decision === null ? null : (
+                    <p className="hint" data-testid="novel-volume-outline-decided-at">
+                      决定于 {formatDateTime(volume.decision.decidedAt)}
+                    </p>
+                  )}
+                  {volume.status === 'pending_approval' && !canDecideVolume ? (
+                    <p className="hint" data-testid="novel-volume-outline-awaiting-run">
+                      分卷结构候选已就绪，等待创作流程进入确认阶段。
+                    </p>
+                  ) : null}
+
+                  {canDecideVolume ? (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void handleVolumeOutlineDecision('approved');
+                        }}
+                        disabled={volumeDeciding !== null}
+                        data-testid="novel-volume-outline-approve"
+                      >
+                        {volumeDeciding === 'approved' ? '提交中…' : '批准这版分卷结构'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void handleVolumeOutlineDecision('rejected');
+                        }}
+                        disabled={volumeDeciding !== null}
+                        data-testid="novel-volume-outline-reject"
+                      >
+                        {volumeDeciding === 'rejected' ? '提交中…' : '退回重做'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {volumeDecisionError === '' ? null : (
+                    <p
+                      className="error"
+                      role="alert"
+                      data-testid="novel-volume-outline-decision-error"
+                    >
+                      {volumeDecisionError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {volumeApproved ? (
+            <section className="card" data-testid="novel-chapter-outline-card">
+              <h2>章节结构候选</h2>
+              {chapterLoading ? (
+                <p className="hint" role="status" data-testid="novel-chapter-outline-loading">
+                  正在读取章节结构候选…
+                </p>
+              ) : null}
+
+              {chapterError === '' ? null : (
+                <>
+                  <p className="error" role="alert" data-testid="novel-chapter-outline-error">
+                    {chapterError}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setPollNonce((value) => value + 1);
+                    }}
+                    data-testid="novel-chapter-outline-retry"
+                  >
+                    重新读取
+                  </button>
+                </>
+              )}
+
+              {chapter === null ? (
+                chapterLoading || chapterError !== '' ? null : (
+                  <p className="hint" data-testid="novel-chapter-outline-empty">
+                    还没有章节结构候选
+                  </p>
+                )
+              ) : (
+                <div data-testid="novel-chapter-outline-detail">
+                  <p data-testid="novel-chapter-outline-status">
+                    {chapterOutlineStatusLabel(chapter.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-chapter-outline-status-notice">
+                    {chapterOutlineStatusNotice(chapter.status)}
+                  </p>
+                  <p className="hint" data-testid="novel-chapter-outline-provenance">
+                    {chapterOutlineProvenanceText(chapter)}
+                  </p>
+
+                  <p>
+                    <strong>总体概览：</strong>
+                    <span data-testid="novel-chapter-outline-overview" style={PLAIN_TEXT_STYLE}>
+                      {chapter.content.overview}
+                    </span>
+                  </p>
+
+                  <div data-testid="novel-chapter-outline-volumes">
+                    <strong>章节：</strong>
+                    {sortChapterOutlineVolumes(chapter.content.volumes).map((volumeItem) => (
+                      <section
+                        key={volumeItem.volumeOrdinal}
+                        className="card"
+                        data-testid="novel-chapter-outline-volume"
+                      >
+                        <h3 data-testid="novel-chapter-outline-volume-ordinal">
+                          第 {volumeItem.volumeOrdinal} 卷
+                        </h3>
+                        <div data-testid="novel-chapter-outline-chapters">
+                          {volumeItem.chapters.map((item) => (
+                            <article
+                              key={item.chapterNo}
+                              className="card"
+                              data-testid="novel-chapter-outline-chapter"
+                            >
+                              <p className="hint" data-testid="novel-chapter-outline-chapter-no">
+                                第 {item.chapterNo} 章
+                              </p>
+                              <h4
+                                data-testid="novel-chapter-outline-chapter-title"
+                                style={PLAIN_TEXT_STYLE}
+                              >
+                                {item.title}
+                              </h4>
+                              <p>
+                                <strong>目标：</strong>
+                                <span
+                                  data-testid="novel-chapter-outline-chapter-goal"
+                                  style={PLAIN_TEXT_STYLE}
+                                >
+                                  {item.goal}
+                                </span>
+                              </p>
+                              <p>
+                                <strong>核心冲突：</strong>
+                                <span
+                                  data-testid="novel-chapter-outline-chapter-conflict"
+                                  style={PLAIN_TEXT_STYLE}
+                                >
+                                  {item.coreConflict}
+                                </span>
+                              </p>
+                              <p>
+                                <strong>结果：</strong>
+                                <span
+                                  data-testid="novel-chapter-outline-chapter-outcome"
+                                  style={PLAIN_TEXT_STYLE}
+                                >
+                                  {item.outcome}
+                                </span>
+                              </p>
+                              <div data-testid="novel-chapter-outline-scenes">
+                                {sortChapterOutlineScenes(item.scenes).map((scene) => (
+                                  <div
+                                    key={scene.ordinal}
+                                    className="card"
+                                    data-testid="novel-chapter-outline-scene"
+                                  >
+                                    <p
+                                      className="hint"
+                                      data-testid="novel-chapter-outline-scene-ordinal"
+                                    >
+                                      场景 {scene.ordinal}
+                                    </p>
+                                    <p>
+                                      <strong>目标：</strong>
+                                      <span
+                                        data-testid="novel-chapter-outline-scene-goal"
+                                        style={PLAIN_TEXT_STYLE}
+                                      >
+                                        {scene.goal}
+                                      </span>
+                                    </p>
+                                    <p>
+                                      <strong>冲突：</strong>
+                                      <span
+                                        data-testid="novel-chapter-outline-scene-conflict"
+                                        style={PLAIN_TEXT_STYLE}
+                                      >
+                                        {scene.conflict}
+                                      </span>
+                                    </p>
+                                    <p>
+                                      <strong>结果：</strong>
+                                      <span
+                                        data-testid="novel-chapter-outline-scene-outcome"
+                                        style={PLAIN_TEXT_STYLE}
+                                      >
+                                        {scene.outcome}
+                                      </span>
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                              <div data-testid="novel-chapter-outline-foreshadowing">
+                                <strong>伏笔：</strong>
+                                {item.foreshadowing.length === 0 ? (
+                                  <p
+                                    className="hint"
+                                    data-testid="novel-chapter-outline-foreshadowing-empty"
+                                  >
+                                    没有伏笔
+                                  </p>
+                                ) : (
+                                  item.foreshadowing.map((entry, index) => (
+                                    <p
+                                      key={`${index}-${entry}`}
+                                      data-testid="novel-chapter-outline-foreshadowing-item"
+                                      style={PLAIN_TEXT_STYLE}
+                                    >
+                                      {entry}
+                                    </p>
+                                  ))
+                                )}
+                              </div>
+                              <p
+                                className="hint"
+                                data-testid="novel-chapter-outline-chapter-characters"
+                              >
+                                {item.characterKeys
+                                  .map((key) =>
+                                    resolveOutlineCharacterName(
+                                      key,
+                                      characters === null ? [] : characters.content.characters,
+                                    ),
+                                  )
+                                  .join('、')}
+                              </p>
+                            </article>
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+
+                  <div data-testid="novel-chapter-outline-open-questions">
+                    <strong>待解答问题：</strong>
+                    {chapter.content.openQuestions.length === 0 ? (
+                      <p className="hint" data-testid="novel-chapter-outline-open-questions-empty">
+                        没有待解答问题
+                      </p>
+                    ) : (
+                      <ul>
+                        {chapter.content.openQuestions.map((question, index) => (
+                          <li
+                            key={`${index}-${question}`}
+                            data-testid="novel-chapter-outline-open-question"
+                            style={PLAIN_TEXT_STYLE}
+                          >
+                            {question}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <p className="hint" data-testid="novel-chapter-outline-version">
+                    {outlineVersionText(chapter)}
+                  </p>
+                  {chapter.decision === null ? null : (
+                    <p className="hint" data-testid="novel-chapter-outline-decided-at">
+                      决定于 {formatDateTime(chapter.decision.decidedAt)}
+                    </p>
+                  )}
+                  {chapter.status === 'pending_approval' && !canDecideChapter ? (
+                    <p className="hint" data-testid="novel-chapter-outline-awaiting-run">
+                      章节结构候选已就绪，等待创作流程进入确认阶段。
+                    </p>
+                  ) : null}
+
+                  {canDecideChapter ? (
+                    <div className="toolbar">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void handleChapterOutlineDecision('approved');
+                        }}
+                        disabled={chapterDeciding !== null}
+                        data-testid="novel-chapter-outline-approve"
+                      >
+                        {chapterDeciding === 'approved' ? '提交中…' : '批准这版章节结构'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void handleChapterOutlineDecision('rejected');
+                        }}
+                        disabled={chapterDeciding !== null}
+                        data-testid="novel-chapter-outline-reject"
+                      >
+                        {chapterDeciding === 'rejected' ? '提交中…' : '退回重做'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {chapterDecisionError === '' ? null : (
+                    <p
+                      className="error"
+                      role="alert"
+                      data-testid="novel-chapter-outline-decision-error"
+                    >
+                      {chapterDecisionError}
                     </p>
                   )}
                 </div>
