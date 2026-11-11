@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-G",
-  "card": "docs/tasks/C1-B-D-C-G-structure-draft-core.md",
-  "status": "passed",
-  "baseCommit": "bb98ed5",
-  "traeCommit": "09d15dbc616b5e458b85aaf78569392b4993d0c8",
+  "taskId": "C1-B-D-C-H-A",
+  "card": "docs/tasks/C1-B-D-C-H-A-node-type-metadata-ui.md",
+  "status": "ready_for_review",
+  "baseCommit": "09d15db",
+  "traeCommit": "93f6b85",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-B-D-C-H-A",
-  "updatedAt": "2026-11-11T19:17:06.2264855+08:00"
+  "nextTask": "C1-B-D-C-H-B",
+  "updatedAt": "2026-11-11T20:34:34.2923220+08:00"
 }
