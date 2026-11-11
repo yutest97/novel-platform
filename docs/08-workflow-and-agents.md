@@ -4547,7 +4547,7 @@ scene / foreshadowing / question`。
   页面保存按钮只消费该 helper，并补 clean / dirty / metadata error / saving
   四种准入测试；不进入 H-B。
 
-**C1-B-D-C-H-A-REV-02 本地实现（2026-11-11，待复审）**
+**C1-B-D-C-H-A-REV-02 本地复审通过（2026-11-11）**
 
 - 新增纯 helper `canSubmitStoryBibleStructureEditor(draftDirty, editLocked,
   metadataErrors)`，语义固定为 `dirty && !locked && metadataErrors.length === 0`；
@@ -4565,5 +4565,9 @@ scene / foreshadowing / question`。
 - 灵敏度：① helper 删除 `metadataErrors.length === 0` → metadata 错误门禁用例
   失败；② 保存按钮恢复 `!draftDirty || editLocked` → 页面静态断言失败；两处
   均已还原，27/27 全绿；
+- Codex 独立复核 27 条结构编辑器测试、三文件 73 条回归、web typecheck /
+  lint / format / production build 与 whitespace check，全部通过；页面保存按钮
+  只消费 submit gate，非法 metadata 保持禁用。实现方全量 / E2E 报告为
+  web **786**、全量 **1972**、六段 E2E **227**；
 - **未做**：浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B 增删 / 移动 /
   改父、API / service / DB 改动、新 migration。

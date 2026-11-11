@@ -1345,3 +1345,4 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-474 | 可提交 | dirty、无 metadata 错误、未锁 → true，保存按钮可点击 | 同上 |
 | AT-WF-475 | metadata 错误门禁 | dirty + 空文本 / 语法错误 / G 拒绝 → false；非法文本保留输入并参与取消 / 离页 merged dirty，但保存按钮禁用；`handleSave` 仍二次复检 | 同上 + 页面代码复审 |
 | AT-WF-476 | 保存锁与回归 | `editLocked=true` 时即使 dirty 且无错误也 false；新增 4 条（27 条）；web 786（782 + 4）→ 全量 1972；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① helper 忽略 metadata 错误 → 门禁用例失败；② 保存按钮忽略 helper → 页面静态断言失败；均还原后 27/27 | 全量 / E2E 日志 |
+| AT-WF-477 | REV-02 独立复审 | `canSubmitStoryBibleStructureEditor` 固定为 dirty && !locked && metadataErrors 为空；页面保存按钮只消费该 helper，取消 / beforeunload 继续使用 merged dirty。27 条结构编辑器测试与三文件 73 条回归通过；web typecheck / lint / format / production build 独立通过；实现方报告 web 786 / 全量 1972 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |

@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-H-A-REV-02",
   "card": "docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "dcf39de",
   "traeCommit": "689fe6a",
   "reviewCommit": null,
   "attempt": 3,
-  "nextTask": null,
-  "updatedAt": "2026-11-11T23:15:15.9040489+08:00"
+  "nextTask": "C1-B-D-C-H-B-A",
+  "updatedAt": "2026-11-11T23:25:00.0000000+08:00"
 }

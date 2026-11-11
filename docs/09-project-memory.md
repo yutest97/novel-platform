@@ -20,8 +20,8 @@
   C1-B-D-C-D-REV-01、C1-B-D-C-E-REV-02 本地复审通过；
   C1-B-D-C-F-REV-01 本地复审通过；
   C1-B-D-C-G 结构编辑草稿模型本地复审通过；
-  C1-B-D-C-H-A-REV-02 本地实现待复审；
-  H-B 新增 / 删除 / 移动 / 改父在 REV-02 通过后再发；
+  C1-B-D-C-H-A-REV-02 本地复审通过；
+  下一步 C1-B-D-C-H-B-A 新增 / 删除节点 UI；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1366,10 +1366,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-G 本地复审通过；H-A REV-01 复审不通过，REV-02 待修复 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-G 本地复审通过；H-A REV-02 本地复审通过；下一步 H-B-A |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E；F-REV-01 / G 本地复审通过，H-A REV-02 待修复 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E；F-REV-01 / G / H-A REV-02 本地复审通过；下一步 H-B-A |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
@@ -1378,9 +1378,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-C-F | Story Bible 文本编辑 UI | REV-01 本地复审通过：首次保存在途输入 / 上下文切换问题已修复，14 条原有用例保留 |
 | C1-B-D-C-F-REV-01 | 保存中编辑锁 | 本地复审通过：`isStoryBibleEditorLocked` 单一真值源 + 动作白名单，draft / 版本 / 刷新 / 返回 / 退出全部锁定且 handler 同步守卫；18 条纯单测、web 731、全量 1917 |
 | C1-B-D-C-G | Story Bible 结构编辑草稿模型 | 本地复审通过：新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 纯操作、树校验、dirty 与 revision request 接线；28 条纯单测、四文件 98 条回归；web 759、全量 1945 |
-| C1-B-D-C-H-A | nodeType 与 metadata 编辑 UI | REV-02 本地实现待复审：Map / merged dirty 成立，保存按钮改由 submit gate 独立判断 |
-| C1-B-D-C-H-A-REV-01 | metadata dirty 与 Map 安全 | 复审不通过：非法文本 dirty 与 ReadonlyMap 成立；保存按钮缺少 metadata 错误门禁，由 REV-02 修复 |
-| C1-B-D-C-H-A-REV-02 | metadata 错误保存门禁 | 本地实现待复审：新增 `canSubmitStoryBibleStructureEditor`；页面保存按钮只消费该 helper；新增 4 条（27 条），web 786 / 全量 1972 |
+| C1-B-D-C-H-A | nodeType 与 metadata 编辑 UI | REV-02 本地复审通过：Map / merged dirty / submit gate 均成立 |
+| C1-B-D-C-H-A-REV-01 | metadata dirty 与 Map 安全 | 复审不通过，已由 REV-02 补齐保存门禁 |
+| C1-B-D-C-H-A-REV-02 | metadata 错误保存门禁 | 本地复审通过：`canSubmitStoryBibleStructureEditor` 独立门禁；27 条结构编辑器测试、web 786 / 全量 1972 |
+| C1-B-D-C-H-B-A | 新增 / 删除节点 UI | 待 Trae：当前版本新增表单、叶节点删除、G helper 与 metadata Map 同步；不含移动 / 改父 / E2E |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1478,8 +1479,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-H-A-REV-02` 本地实现待复审；通过后再进入
-  H-B 增删 / 移动 / 改父；
+- 当前下一步：`C1-B-D-C-H-B-A` 新增 / 删除节点 UI；移动 / 改父与 E2E 仍后置；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1589,7 +1589,9 @@ C1-B-D-C-H-A 卡：
 C1-B-D-C-H-A-REV-01 卡：
 `docs/tasks/C1-B-D-C-H-A-REV-01-metadata-dirty-and-key-safety.md`（复审不通过）。
 C1-B-D-C-H-A-REV-02 卡：
-`docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md`（本地实现待复审）。
+`docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md`（本地复审通过）。
+C1-B-D-C-H-B-A 卡：
+`docs/tasks/C1-B-D-C-H-B-A-add-delete-ui.md`（待 Trae）。
 
 当前下一步：
 
@@ -1631,17 +1633,13 @@ C1-B-D-C-H-A-REV-02 卡：
   树与 metadata 统一校验、dirty 与现有 revision request 接线；28 条纯单测、
   四文件 98 条回归与 web typecheck / lint / format / build 独立通过；web 759、
   全量 1945；错误只带 `{ code, nodeKey?, field? }`，不回显原文；
-- `C1-B-D-C-H-A-REV-01` 首次复审不通过：23 条 helper 测试、web typecheck /
-  lint / format 通过，merged dirty、ReadonlyMap 与 `METADATA_TEXT_MISSING`
-  成立；但保存按钮只判断 `!draftDirty || editLocked`，非法 metadata 使
-  merged dirty=true 后按钮可点击，违反“非法文本禁用保存”；
-- 下一阶段：`C1-B-D-C-H-A-REV-02` 本地实现待复审：新增 submit gate
-  `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`，
-  语义固定为 `dirty && !locked && metadataErrors.length === 0`，页面保存按钮
-  只消费该 helper；非法 metadata 文本仍保留输入、参与取消 / 离页 merged
-  dirty，但保存按钮禁用；新增 4 条（27 条），web 786、全量 1972、
-  六段 E2E 227、空库 24 / 33 / 35 / 101；
-- REV-02 复审通过后再接 H-B；
+- `C1-B-D-C-H-A-REV-02` 本地复审通过：submit gate
+  `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`
+  将 dirty、保存锁与 metadata 错误分离，页面保存按钮只消费该 helper；
+  27 条结构编辑器测试、三文件 73 条回归与 web typecheck / lint / format /
+  build 独立通过；web 786、全量 1972、六段 E2E 227、空库 24 / 33 / 35 / 101；
+- 下一阶段：`C1-B-D-C-H-B-A` 只接新增 / 删除节点 UI，原子性同步 metadata Map
+  与完整 7 字段草稿；移动 / 改父 / 拖拽留给 H-B-B，E2E 单独成卡；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2464,10 +2462,13 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     merged dirty。metadata 文本集合必须使用 `ReadonlyMap<string, string>`，
     因为合法 nodeKey 可与 Object 原型属性同名；map 缺项必须返回
     `METADATA_TEXT_MISSING`，不得静默跳过。上述实现已成立。~~
-84. （C1-B-D-C-H-A-REV-02）dirty 与 submit gate 必须分离：非法 metadata 文本
+84. ~~（C1-B-D-C-H-A-REV-02）dirty 与 submit gate 必须分离：非法 metadata 文本
     进入 merged dirty 后，保存按钮不能因 draftDirty=true 重新启用。提交准入
     必须是 `draftDirty && !editLocked && metadataErrors.length === 0`；
-    handler 内复检保留为第二道防线。
+    handler 内复检保留为第二道防线。已复审通过并关闭。~~
+85. （C1-B-D-C-H-B-A）新增 / 删除节点必须原子同步完整草稿与 metadata Map；
+    新增 ordinal 归入目标父组末尾，超限固定报错；删除有子节点或最后一个节点
+    必须拒绝。后续 H-B-B 再处理移动 / 改父 / 拖拽，不能在 H-B-A 顺手扩大。
 
 ---
 
@@ -2727,6 +2728,9 @@ D-081 Story Bible metadata 编辑的 dirty 与 submit gate 分离：merged dirty
       表示有未保存输入；保存按钮准入还必须同时满足未保存锁与
       `metadataErrors.length === 0`。禁止用 `!draftDirty` 单独充当按钮门禁，
       否则非法 metadata 反而会因 dirty=true 启用保存。handler 内复检保留。
+D-082 结构 UI 继续拆分：H-B-A 只做新增节点与叶节点删除，新增节点 ordinal
+      归入目标父组末尾，删除必须同步 metadata Map、拒绝有子节点和最后一个节点；
+      同级移动、改父、拖拽留给 H-B-B，浏览器 E2E 单独成卡。
 ```
 
 ---
