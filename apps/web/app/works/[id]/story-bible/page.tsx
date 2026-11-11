@@ -55,6 +55,7 @@ import {
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
+  canSubmitStoryBibleStructureEditor,
   formatStoryBibleMetadataText,
   isStoryBibleStructureEditorDirty,
   validateStoryBibleMetadataTexts,
@@ -798,7 +799,9 @@ export default function StoryBiblePage(): React.ReactElement {
                   <button
                     type="button"
                     onClick={() => void handleSave()}
-                    disabled={!draftDirty || editLocked}
+                    disabled={
+                      !canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)
+                    }
                     data-testid="story-bible-save"
                   >
                     {saving ? '保存中…' : '保存'}

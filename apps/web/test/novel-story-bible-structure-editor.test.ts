@@ -11,6 +11,7 @@ import {
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
+  canSubmitStoryBibleStructureEditor,
   formatStoryBibleMetadataText,
   isStoryBibleStructureEditorDirty,
   parseStoryBibleMetadataText,
@@ -469,5 +470,32 @@ describe('错误文案', () => {
     expect(first[0]?.message).toBe(second[0]?.message);
     expect(first[0]?.message).not.toContain('alpha');
     expect(second[0]?.message).not.toContain('beta');
+  });
+});
+
+describe('保存按钮准入', () => {
+  it('clean draft 不可提交', () => {
+    expect(canSubmitStoryBibleStructureEditor(false, false, [])).toBe(false);
+  });
+
+  it('dirty、无 metadata 错误、未锁时可提交', () => {
+    expect(canSubmitStoryBibleStructureEditor(true, false, [])).toBe(true);
+  });
+
+  it('dirty 但存在空文本 / 语法错误 / G 拒绝时不可提交', () => {
+    const draft = baseDraft();
+    const texts = new Map(buildStoryBibleMetadataTexts(draft));
+    for (const text of ['', '{bad', '{"token":"x"}']) {
+      const nodeTexts = new Map(texts);
+      nodeTexts.set('child', text);
+      const errors = validateStoryBibleMetadataTexts(draft, nodeTexts);
+      expect(errors.length).toBeGreaterThan(0);
+      expect(canSubmitStoryBibleStructureEditor(true, false, errors)).toBe(false);
+    }
+  });
+
+  it('editLocked 时即使 dirty 且无错误也不可提交', () => {
+    expect(canSubmitStoryBibleStructureEditor(true, true, [])).toBe(false);
+    expect(canSubmitStoryBibleStructureEditor(false, true, [])).toBe(false);
   });
 });

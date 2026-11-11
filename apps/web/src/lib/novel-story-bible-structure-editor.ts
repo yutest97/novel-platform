@@ -170,6 +170,20 @@ export function isStoryBibleStructureEditorDirty(
   return structureDirty || metadataErrors.length > 0;
 }
 
+/**
+ * 保存按钮的唯一准入判断：有修改、未锁定、且没有 metadata 文本错误。
+ *
+ * 非法 metadata 文本会让 merged dirty 为 true，但不等于可提交；这里把
+ * “有修改”和“存在待修复错误”分开，保存按钮只消费本 helper。
+ */
+export function canSubmitStoryBibleStructureEditor(
+  draftDirty: boolean,
+  editLocked: boolean,
+  metadataErrors: readonly StoryBibleStructureEditorError[],
+): boolean {
+  return draftDirty && !editLocked && metadataErrors.length === 0;
+}
+
 /** 成功返回新草稿；失败返回原草稿引用与稳定原因。 */
 export type StoryBibleStructureEditorResult =
   | { readonly ok: true; readonly draft: StoryBibleStructureDraft }

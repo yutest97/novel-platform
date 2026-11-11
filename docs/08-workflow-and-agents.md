@@ -4546,3 +4546,24 @@ scene / foreshadowing / question`。
   `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`，
   页面保存按钮只消费该 helper，并补 clean / dirty / metadata error / saving
   四种准入测试；不进入 H-B。
+
+**C1-B-D-C-H-A-REV-02 本地实现（2026-11-11，待复审）**
+
+- 新增纯 helper `canSubmitStoryBibleStructureEditor(draftDirty, editLocked,
+  metadataErrors)`，语义固定为 `dirty && !locked && metadataErrors.length === 0`；
+- 页面保存按钮只消费该 helper：
+  `disabled={!canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)}`；
+  `handleSave` 仍保留保存前 metadata 复检，作为第二道防线；
+- 取消确认与 `beforeunload` 继续使用 merged dirty；非法 metadata 文本仍保留
+  作者输入并参与离页提示，但保存按钮禁用；
+- Map、`METADATA_TEXT_MISSING`、fixed messages、保存请求与服务端 G 规则均未改；
+- 测试新增 4 条（合计 **27** 条）：clean 不可提交、dirty 且无错误未锁可提交、
+  dirty + 空文本 / 语法错误 / G 拒绝不可提交、`editLocked` 不可提交；
+- 回归：web **786**（782 + 4）、全量 **1972**、六段 E2E **227**、空库
+  24 / 33 / 35 / 101；`typecheck` / `lint` / `format:check` / `build` /
+  whitespace check 通过；无 migration；
+- 灵敏度：① helper 删除 `metadataErrors.length === 0` → metadata 错误门禁用例
+  失败；② 保存按钮恢复 `!draftDirty || editLocked` → 页面静态断言失败；两处
+  均已还原，27/27 全绿；
+- **未做**：浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B 增删 / 移动 /
+  改父、API / service / DB 改动、新 migration。

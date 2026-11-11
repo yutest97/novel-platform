@@ -1329,4 +1329,19 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-469 | Map 原型安全 | `buildStoryBibleMetadataTexts` 返回 `ReadonlyMap`；`__proto__` / `constructor` / `toString` / `hasOwnProperty` 均可 build、更新、复检；页面状态用 `new Map(previous)` + `set`、读取用 `get`，不写 URL / storage / 日志 | 同上 + 页面代码复审 |
 | AT-WF-470 | map 缺项 | draft 节点在 map 中缺失时返回 `METADATA_TEXT_MISSING`（固定文案），不静默跳过；空 map 对每个 draft 节点各报一条 | 同上 |
 | AT-WF-471 | 回归与灵敏度 | 新增 5 条（23 条）；web 782（777 + 5）→ 全量 1968；六段生产模式 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① merged dirty 忽略错误 → 2 条失败；② 删除缺项错误 → map 缺项用例失败；均还原后 23/23 | 全量 / E2E 日志 |
-| AT-WF-472 | H-A REV-01 复审失败：保存按钮门禁 | merged dirty 用于取消 / beforeunload，不能直接充当 submit gate。非法 metadata 文本会让 draftDirty=true，但保存按钮仍必须因 metadataErrors 非空而禁用。REV-02 新增 `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`：仅 `dirty && !locked && errors.length===0` 可提交，并补 clean / dirty / error / locked 四种准入测试 | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+
+- **AT-WF-472（复审记录）**：H-A REV-01 保存按钮门禁不成立。merged dirty 用于取消 / beforeunload，不能直接充当 submit gate；非法 metadata 文本会让 `draftDirty=true`，但保存按钮仍必须因 `metadataErrors` 非空而禁用。REV-02 新增 `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`：仅 `dirty && !locked && errors.length === 0` 可提交，并补 clean / dirty / error / locked 四种准入测试。
+
+## 50. C1-B-D-C-H-A-REV-02 保存按钮 metadata 错误门禁
+
+> 对应 `docs/07` C1-B-D-C-H-A-REV-02、`docs/08`「C1-B-D-C-H-A-REV-02 本地实现」与任务卡
+> `docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md`。
+> 只把 merged dirty 与提交准入分离；不改 Map、保存请求、服务端规则，
+> **不做 H-B、浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、API / service / DB / migration。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-473 | clean draft | `canSubmitStoryBibleStructureEditor(false, false, [])` 为 false，保存按钮禁用 | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-474 | 可提交 | dirty、无 metadata 错误、未锁 → true，保存按钮可点击 | 同上 |
+| AT-WF-475 | metadata 错误门禁 | dirty + 空文本 / 语法错误 / G 拒绝 → false；非法文本保留输入并参与取消 / 离页 merged dirty，但保存按钮禁用；`handleSave` 仍二次复检 | 同上 + 页面代码复审 |
+| AT-WF-476 | 保存锁与回归 | `editLocked=true` 时即使 dirty 且无错误也 false；新增 4 条（27 条）；web 786（782 + 4）→ 全量 1972；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① helper 忽略 metadata 错误 → 门禁用例失败；② 保存按钮忽略 helper → 页面静态断言失败；均还原后 27/27 | 全量 / E2E 日志 |

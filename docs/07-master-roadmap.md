@@ -95,9 +95,9 @@
 | **C1-B-D-C-F** | Story Bible 文本编辑 UI | 当前版本 title/body 编辑、dirty、保存 201/200、409 冲突保留草稿；不含结构编辑/E2E | REV-01 本地复审通过 |
 | **C1-B-D-C-F-REV-01** | 保存中编辑锁 | 保存请求期间禁止 draft / 版本 / 刷新 / 返回 / 退出变更，避免成功后静默丢弃新输入；不含结构编辑/E2E | 本地复审通过：18 条纯单测，web 731 / 全量 1917 |
 | **C1-B-D-C-G** | Story Bible 结构编辑草稿模型 | 新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 的纯草稿操作、树校验、dirty 与 request 接线；不含页面/E2E | 本地复审通过：28 条纯单测，web 759 / 全量 1945 |
-| **C1-B-D-C-H-A** | nodeType 与 metadata 编辑 UI | 当前版本每节点类型选择与 metadata JSON 编辑，复用 G 校验和 F 保存锁；不含增删 / 移动 / 改父 / E2E | REV-01 复审不通过：metadata 错误时保存按钮重新可点击；REV-02 待修复 |
-| **C1-B-D-C-H-A-REV-01** | metadata dirty 与 Map 安全 | 非法 metadata 文本参与取消 / 离页 dirty；metadata 文本 map 原型安全并对缺项报错 | 复审不通过：Map / merged dirty 成立，但保存按钮 metadata 错误门禁回退 |
-| **C1-B-D-C-H-A-REV-02** | metadata 错误保存门禁 | 提交准入独立判断 dirty、保存锁与 metadata 错误；非法文本保持禁用保存 | 待 Trae |
+| **C1-B-D-C-H-A** | nodeType 与 metadata 编辑 UI | 当前版本每节点类型选择与 metadata JSON 编辑，复用 G 校验和 F 保存锁；不含增删 / 移动 / 改父 / E2E | REV-02 本地实现待复审：Map / merged dirty 成立，保存按钮改由 submit gate 独立判断 |
+| **C1-B-D-C-H-A-REV-01** | metadata dirty 与 Map 安全 | 非法 metadata 文本参与取消 / 离页 dirty；metadata 文本 map 原型安全并对缺项报错 | 复审不通过：Map / merged dirty 成立，保存按钮缺少 metadata 错误门禁，由 REV-02 修复 |
+| **C1-B-D-C-H-A-REV-02** | metadata 错误保存门禁 | 提交准入独立判断 dirty、保存锁与 metadata 错误；非法文本保持禁用保存 | 本地实现待复审：新增 4 条（27 条），web 786 / 全量 1972 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -276,3 +276,4 @@
 | 2026-11-11 | C1-B-D-C-H-A 首次本地复审不通过：18 条 helper 测试、web typecheck / lint / format 通过，nodeType / metadata 主路径与 F 保存锁成立；但非法 metadata 文本未进入 dirty，取消 / 离页可无提示丢弃作者输入；metadata 文本 Record 使用普通对象，合法 nodeKey `__proto__` / `constructor` / `toString` 等会与原型冲突。发 REV-01，仅修 merged dirty、Map 与缺项错误，不进入 H-B |
 | 2026-11-11 | C1-B-D-C-H-A-REV-01 本地实现：新增 `isStoryBibleStructureEditorDirty`，取消 / 离页 / 保存统一 merged dirty；metadata 文本改 `ReadonlyMap`，原型同名 nodeKey 安全；缺项返回 `METADATA_TEXT_MISSING`。新增 5 条（23 条），web 782 / 全量 1968、E2E 227；不进入 H-B |
 | 2026-11-11 | C1-B-D-C-H-A-REV-01 本地复审不通过：23 条测试、web typecheck / lint / format 通过，Map 与 merged dirty 成立；但保存按钮从 `!draftDirty || editLocked` 重新变成仅看 dirty，非法 metadata 使 merged dirty=true 后按钮可点击，违反“非法文本禁用保存”。发 REV-02，只补 submit gate 与 4 条准入测试 |
+| 2026-11-11 | C1-B-D-C-H-A-REV-02 本地实现：新增 `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)` = `dirty && !locked && errors.length === 0`，页面保存按钮只消费该 helper；取消 / beforeunload 继续用 merged dirty，非法文本仍保留输入并禁用保存。新增 4 条（27 条），web 786 / 全量 1972、E2E 227、空库 24 / 33 / 35 / 101；不进入 H-B |

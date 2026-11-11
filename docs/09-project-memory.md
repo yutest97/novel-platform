@@ -20,7 +20,7 @@
   C1-B-D-C-D-REV-01、C1-B-D-C-E-REV-02 本地复审通过；
   C1-B-D-C-F-REV-01 本地复审通过；
   C1-B-D-C-G 结构编辑草稿模型本地复审通过；
-  C1-B-D-C-H-A-REV-01 首次复审不通过，REV-02 待修复；
+  C1-B-D-C-H-A-REV-02 本地实现待复审；
   H-B 新增 / 删除 / 移动 / 改父在 REV-02 通过后再发；
   事实写回与高级审阅门禁后移
 
@@ -1378,9 +1378,9 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-C-F | Story Bible 文本编辑 UI | REV-01 本地复审通过：首次保存在途输入 / 上下文切换问题已修复，14 条原有用例保留 |
 | C1-B-D-C-F-REV-01 | 保存中编辑锁 | 本地复审通过：`isStoryBibleEditorLocked` 单一真值源 + 动作白名单，draft / 版本 / 刷新 / 返回 / 退出全部锁定且 handler 同步守卫；18 条纯单测、web 731、全量 1917 |
 | C1-B-D-C-G | Story Bible 结构编辑草稿模型 | 本地复审通过：新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 纯操作、树校验、dirty 与 revision request 接线；28 条纯单测、四文件 98 条回归；web 759、全量 1945 |
-| C1-B-D-C-H-A | nodeType 与 metadata 编辑 UI | REV-01 复审不通过：Map / merged dirty 成立，但 metadata 错误时保存按钮重新可点击；REV-02 待修复 |
-| C1-B-D-C-H-A-REV-01 | metadata dirty 与 Map 安全 | 复审不通过：非法文本 dirty 与 ReadonlyMap 成立；保存按钮缺少 metadata 错误门禁 |
-| C1-B-D-C-H-A-REV-02 | metadata 错误保存门禁 | 待 Trae：submit gate = dirty && !locked && metadataErrors.length === 0 |
+| C1-B-D-C-H-A | nodeType 与 metadata 编辑 UI | REV-02 本地实现待复审：Map / merged dirty 成立，保存按钮改由 submit gate 独立判断 |
+| C1-B-D-C-H-A-REV-01 | metadata dirty 与 Map 安全 | 复审不通过：非法文本 dirty 与 ReadonlyMap 成立；保存按钮缺少 metadata 错误门禁，由 REV-02 修复 |
+| C1-B-D-C-H-A-REV-02 | metadata 错误保存门禁 | 本地实现待复审：新增 `canSubmitStoryBibleStructureEditor`；页面保存按钮只消费该 helper；新增 4 条（27 条），web 786 / 全量 1972 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1478,7 +1478,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-H-A-REV-02` 修保存按钮 metadata 错误门禁；通过后再进入
+- 当前下一步：`C1-B-D-C-H-A-REV-02` 本地实现待复审；通过后再进入
   H-B 增删 / 移动 / 改父；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
@@ -1589,7 +1589,7 @@ C1-B-D-C-H-A 卡：
 C1-B-D-C-H-A-REV-01 卡：
 `docs/tasks/C1-B-D-C-H-A-REV-01-metadata-dirty-and-key-safety.md`（复审不通过）。
 C1-B-D-C-H-A-REV-02 卡：
-`docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md`（待 Trae）。
+`docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md`（本地实现待复审）。
 
 当前下一步：
 
@@ -1635,9 +1635,13 @@ C1-B-D-C-H-A-REV-02 卡：
   lint / format 通过，merged dirty、ReadonlyMap 与 `METADATA_TEXT_MISSING`
   成立；但保存按钮只判断 `!draftDirty || editLocked`，非法 metadata 使
   merged dirty=true 后按钮可点击，违反“非法文本禁用保存”；
-- 下一阶段：`C1-B-D-C-H-A-REV-02` 新增 submit gate
-  `dirty && !locked && metadataErrors.length === 0`，页面保存按钮只消费该
-  helper；补 clean / dirty / error / saving 四种准入测试；之后才接 H-B；
+- 下一阶段：`C1-B-D-C-H-A-REV-02` 本地实现待复审：新增 submit gate
+  `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`，
+  语义固定为 `dirty && !locked && metadataErrors.length === 0`，页面保存按钮
+  只消费该 helper；非法 metadata 文本仍保留输入、参与取消 / 离页 merged
+  dirty，但保存按钮禁用；新增 4 条（27 条），web 786、全量 1972、
+  六段 E2E 227、空库 24 / 33 / 35 / 101；
+- REV-02 复审通过后再接 H-B；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
