@@ -8,15 +8,20 @@ import {
 } from '../src/lib/novel-story-bible-structure.js';
 import {
   STORY_BIBLE_NODE_TYPE_OPTIONS,
+  addStoryBibleStructureNodeWithMeta,
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
   canSubmitStoryBibleStructureEditor,
+  createStoryBibleNodeInput,
+  deleteStoryBibleStructureNodeWithMeta,
   formatStoryBibleMetadataText,
   isStoryBibleStructureEditorDirty,
+  nextStoryBibleSiblingOrdinal,
   parseStoryBibleMetadataText,
   storyBibleStructureErrorMessage,
   validateStoryBibleMetadataTexts,
+  type StoryBibleNewNodeFormValue,
   type StoryBibleStructureEditorResult,
 } from '../src/lib/novel-story-bible-structure-editor.js';
 import { STORY_BIBLE_NODE_TYPE_LABELS } from '../src/lib/novel-story-bible-view.js';
@@ -497,5 +502,283 @@ describe('保存按钮准入', () => {
   it('editLocked 时即使 dirty 且无错误也不可提交', () => {
     expect(canSubmitStoryBibleStructureEditor(true, true, [])).toBe(false);
     expect(canSubmitStoryBibleStructureEditor(false, true, [])).toBe(false);
+  });
+});
+
+describe('同级 ordinal 计算', () => {
+  it('根组取最大 ordinal + 1，不依赖数组顺序', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 7 }),
+      node({ nodeKey: 'a', ordinal: 2 }),
+      node({ nodeKey: 'b', parentKey: 'root', ordinal: 5 }),
+    ];
+    expect(nextStoryBibleSiblingOrdinal(draft, null)).toEqual({ ok: true, ordinal: 8 });
+  });
+
+  it('子组取最大 ordinal + 1，不影响其它组', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'c1', parentKey: 'root', ordinal: 3 }),
+      node({ nodeKey: 'c2', parentKey: 'root', ordinal: 1 }),
+    ];
+    expect(nextStoryBibleSiblingOrdinal(draft, 'root')).toEqual({ ok: true, ordinal: 4 });
+    expect(nextStoryBibleSiblingOrdinal(draft, null)).toEqual({ ok: true, ordinal: 1 });
+    expect(draft.map((item) => item.ordinal)).toEqual([0, 3, 1]);
+  });
+
+  it('空组追加 0', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 3 }),
+      node({ nodeKey: 'child', parentKey: 'root', ordinal: 0 }),
+    ];
+    expect(nextStoryBibleSiblingOrdinal(draft, 'child')).toEqual({ ok: true, ordinal: 0 });
+  });
+
+  it('ordinal 上限拒绝并返回固定错误', () => {
+    const draft = [node({ nodeKey: 'max', ordinal: 1_000_000 })];
+    const result = nextStoryBibleSiblingOrdinal(draft, null);
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.errors).toEqual([
+      {
+        code: 'ORDINAL_EXHAUSTED',
+        nodeKey: '',
+        field: 'ordinal',
+        message: '该父节点下的排序值已达上限，无法新增。',
+      },
+    ]);
+  });
+});
+
+function newNodeForm(
+  overrides: Partial<StoryBibleNewNodeFormValue> = {},
+): StoryBibleNewNodeFormValue {
+  return {
+    nodeType: 'concept',
+    nodeKey: 'new-node',
+    parentKey: null,
+    title: '新标题',
+    body: '新正文',
+    ...overrides,
+  };
+}
+
+describe('新增节点', () => {
+  it('新节点默认 metadata {}，父 / 类型 / 标题 / body 原样', () => {
+    const input = createStoryBibleNodeInput(
+      newNodeForm({ nodeType: 'character', parentKey: 'root', title: '标题-x', body: '正文-y' }),
+      3,
+    );
+    expect(input).toEqual({
+      nodeType: 'character',
+      nodeKey: 'new-node',
+      parentKey: 'root',
+      ordinal: 3,
+      title: '标题-x',
+      body: '正文-y',
+      metadata: {},
+    });
+    expect(input.metadata).toEqual({});
+  });
+
+  it('新增成功 dirty，且 metadata Map 同步有 key', () => {
+    const currentNodes = baseDraft().map(serverNode);
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const input = createStoryBibleNodeInput(newNodeForm({ parentKey: 'root' }), 1);
+    const result = addStoryBibleStructureNodeWithMeta(draft, texts, input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(result.draft).toHaveLength(3);
+    expect(byKey(result.draft, 'new-node')).toEqual(input);
+    expect(result.metadataTexts).not.toBe(texts);
+    expect(result.metadataTexts.get('new-node')).toBe('{}');
+    expect(validateStoryBibleMetadataTexts(result.draft, result.metadataTexts)).toEqual([]);
+    expect(isStoryBibleStructureDraftDirty(result.draft, currentNodes)).toBe(true);
+  });
+
+  it('重复 key 由 G 拒绝，草稿与 Map 不变', () => {
+    const draft = baseDraft();
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = addStoryBibleStructureNodeWithMeta(
+      draft,
+      texts,
+      createStoryBibleNodeInput(newNodeForm({ nodeKey: 'child' }), 2),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.errors[0]?.code).toBe('NODE_KEY_DUPLICATE');
+    expect(result.draft).toBe(draft);
+    expect(result.metadataTexts).toBe(texts);
+  });
+
+  it('悬空 parent 由 G 拒绝，草稿与 Map 不变', () => {
+    const draft = baseDraft();
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = addStoryBibleStructureNodeWithMeta(
+      draft,
+      texts,
+      createStoryBibleNodeInput(newNodeForm({ parentKey: 'ghost' }), 1),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.errors[0]?.code).toBe('PARENT_KEY');
+    expect(result.draft).toBe(draft);
+    expect(result.metadataTexts).toBe(texts);
+  });
+
+  it('空白标题与非法类型由 G 拒绝，草稿与 Map 不变', () => {
+    const draft = baseDraft();
+    const texts = buildStoryBibleMetadataTexts(draft);
+    for (const [form, code] of [
+      [newNodeForm({ title: '   ' }), 'TITLE'],
+      [newNodeForm({ nodeKey: 'bad-type', nodeType: 'not-a-type' }), 'NODE_TYPE'],
+    ] as const) {
+      const result = addStoryBibleStructureNodeWithMeta(
+        draft,
+        texts,
+        createStoryBibleNodeInput(form, 1),
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        throw new Error('预期失败');
+      }
+      expect(result.errors[0]?.code).toBe(code);
+      expect(result.draft).toBe(draft);
+      expect(result.metadataTexts).toBe(texts);
+    }
+  });
+});
+
+describe('删除节点', () => {
+  it('有子节点拒绝，Map 与草稿不变', () => {
+    const draft = baseDraft();
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = deleteStoryBibleStructureNodeWithMeta(draft, texts, 'root');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.errors[0]?.code).toBe('NODE_HAS_CHILDREN');
+    expect(result.errors[0]?.message).toBe('请先处理子节点后再删除。');
+    expect(result.draft).toBe(draft);
+    expect(result.metadataTexts).toBe(texts);
+  });
+
+  it('删除唯一节点拒绝', () => {
+    const draft = [node({ nodeKey: 'only' })];
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = deleteStoryBibleStructureNodeWithMeta(draft, texts, 'only');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.errors).toEqual([
+      { code: 'DRAFT_LAST_NODE', nodeKey: 'only', message: '至少保留一个节点，无法删除。' },
+    ]);
+    expect(result.draft).toBe(draft);
+    expect(result.metadataTexts).toBe(texts);
+  });
+
+  it('删除叶节点后 key 与 Map 同步移除，草稿仍可校验且 dirty', () => {
+    const currentNodes = baseDraft().map(serverNode);
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = deleteStoryBibleStructureNodeWithMeta(draft, texts, 'child');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(result.draft.map((item) => item.nodeKey)).toEqual(['root']);
+    expect(result.metadataTexts.has('child')).toBe(false);
+    expect(result.metadataTexts.get('root')).toBe(texts.get('root'));
+    expect(validateStoryBibleMetadataTexts(result.draft, result.metadataTexts)).toEqual([]);
+    expect(isStoryBibleStructureDraftDirty(result.draft, currentNodes)).toBe(true);
+    expect(byKey(result.draft, 'root').ordinal).toBe(0);
+  });
+});
+
+describe('原型同名 nodeKey 的新增 / 删除同步', () => {
+  it('__proto__ / constructor / toString 可新增、删除并保持 Map 同步', () => {
+    const draft = [
+      node({ nodeKey: '__proto__', ordinal: 0 }),
+      node({ nodeKey: 'constructor', parentKey: '__proto__', ordinal: 0 }),
+    ];
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const added = addStoryBibleStructureNodeWithMeta(
+      draft,
+      texts,
+      createStoryBibleNodeInput(newNodeForm({ nodeKey: 'toString', parentKey: '__proto__' }), 1),
+    );
+    expect(added.ok).toBe(true);
+    if (!added.ok) {
+      throw new Error('预期成功');
+    }
+    expect(added.metadataTexts.get('toString')).toBe('{}');
+    expect(added.draft.map((item) => item.nodeKey)).toEqual([
+      '__proto__',
+      'constructor',
+      'toString',
+    ]);
+    expect(validateStoryBibleMetadataTexts(added.draft, added.metadataTexts)).toEqual([]);
+
+    const removed = deleteStoryBibleStructureNodeWithMeta(
+      added.draft,
+      added.metadataTexts,
+      'constructor',
+    );
+    expect(removed.ok).toBe(true);
+    if (!removed.ok) {
+      throw new Error('预期成功');
+    }
+    expect(removed.metadataTexts.has('constructor')).toBe(false);
+    expect(removed.metadataTexts.has('__proto__')).toBe(true);
+    expect(validateStoryBibleMetadataTexts(removed.draft, removed.metadataTexts)).toEqual([]);
+  });
+});
+
+describe('增删错误文案', () => {
+  it('错误固定且不回显标题 / 正文 / metadata 原文', () => {
+    const secret = '机密原文-abc';
+    const draft = [
+      node({
+        nodeKey: 'secret-node',
+        title: secret,
+        body: secret,
+        metadata: { note: secret },
+      }),
+    ];
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const deleted = deleteStoryBibleStructureNodeWithMeta(draft, texts, 'secret-node');
+    expect(deleted.ok).toBe(false);
+    if (deleted.ok) {
+      throw new Error('预期失败');
+    }
+
+    const added = addStoryBibleStructureNodeWithMeta(
+      draft,
+      texts,
+      createStoryBibleNodeInput(
+        newNodeForm({ nodeKey: 'secret-node', title: secret, body: secret }),
+        1,
+      ),
+    );
+    expect(added.ok).toBe(false);
+    if (added.ok) {
+      throw new Error('预期失败');
+    }
+
+    const serialized = JSON.stringify([...deleted.errors, ...added.errors]);
+    expect(serialized).not.toContain(secret);
+    expect(deleted.errors[0]?.message).toBe('至少保留一个节点，无法删除。');
+    expect(added.errors[0]?.message).toBe('节点 Key 重复。');
   });
 });

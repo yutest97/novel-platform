@@ -4571,3 +4571,41 @@ scene / foreshadowing / question`。
   web **786**、全量 **1972**、六段 E2E **227**；
 - **未做**：浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B 增删 / 移动 /
   改父、API / service / DB 改动、新 migration。
+
+**C1-B-D-C-H-B-A 新增与删除节点 UI（2026-11-11，本地实现待复审）**
+
+- 边界：F 负责 title / body 与保存锁，G 负责 7 字段草稿、树 / key / ordinal /
+  metadata 语义校验，H-A 负责 nodeType / metadata 文本与 submit gate；H-B-A
+  只在 H-A 之上加「当前版本编辑态」的新增表单与叶节点删除，**不复制 G 规则**；
+- 新增纯 helper（`apps/web/src/lib/novel-story-bible-structure-editor.ts`）：
+  - `nextStoryBibleSiblingOrdinal(draft, parentKey)`：只扫描同一 parent 组，
+    取最大 ordinal + 1（空组 0），不依赖数组顺序；超过 G 的
+    `STORY_BIBLE_STRUCTURE_LIMITS.ordinal` 返回固定 `ORDINAL_EXHAUSTED`；
+  - `createStoryBibleNodeInput(form, ordinal)`：生成完整 7 字段，metadata 固定
+    `{}`，其余字段原样，最终仍交给 G 的 `addStoryBibleStructureNode`；
+  - `addStoryBibleStructureNodeWithMeta` / `deleteStoryBibleStructureNodeWithMeta`：
+    单次返回新草稿与新 metadata Map；失败返回原引用。删除时至少保留一个节点
+    （固定 `DRAFT_LAST_NODE`），有子节点由 G 返回 `NODE_HAS_CHILDREN`，
+    `NODE_HAS_CHILDREN` 文案改为固定「请先处理子节点后再删除。」；
+- 页面接线（`app/works/[id]/story-bible/page.tsx`）：
+  - 编辑态新增表单：nodeType / nodeKey / parentKey（根或草稿内节点）/ title /
+    body；成功后清空表单、草稿追加、metadata Map `set(新 key, '{}')`，立即 dirty；
+    失败保留表单，只显示固定错误；
+  - 每个节点在编辑态显示删除按钮；删除成功后同步过滤该 nodeKey 的 metadata /
+    文本错误，若新增表单当前父节点被删则回落到根；
+  - 编辑态列表改为按草稿渲染（新增立即出现、删除立即消失），只读态仍用服务端
+    `nodes` 顺序；`nodeId` 缺失的草稿行用 `draft:<nodeKey>` 作为 React key；
+  - 新增 / 删除 handler 复用 `savingRef.current` 与
+    `canRunStoryBibleEditorAction('draft-change')`；表单、删除按钮、类型 /
+    metadata / 文本输入全部受 `canMutateStoryBibleDraft(saving)` 同一把锁；
+  - 保存按钮继续只消费 `canSubmitStoryBibleStructureEditor`，保存请求仍是
+    `expectedCurrentVersion + 完整 7 字段 nodes`；不写 URL / localStorage / 日志；
+- 测试：结构编辑器新增 14 条（合计 **41** 条）：ordinal 四例、新增五例、
+  删除三例、原型同名 key 增删同步、错误文案不回显；
+- 回归：web **800**（786 + 14）、全量 **1986**、六段 E2E **227**、空库
+  24 / 33 / 35 / 101；`typecheck` / `lint` / `format:check` / `build` /
+  whitespace check 通过；无 migration；
+- 灵敏度：① 移除「至少保留一个节点」门禁 → 2 条删除用例失败；
+  ② 新增节点不写入 metadata Map → 2 条用例失败；两处均已还原，41/41 全绿；
+- **未做**：同级前移 / 后移 / 拖拽、改父、历史版本结构编辑、浏览器结构编辑
+  E2E、API / service / DB 改动、新 migration、版本 diff、撤销 / 恢复。

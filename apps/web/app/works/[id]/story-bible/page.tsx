@@ -1,14 +1,16 @@
 'use client';
 
 /**
- * C1-B-D-C-E / C1-B-D-C-F：Work 级 Story Bible 查看与当前版本文本编辑。
+ * C1-B-D-C-E / C1-B-D-C-F / C1-B-D-C-H-A / C1-B-D-C-H-B-A：Work 级 Story Bible
+ * 查看、当前版本文本编辑、nodeType / metadata 编辑与新增 / 叶节点删除。
  *
  * - 只调用 `fetchStoryBible*` / `saveStoryBibleRevision`，不直接 fetch、不消费
  *   unknown JSON；
  * - manifest / versions / selected manifest / nodes 各自独立单调序号 +
  *   AbortController，旧响应不得覆盖新选择；
- * - 只允许编辑当前版本的节点 title / body；不提供结构编辑、恢复、撤销、diff
- *   或自动 revision。
+ * - 只允许编辑当前版本；新增与删除只改草稿，保存仍提交完整
+ *   `expectedCurrentVersion + 7 字段 nodes`；
+ * - 不提供移动 / 同级重排 / 改父 / 拖拽 / 恢复 / 撤销 / diff / 自动 revision。
  */
 
 import Link from 'next/link';
@@ -25,6 +27,7 @@ import {
   saveStoryBibleRevision,
   type StoryBibleManifest,
   type StoryBibleNode,
+  type StoryBibleNodeType,
   type StoryBibleVersion,
 } from '@/lib/api';
 import {
@@ -49,16 +52,24 @@ import {
   type StoryBibleTextDraft,
   type StoryBibleTextFieldError,
 } from '@/lib/novel-story-bible-editor';
-import { isStoryBibleStructureDraftDirty } from '@/lib/novel-story-bible-structure';
+import {
+  STORY_BIBLE_STRUCTURE_LIMITS,
+  isStoryBibleStructureDraftDirty,
+} from '@/lib/novel-story-bible-structure';
 import {
   STORY_BIBLE_NODE_TYPE_OPTIONS,
+  addStoryBibleStructureNodeWithMeta,
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
   canSubmitStoryBibleStructureEditor,
+  createStoryBibleNodeInput,
+  deleteStoryBibleStructureNodeWithMeta,
   formatStoryBibleMetadataText,
   isStoryBibleStructureEditorDirty,
+  nextStoryBibleSiblingOrdinal,
   validateStoryBibleMetadataTexts,
+  type StoryBibleNewNodeFormValue,
   type StoryBibleStructureEditorError,
 } from '@/lib/novel-story-bible-structure-editor';
 import {
@@ -85,6 +96,28 @@ import { handleSessionError } from '@/lib/session-errors';
 import { logoutAndRedirect, useRequireSession } from '@/lib/use-session';
 
 const BODY_STYLE = { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } as const;
+
+/** 新增节点表单空值：nodeKey / 父节点 / 标题 / 正文都由作者填写。 */
+const EMPTY_NEW_NODE_FORM: StoryBibleNewNodeFormValue = {
+  nodeType: 'concept',
+  nodeKey: '',
+  parentKey: null,
+  title: '',
+  body: '',
+};
+
+/** 节点列表行：编辑态来自草稿，只读态来自服务端节点。 */
+interface StoryBibleNodeRow {
+  readonly rowKey: string;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly ordinal: number;
+  readonly nodeType: StoryBibleNodeType;
+  readonly title: string;
+  readonly body: string;
+  readonly metadata: Record<string, unknown>;
+  readonly createdAt: string | null;
+}
 
 export default function StoryBiblePage(): React.ReactElement {
   const router = useRouter();
@@ -113,6 +146,12 @@ export default function StoryBiblePage(): React.ReactElement {
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<StoryBibleSaveFailureKind | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly StoryBibleTextFieldError[]>([]);
+  const [newNodeForm, setNewNodeForm] = useState<StoryBibleNewNodeFormValue>(EMPTY_NEW_NODE_FORM);
+  const [addNodeErrors, setAddNodeErrors] = useState<readonly StoryBibleStructureEditorError[]>([]);
+  const [deleteNodeErrors, setDeleteNodeErrors] = useState<{
+    readonly nodeKey: string;
+    readonly message: string;
+  } | null>(null);
 
   const [downstream, setDownstream] = useState<StoryBibleDownstreamState>({
     versionsLoading: true,
@@ -155,6 +194,9 @@ export default function StoryBiblePage(): React.ReactElement {
     setSaving(false);
     setSaveFailure(null);
     setValidationErrors([]);
+    setNewNodeForm(EMPTY_NEW_NODE_FORM);
+    setAddNodeErrors([]);
+    setDeleteNodeErrors(null);
   }, []);
 
   const loadNodes = useCallback(
@@ -421,6 +463,32 @@ export default function StoryBiblePage(): React.ReactElement {
   // 保存请求在途时，所有编辑与上下文切换入口共用同一把锁。
   const editLocked = isStoryBibleEditorLocked(saving);
 
+  // 编辑态按草稿渲染：新增节点立即出现、删除节点立即消失；只读态仍用服务端顺序。
+  const serverByKey = new Map(nodes.map((item) => [item.nodeKey, item]));
+  const nodeRows: readonly StoryBibleNodeRow[] = editing
+    ? draft.map((node) => ({
+        rowKey: serverByKey.get(node.nodeKey)?.nodeId ?? `draft:${node.nodeKey}`,
+        nodeKey: node.nodeKey,
+        parentKey: node.parentKey,
+        ordinal: node.ordinal,
+        nodeType: node.nodeType,
+        title: node.title,
+        body: node.body,
+        metadata: node.metadata,
+        createdAt: serverByKey.get(node.nodeKey)?.createdAt ?? null,
+      }))
+    : nodes.map((node) => ({
+        rowKey: node.nodeId,
+        nodeKey: node.nodeKey,
+        parentKey: node.parentKey,
+        ordinal: node.ordinal,
+        nodeType: node.nodeType,
+        title: node.title,
+        body: node.body,
+        metadata: node.metadata,
+        createdAt: node.createdAt,
+      }));
+
   // 历史版本、刷新到节点未就绪或 404 时，编辑态必须退出并丢弃草稿。
   useEffect(() => {
     if (
@@ -448,6 +516,9 @@ export default function StoryBiblePage(): React.ReactElement {
     setEditing(true);
     setSaveFailure(null);
     setValidationErrors([]);
+    setNewNodeForm(EMPTY_NEW_NODE_FORM);
+    setAddNodeErrors([]);
+    setDeleteNodeErrors(null);
   };
 
   const handleCancelEdit = (): void => {
@@ -493,6 +564,58 @@ export default function StoryBiblePage(): React.ReactElement {
     ]);
     if (result.ok) {
       setDraft(result.draft);
+    }
+  };
+
+  const handleNewNodeFormChange = (patch: Partial<StoryBibleNewNodeFormValue>): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    setNewNodeForm((previous) => ({ ...previous, ...patch }));
+  };
+
+  /**
+   * 新增节点：先由 helper 计算目标父组 ordinal，再交给 G 校验；成功后草稿与
+   * metadata Map 同步更新并清空表单，失败保留表单与输入，只显示固定文案。
+   */
+  const handleAddNode = (): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const ordinal = nextStoryBibleSiblingOrdinal(draft, newNodeForm.parentKey);
+    if (!ordinal.ok) {
+      setAddNodeErrors(ordinal.errors);
+      return;
+    }
+    const input = createStoryBibleNodeInput(newNodeForm, ordinal.ordinal);
+    const result = addStoryBibleStructureNodeWithMeta(draft, metadataTexts, input);
+    if (!result.ok) {
+      setAddNodeErrors(result.errors);
+      return;
+    }
+    setDraft(result.draft);
+    setMetadataTexts(result.metadataTexts);
+    setAddNodeErrors([]);
+    setNewNodeForm(EMPTY_NEW_NODE_FORM);
+  };
+
+  /** 删除叶节点：草稿与 metadata Map 原子同步；失败不改动任何输入。 */
+  const handleDeleteNode = (nodeKey: string): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const result = deleteStoryBibleStructureNodeWithMeta(draft, metadataTexts, nodeKey);
+    if (!result.ok) {
+      setDeleteNodeErrors({ nodeKey, message: result.errors[0]?.message ?? '' });
+      return;
+    }
+    setDraft(result.draft);
+    setMetadataTexts(result.metadataTexts);
+    setMetadataErrors((previous) => previous.filter((error) => error.nodeKey !== nodeKey));
+    setValidationErrors((previous) => previous.filter((error) => error.nodeKey !== nodeKey));
+    setDeleteNodeErrors(null);
+    if (newNodeForm.parentKey === nodeKey) {
+      setNewNodeForm((previous) => ({ ...previous, parentKey: null }));
     }
   };
 
@@ -641,7 +764,7 @@ export default function StoryBiblePage(): React.ReactElement {
 
       <p className="hint" data-testid="story-bible-readonly">
         {editable || editing
-          ? '当前版本可编辑标题、正文、类型与 Metadata；历史版本只读。增删与移动将在后续卡开放。'
+          ? '当前版本可编辑标题、正文、类型与 Metadata，并可新增节点、删除无子节点的节点；历史版本只读。移动与改父将在后续卡开放。'
           : STORY_BIBLE_READ_ONLY_NOTICE}
       </p>
 
@@ -792,7 +915,7 @@ export default function StoryBiblePage(): React.ReactElement {
           </div>
 
           <div className="card">
-            <h2>节点（{nodes.length}）</h2>
+            <h2>节点（{nodeRows.length}）</h2>
             <div className="toolbar" data-testid="story-bible-editor-toolbar">
               {editing ? (
                 <>
@@ -827,6 +950,109 @@ export default function StoryBiblePage(): React.ReactElement {
                 </button>
               ) : null}
             </div>
+            {editing ? (
+              <div className="card card--inner" data-testid="story-bible-add-node-form">
+                <h3>新增节点</h3>
+                <dl className="kv">
+                  <dt>类型</dt>
+                  <dd>
+                    <select
+                      value={newNodeForm.nodeType}
+                      disabled={!canMutateStoryBibleDraft(saving)}
+                      onChange={(event) =>
+                        handleNewNodeFormChange({ nodeType: event.target.value })
+                      }
+                      data-testid="story-bible-add-node-type"
+                    >
+                      {STORY_BIBLE_NODE_TYPE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </dd>
+                  <dt>Key</dt>
+                  <dd>
+                    <input
+                      type="text"
+                      value={newNodeForm.nodeKey}
+                      maxLength={STORY_BIBLE_STRUCTURE_LIMITS.nodeKey}
+                      disabled={!canMutateStoryBibleDraft(saving)}
+                      onChange={(event) => handleNewNodeFormChange({ nodeKey: event.target.value })}
+                      style={{ width: '100%' }}
+                      data-testid="story-bible-add-node-key"
+                    />
+                  </dd>
+                  <dt>父节点</dt>
+                  <dd>
+                    <select
+                      value={newNodeForm.parentKey ?? ''}
+                      disabled={!canMutateStoryBibleDraft(saving)}
+                      onChange={(event) =>
+                        handleNewNodeFormChange({
+                          parentKey: event.target.value === '' ? null : event.target.value,
+                        })
+                      }
+                      data-testid="story-bible-add-node-parent"
+                    >
+                      <option value="">（根节点）</option>
+                      {draft.map((node) => (
+                        <option key={node.nodeKey} value={node.nodeKey}>
+                          {node.nodeKey}
+                        </option>
+                      ))}
+                    </select>
+                  </dd>
+                  <dt>标题</dt>
+                  <dd>
+                    <input
+                      type="text"
+                      value={newNodeForm.title}
+                      maxLength={STORY_BIBLE_TEXT_LIMITS.title}
+                      disabled={!canMutateStoryBibleDraft(saving)}
+                      onChange={(event) => handleNewNodeFormChange({ title: event.target.value })}
+                      style={{ width: '100%' }}
+                      data-testid="story-bible-add-node-title"
+                    />
+                  </dd>
+                  <dt>正文</dt>
+                  <dd>
+                    <textarea
+                      value={newNodeForm.body}
+                      maxLength={STORY_BIBLE_TEXT_LIMITS.body}
+                      rows={6}
+                      disabled={!canMutateStoryBibleDraft(saving)}
+                      onChange={(event) => handleNewNodeFormChange({ body: event.target.value })}
+                      style={{ width: '100%', fontFamily: 'inherit' }}
+                      data-testid="story-bible-add-node-body"
+                    />
+                  </dd>
+                </dl>
+                <button
+                  type="button"
+                  onClick={handleAddNode}
+                  disabled={!canMutateStoryBibleDraft(saving)}
+                  data-testid="story-bible-add-node-submit"
+                >
+                  新增节点
+                </button>
+                {addNodeErrors.length === 0 ? null : (
+                  <div
+                    className="alert alert--error"
+                    role="alert"
+                    data-testid="story-bible-add-node-error"
+                  >
+                    <ul>
+                      {addNodeErrors.map((error) => (
+                        <li key={`${error.code}:${error.nodeKey}:${error.field ?? ''}`}>
+                          {error.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : null}
             {saveFailure === null ? null : (
               <div className="alert alert--error" role="alert" data-testid="story-bible-save-error">
                 <p>{storyBibleSaveFailureMessage(saveFailure)}</p>
@@ -872,35 +1098,51 @@ export default function StoryBiblePage(): React.ReactElement {
                 )}
               </>
             ) : null}
-            {nodes.map((item) => {
-              const draftNode = editing
-                ? draft.find((node) => node.nodeKey === item.nodeKey)
-                : undefined;
-              const titleValue = draftNode?.title ?? item.title;
-              const bodyValue = draftNode?.body ?? item.body;
-              const nodeTypeValue = draftNode?.nodeType ?? item.nodeType;
+            {nodeRows.map((row) => {
               const metadataTextValue =
-                metadataTexts.get(item.nodeKey) ?? formatStoryBibleMetadataText(item.metadata);
+                metadataTexts.get(row.nodeKey) ?? formatStoryBibleMetadataText(row.metadata);
               return (
                 <article
-                  key={item.nodeId}
+                  key={row.rowKey}
                   className="card card--inner"
                   data-testid="story-bible-node"
                 >
                   <h3>
-                    {storyBibleNodeTypeLabel(nodeTypeValue)} · {titleValue}
+                    {storyBibleNodeTypeLabel(row.nodeType)} · {row.title}
                   </h3>
+                  {editing ? (
+                    <div>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => handleDeleteNode(row.nodeKey)}
+                        disabled={!canMutateStoryBibleDraft(saving)}
+                        data-testid={`story-bible-delete-node-${row.nodeKey}`}
+                      >
+                        删除节点
+                      </button>
+                      {deleteNodeErrors?.nodeKey === row.nodeKey ? (
+                        <p
+                          className="alert alert--error"
+                          role="alert"
+                          data-testid={`story-bible-delete-error-${row.nodeKey}`}
+                        >
+                          {deleteNodeErrors.message}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <dl className="kv">
                     <dt>类型</dt>
                     <dd>
                       {editing ? (
                         <select
-                          value={nodeTypeValue}
+                          value={row.nodeType}
                           disabled={!canMutateStoryBibleDraft(saving)}
                           onChange={(event) =>
-                            handleNodeTypeChange(item.nodeKey, event.target.value)
+                            handleNodeTypeChange(row.nodeKey, event.target.value)
                           }
-                          data-testid={`story-bible-node-type-${item.nodeKey}`}
+                          data-testid={`story-bible-node-type-${row.nodeKey}`}
                         >
                           {STORY_BIBLE_NODE_TYPE_OPTIONS.map((option) => (
                             <option key={option.value} value={option.value}>
@@ -910,42 +1152,42 @@ export default function StoryBiblePage(): React.ReactElement {
                         </select>
                       ) : (
                         <>
-                          {storyBibleNodeTypeLabel(item.nodeType)}
-                          <span className="hint">（{item.nodeType}）</span>
+                          {storyBibleNodeTypeLabel(row.nodeType)}
+                          <span className="hint">（{row.nodeType}）</span>
                         </>
                       )}
                     </dd>
                     <dt>Key</dt>
                     <dd>
-                      <code>{item.nodeKey}</code>
+                      <code>{row.nodeKey}</code>
                     </dd>
                     <dt>父节点</dt>
-                    <dd>{storyBibleParentText(item.parentKey)}</dd>
+                    <dd>{storyBibleParentText(row.parentKey)}</dd>
                     <dt>排序</dt>
-                    <dd>{item.ordinal}</dd>
+                    <dd>{row.ordinal}</dd>
                     <dt>标题</dt>
                     <dd>
                       {editing ? (
                         <>
                           <input
                             type="text"
-                            value={titleValue}
+                            value={row.title}
                             maxLength={STORY_BIBLE_TEXT_LIMITS.title}
                             disabled={!canMutateStoryBibleDraft(saving)}
                             onChange={(event) =>
-                              handleDraftChange(item.nodeKey, { title: event.target.value })
+                              handleDraftChange(row.nodeKey, { title: event.target.value })
                             }
                             style={{ width: '100%' }}
-                            data-testid={`story-bible-title-input-${item.nodeKey}`}
+                            data-testid={`story-bible-title-input-${row.nodeKey}`}
                           />
-                          {validationMessageFor(item.nodeKey, 'title') === undefined ? null : (
+                          {validationMessageFor(row.nodeKey, 'title') === undefined ? null : (
                             <p className="alert alert--error" role="alert">
-                              {validationMessageFor(item.nodeKey, 'title')}
+                              {validationMessageFor(row.nodeKey, 'title')}
                             </p>
                           )}
                         </>
                       ) : (
-                        item.title
+                        row.title
                       )}
                     </dd>
                     <dt>正文</dt>
@@ -953,24 +1195,24 @@ export default function StoryBiblePage(): React.ReactElement {
                       {editing ? (
                         <>
                           <textarea
-                            value={bodyValue}
+                            value={row.body}
                             maxLength={STORY_BIBLE_TEXT_LIMITS.body}
                             rows={8}
                             disabled={!canMutateStoryBibleDraft(saving)}
                             onChange={(event) =>
-                              handleDraftChange(item.nodeKey, { body: event.target.value })
+                              handleDraftChange(row.nodeKey, { body: event.target.value })
                             }
                             style={{ width: '100%', fontFamily: 'inherit' }}
-                            data-testid={`story-bible-body-input-${item.nodeKey}`}
+                            data-testid={`story-bible-body-input-${row.nodeKey}`}
                           />
-                          {validationMessageFor(item.nodeKey, 'body') === undefined ? null : (
+                          {validationMessageFor(row.nodeKey, 'body') === undefined ? null : (
                             <p className="alert alert--error" role="alert">
-                              {validationMessageFor(item.nodeKey, 'body')}
+                              {validationMessageFor(row.nodeKey, 'body')}
                             </p>
                           )}
                         </>
                       ) : (
-                        <p style={BODY_STYLE}>{item.body}</p>
+                        <p style={BODY_STYLE}>{row.body}</p>
                       )}
                     </dd>
                     <dt>Metadata</dt>
@@ -983,29 +1225,29 @@ export default function StoryBiblePage(): React.ReactElement {
                             spellCheck={false}
                             disabled={!canMutateStoryBibleDraft(saving)}
                             onChange={(event) =>
-                              handleMetadataTextChange(item.nodeKey, event.target.value)
+                              handleMetadataTextChange(row.nodeKey, event.target.value)
                             }
                             style={{ width: '100%', fontFamily: 'monospace' }}
-                            data-testid={`story-bible-metadata-input-${item.nodeKey}`}
+                            data-testid={`story-bible-metadata-input-${row.nodeKey}`}
                           />
-                          {metadataMessageFor(item.nodeKey) === undefined ? null : (
+                          {metadataMessageFor(row.nodeKey) === undefined ? null : (
                             <p
                               className="alert alert--error"
                               role="alert"
-                              data-testid={`story-bible-metadata-error-${item.nodeKey}`}
+                              data-testid={`story-bible-metadata-error-${row.nodeKey}`}
                             >
-                              {metadataMessageFor(item.nodeKey)}
+                              {metadataMessageFor(row.nodeKey)}
                             </p>
                           )}
                         </>
                       ) : (
                         <pre style={{ ...BODY_STYLE, margin: 0 }}>
-                          {formatStoryBibleMetadata(item.metadata)}
+                          {formatStoryBibleMetadata(row.metadata)}
                         </pre>
                       )}
                     </dd>
                     <dt>创建时间</dt>
-                    <dd>{formatDateTime(item.createdAt)}</dd>
+                    <dd>{row.createdAt === null ? '—' : formatDateTime(row.createdAt)}</dd>
                   </dl>
                 </article>
               );

@@ -21,7 +21,8 @@
   C1-B-D-C-F-REV-01 本地复审通过；
   C1-B-D-C-G 结构编辑草稿模型本地复审通过；
   C1-B-D-C-H-A-REV-02 本地复审通过；
-  下一步 C1-B-D-C-H-B-A 新增 / 删除节点 UI；
+  C1-B-D-C-H-B-A 新增 / 删除节点 UI 本地实现待复审；
+  下一步 C1-B-D-C-H-B-B 同级移动与改父（待发卡）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1381,7 +1382,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-C-H-A | nodeType 与 metadata 编辑 UI | REV-02 本地复审通过：Map / merged dirty / submit gate 均成立 |
 | C1-B-D-C-H-A-REV-01 | metadata dirty 与 Map 安全 | 复审不通过，已由 REV-02 补齐保存门禁 |
 | C1-B-D-C-H-A-REV-02 | metadata 错误保存门禁 | 本地复审通过：`canSubmitStoryBibleStructureEditor` 独立门禁；27 条结构编辑器测试、web 786 / 全量 1972 |
-| C1-B-D-C-H-B-A | 新增 / 删除节点 UI | 待 Trae：当前版本新增表单、叶节点删除、G helper 与 metadata Map 同步；不含移动 / 改父 / E2E |
+| C1-B-D-C-H-B-A | 新增 / 删除节点 UI | 本地实现待复审：新增表单 + 叶节点删除，ordinal / 草稿 / metadata Map 原子同步；41 条结构编辑器测试、web 800 / 全量 1986；不含移动 / 改父 / E2E |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1479,7 +1480,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-H-B-A` 新增 / 删除节点 UI；移动 / 改父与 E2E 仍后置；
+- 当前下一步：`C1-B-D-C-H-B-A` 新增 / 删除节点 UI 待复审；通过后发
+  `C1-B-D-C-H-B-B` 同级移动与改父，E2E 仍后置；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1638,8 +1640,13 @@ C1-B-D-C-H-B-A 卡：
   将 dirty、保存锁与 metadata 错误分离，页面保存按钮只消费该 helper；
   27 条结构编辑器测试、三文件 73 条回归与 web typecheck / lint / format /
   build 独立通过；web 786、全量 1972、六段 E2E 227、空库 24 / 33 / 35 / 101；
-- 下一阶段：`C1-B-D-C-H-B-A` 只接新增 / 删除节点 UI，原子性同步 metadata Map
-  与完整 7 字段草稿；移动 / 改父 / 拖拽留给 H-B-B，E2E 单独成卡；
+- `C1-B-D-C-H-B-A` 本地实现待复审：新增表单（nodeType / nodeKey / parentKey /
+  title / body）+ 叶节点删除；`nextStoryBibleSiblingOrdinal` 只看同一父组取
+  最大值 + 1，`createStoryBibleNodeInput` 固定 metadata `{}`，
+  `add` / `delete...WithMeta` 单次返回新草稿与新 metadata Map；有子节点返回
+  `NODE_HAS_CHILDREN`，只剩一个节点返回 `DRAFT_LAST_NODE`；新增 14 条
+  （41 条），web 800 / 全量 1986、六段 E2E 227、空库 24 / 33 / 35 / 101；
+- 下一阶段：`C1-B-D-C-H-B-B` 同级移动 / 重排 / 改父 / 拖拽，E2E 单独成卡；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2466,9 +2473,11 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     进入 merged dirty 后，保存按钮不能因 draftDirty=true 重新启用。提交准入
     必须是 `draftDirty && !editLocked && metadataErrors.length === 0`；
     handler 内复检保留为第二道防线。已复审通过并关闭。~~
-85. （C1-B-D-C-H-B-A）新增 / 删除节点必须原子同步完整草稿与 metadata Map；
+85. ~~（C1-B-D-C-H-B-A）新增 / 删除节点必须原子同步完整草稿与 metadata Map；
     新增 ordinal 归入目标父组末尾，超限固定报错；删除有子节点或最后一个节点
-    必须拒绝。后续 H-B-B 再处理移动 / 改父 / 拖拽，不能在 H-B-A 顺手扩大。
+    必须拒绝。H-B-A 已用 `nextStoryBibleSiblingOrdinal` + `add` / `delete...
+    WithMeta` 实现，41 条测试与 web 800 / 全量 1986 通过；移动 / 改父 / 拖拽
+    留给 H-B-B，待复审。~~
 
 ---
 

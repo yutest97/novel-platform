@@ -1,15 +1,18 @@
 /**
- * C1-B-D-C-H-A：Story Bible nodeType / metadata 编辑 UI 的纯策略。
+ * C1-B-D-C-H-A / C1-B-D-C-H-B-A：Story Bible 结构编辑 UI 的纯策略。
  *
- * 只做 16 类类型选项、metadata 的 JSON 文本格式化与解析、页面草稿更新和
- * 固定错误文案；不 fetch、不读写 DOM，也不复制 G 的树、敏感键、4096 bytes
+ * 只做 16 类类型选项、metadata 的 JSON 文本格式化与解析、页面草稿更新、
+ * 新增 / 删除节点时的草稿与 metadata Map 同步，以及固定错误文案；
+ * 不 fetch、不读写 DOM，也不复制 G 的树、key、ordinal、敏感键、4096 bytes
  * 或主动内容规则——所有语义校验都交给 `novel-story-bible-structure`。
  */
 
-import type { StoryBibleNodeType } from './api';
+import type { StoryBibleNodeType, StoryBibleRevisionNodeInput } from './api';
 import {
   STORY_BIBLE_STRUCTURE_LIMITS,
+  addStoryBibleStructureNode,
   changeStoryBibleStructureNodeType,
+  deleteStoryBibleStructureNode,
   updateStoryBibleStructureNodeMetadata,
   type StoryBibleStructureDraft,
   type StoryBibleStructureError,
@@ -57,8 +60,13 @@ export type StoryBibleMetadataTextErrorCode =
   | 'METADATA_TEXT_NOT_OBJECT'
   | 'METADATA_TEXT_MISSING';
 
+/** 只属于页面的增删前置门禁；树 / key / ordinal 语义仍由 G 判定。 */
+export type StoryBibleStructureEditorOnlyErrorCode = 'DRAFT_LAST_NODE' | 'ORDINAL_EXHAUSTED';
+
 export type StoryBibleStructureEditorErrorCode =
-  StoryBibleStructureErrorCode | StoryBibleMetadataTextErrorCode;
+  | StoryBibleStructureErrorCode
+  | StoryBibleMetadataTextErrorCode
+  | StoryBibleStructureEditorOnlyErrorCode;
 
 /** 固定中文文案：只按错误码映射，不拼接 title / body / metadata 原文。 */
 const STORY_BIBLE_STRUCTURE_EDITOR_MESSAGES = {
@@ -78,7 +86,9 @@ const STORY_BIBLE_STRUCTURE_EDITOR_MESSAGES = {
   METADATA_BYTES: `Metadata 超过 ${STORY_BIBLE_STRUCTURE_LIMITS.metadataBytes} bytes。`,
   METADATA_DEPTH: 'Metadata 嵌套层级过深。',
   NODE_NOT_FOUND: '节点不存在。',
-  NODE_HAS_CHILDREN: '节点存在子节点，无法删除。',
+  NODE_HAS_CHILDREN: '请先处理子节点后再删除。',
+  DRAFT_LAST_NODE: '至少保留一个节点，无法删除。',
+  ORDINAL_EXHAUSTED: '该父节点下的排序值已达上限，无法新增。',
   PARENT_IS_SELF: '节点不能以自身为父节点。',
   PARENT_WOULD_CYCLE: '该父节点会形成循环。',
   METADATA_TEXT_EMPTY: 'Metadata 不能为空，请填写 JSON 对象。',
@@ -287,4 +297,156 @@ export function validateStoryBibleMetadataTexts(
     }
   }
   return errors;
+}
+
+/** 同级 ordinal 计算结果；超限返回固定错误，不返回可提交的 ordinal。 */
+export type StoryBibleSiblingOrdinalResult =
+  | { readonly ok: true; readonly ordinal: number }
+  | { readonly ok: false; readonly errors: readonly StoryBibleStructureEditorError[] };
+
+/**
+ * 目标父组追加位置：该组现有最大 ordinal + 1，空组为 0。
+ *
+ * 扫描整个草稿取最大值，不依赖数组偶然顺序；只看同一 parentKey 组，
+ * 不读取 / 改写其它组。超过 G 的 ordinal 上限时返回固定错误，
+ * 由页面阻止提交，不在这里裁剪或复用已有值。
+ */
+export function nextStoryBibleSiblingOrdinal(
+  draft: StoryBibleStructureDraft,
+  parentKey: string | null,
+): StoryBibleSiblingOrdinalResult {
+  const target = parentKey === null ? null : parentKey.trim();
+  let max = -1;
+  for (const node of draft) {
+    const group = node.parentKey === null ? null : node.parentKey.trim();
+    if (group !== target) {
+      continue;
+    }
+    if (Number.isInteger(node.ordinal) && node.ordinal > max) {
+      max = node.ordinal;
+    }
+  }
+  const next = max + 1;
+  if (next > STORY_BIBLE_STRUCTURE_LIMITS.ordinal) {
+    return {
+      ok: false,
+      errors: [
+        {
+          code: 'ORDINAL_EXHAUSTED',
+          nodeKey: target ?? '',
+          field: 'ordinal',
+          message: storyBibleStructureErrorMessage('ORDINAL_EXHAUSTED'),
+        },
+      ],
+    };
+  }
+  return { ok: true, ordinal: next };
+}
+
+/** 新增节点表单的原始输入；不做 key / 文本 / parent 语义校验。 */
+export interface StoryBibleNewNodeFormValue {
+  readonly nodeType: string;
+  readonly nodeKey: string;
+  readonly parentKey: string | null;
+  readonly title: string;
+  readonly body: string;
+}
+
+/**
+ * 把表单转成完整 7 字段节点：metadata 固定 `{}`，其余字段原样。
+ *
+ * key trim、唯一性、parent 命中、文本长度与 metadata 安全仍由 G 的
+ * `addStoryBibleStructureNode` 判定；这里只组装输入。
+ */
+export function createStoryBibleNodeInput(
+  form: StoryBibleNewNodeFormValue,
+  ordinal: number,
+): StoryBibleRevisionNodeInput {
+  return {
+    nodeType: form.nodeType as StoryBibleNodeType,
+    nodeKey: form.nodeKey,
+    parentKey: form.parentKey,
+    ordinal,
+    title: form.title,
+    body: form.body,
+    metadata: {},
+  };
+}
+
+/** 结构 + metadata 文本的原子结果；失败时两个引用都与输入相同。 */
+export type StoryBibleStructureEditorMetaResult =
+  | {
+      readonly ok: true;
+      readonly draft: StoryBibleStructureDraft;
+      readonly metadataTexts: ReadonlyMap<string, string>;
+    }
+  | {
+      readonly ok: false;
+      readonly draft: StoryBibleStructureDraft;
+      readonly metadataTexts: ReadonlyMap<string, string>;
+      readonly errors: readonly StoryBibleStructureEditorError[];
+    };
+
+/**
+ * 新增节点并同步 metadata 文本：成功后草稿与 Map 一起更新，失败两者都不变。
+ *
+ * 新增节点的 metadata 文本取规范化后的 `{}`，避免保存前复检报缺项。
+ */
+export function addStoryBibleStructureNodeWithMeta(
+  draft: StoryBibleStructureDraft,
+  metadataTexts: ReadonlyMap<string, string>,
+  node: StoryBibleRevisionNodeInput,
+): StoryBibleStructureEditorMetaResult {
+  const result = addStoryBibleStructureNode(draft, node);
+  if (!result.ok) {
+    return {
+      ok: false,
+      draft,
+      metadataTexts,
+      errors: toEditorErrors(result.errors, node.nodeKey.trim()),
+    };
+  }
+  const nextTexts = new Map(metadataTexts);
+  nextTexts.set(node.nodeKey.trim(), formatStoryBibleMetadataText(node.metadata));
+  return { ok: true, draft: result.draft, metadataTexts: nextTexts };
+}
+
+/**
+ * 删除叶节点并同步 metadata 文本：至少保留一个节点。
+ *
+ * 有子节点 / 不存在由 G 拒绝；成功后只移除被删 key，不重排其它兄弟、
+ * 不改动其它节点的文本。失败时草稿与 Map 都返回原引用。
+ */
+export function deleteStoryBibleStructureNodeWithMeta(
+  draft: StoryBibleStructureDraft,
+  metadataTexts: ReadonlyMap<string, string>,
+  nodeKey: string,
+): StoryBibleStructureEditorMetaResult {
+  if (draft.length <= 1) {
+    return {
+      ok: false,
+      draft,
+      metadataTexts,
+      errors: [
+        {
+          code: 'DRAFT_LAST_NODE',
+          nodeKey: nodeKey.trim(),
+          message: storyBibleStructureErrorMessage('DRAFT_LAST_NODE'),
+        },
+      ],
+    };
+  }
+  const result = deleteStoryBibleStructureNode(draft, nodeKey);
+  if (!result.ok) {
+    return {
+      ok: false,
+      draft,
+      metadataTexts,
+      errors: toEditorErrors(result.errors, nodeKey.trim()),
+    };
+  }
+  const nextTexts = new Map(metadataTexts);
+  nextTexts.delete(nodeKey);
+  nextTexts.delete(nodeKey.trim());
+  return { ok: true, draft: result.draft, metadataTexts: nextTexts };
 }

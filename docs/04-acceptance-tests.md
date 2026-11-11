@@ -1346,3 +1346,18 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-475 | metadata 错误门禁 | dirty + 空文本 / 语法错误 / G 拒绝 → false；非法文本保留输入并参与取消 / 离页 merged dirty，但保存按钮禁用；`handleSave` 仍二次复检 | 同上 + 页面代码复审 |
 | AT-WF-476 | 保存锁与回归 | `editLocked=true` 时即使 dirty 且无错误也 false；新增 4 条（27 条）；web 786（782 + 4）→ 全量 1972；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① helper 忽略 metadata 错误 → 门禁用例失败；② 保存按钮忽略 helper → 页面静态断言失败；均还原后 27/27 | 全量 / E2E 日志 |
 | AT-WF-477 | REV-02 独立复审 | `canSubmitStoryBibleStructureEditor` 固定为 dirty && !locked && metadataErrors 为空；页面保存按钮只消费该 helper，取消 / beforeunload 继续使用 merged dirty。27 条结构编辑器测试与三文件 73 条回归通过；web typecheck / lint / format / production build 独立通过；实现方报告 web 786 / 全量 1972 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+
+## 51. C1-B-D-C-H-B-A 新增与删除节点 UI
+
+> 对应 `docs/07` C1-B-D-C-H-B-A、`docs/08`「C1-B-D-C-H-B-A 本地实现」与任务卡
+> `docs/tasks/C1-B-D-C-H-B-A-add-delete-ui.md`。
+> 只做当前版本编辑态的新增表单与叶节点删除；**不做同级移动 / 重排 / 改父 /
+> 拖拽、历史版本结构编辑、浏览器结构编辑 E2E、API / service / DB / migration、
+> 版本 diff、撤销 / 恢复。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-478 | 同级 ordinal | `nextStoryBibleSiblingOrdinal(draft, parentKey)` 只读同一 parent 组，取最大 ordinal + 1（空组为 0），不依赖数组顺序；超过 1,000,000 返回固定 `ORDINAL_EXHAUSTED`，不返回可提交值 | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-479 | 新增节点 | 表单 5 字段 → `createStoryBibleNodeInput` 生成完整 7 字段、metadata 固定 `{}`、父 / 类型 / 标题 / body 原样；`addStoryBibleStructureNodeWithMeta` 成功后草稿追加、metadata Map 同步新 key、立即 dirty；重复 key / 悬空 parent / 空白标题 / 非法类型由 G 拒绝，草稿与 Map 保持原引用 | 同上 + 页面代码复审 |
+| AT-WF-480 | 删除节点 | `deleteStoryBibleStructureNodeWithMeta` 在只剩一个节点时返回固定 `DRAFT_LAST_NODE`；有子节点返回 `NODE_HAS_CHILDREN`（固定「请先处理子节点」文案）；叶节点删除后单次返回新草稿与新 Map（移除被删 key），失败时两者都是原引用；不重排其它兄弟 ordinal | 同上 |
+| AT-WF-481 | 保存锁与回归 | 新增 / 删除 handler 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`；保存按钮继续只消费 `canSubmitStoryBibleStructureEditor`，保存仍提交 `expectedCurrentVersion + 7 字段 nodes`；`__proto__` / `constructor` / `toString` 等原型同名 key 的新增、删除与 Map 同步安全；错误只含固定文案，不回显标题 / 正文 / metadata。新增 14 条（41 条）；web 800（786 + 14）→ 全量 1986；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① 删除最后节点门禁移除 → 2 条用例失败；② 新增节点未写入 metadata Map → 2 条用例失败；均还原后 41/41 | 全量 / E2E 日志 |
