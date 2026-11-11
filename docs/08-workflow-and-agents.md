@@ -4408,3 +4408,30 @@ scene / foreshadowing / question`。
   保存期间新输入的内容会被无提示丢弃；
 - 发 `C1-B-D-C-F-REV-01`：保存中冻结所有 draft 与查看上下文变更入口，
   并在页面处理函数中做同步守卫；结构编辑 / E2E 暂缓。
+
+**C1-B-D-C-F-REV-01 保存中编辑锁（2026-11-11，本地复审通过）**
+
+- `isStoryBibleEditorLocked(saving)` 是唯一锁真值源；
+  `canMutateStoryBibleDraft` 与 `canChangeStoryBibleViewContext` 只从该真值源
+  派生，不按控件复制条件；
+- 保存请求在途时冻结 title / body、版本选择、刷新、返回作品、退出登录与
+  编辑 / 保存 / 取消入口；返回链接使用 click + `preventDefault`，不是只靠
+  `aria-disabled`；
+- `handleDraftChange` / `handleStartEdit` / `handleSave` /
+  `handleCancelEdit` / `handleSelectVersion` / `handleRefresh` 以及返回 / 退出
+  处理均用 `savingRef.current` 同步守卫；即使控件属性被绕过也不能改变草稿或
+  查看上下文；
+- 保存前保留 `submittedDraft` 快照；成功响应必须同时通过 save seq 与 edit
+  session 校验后才应用。当前卡采用全局锁，不存在保存期间产生新草稿的合法路径；
+- 18 条纯单测覆盖锁真值、动作白名单、旧 save session 与草稿引用比较；
+  Codex 独立复跑 18/18 与 web typecheck 通过。全量 / E2E 报告为 web **731**、
+  全量 **1917**、六段 E2E **227**；无 migration，空库 24 / 33 / 35 / 101 不变。
+
+**C1-B-D-C-G 结构编辑分层（待实现）**
+
+- G 只做结构编辑草稿模型：新增 / 删除 / 同级移动 / 改父 / nodeType /
+  metadata 的纯函数、树校验、dirty 与现有 revision request 接线；
+- 有子节点删除、自指 / 后代挂载 / 环、重复 key、悬空 parent、超量节点、
+  敏感 metadata 与主动内容必须在本地先拒绝，错误不回显正文；
+- 页面交互、拖拽 / 表单、结构编辑浏览器 E2E 不在 G；后续 H 再接 UI，
+  保存仍复用 F 的完整节点集、expected version、全局保存锁与 409 策略。

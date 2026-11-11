@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-F-REV-01",
   "card": "docs/tasks/C1-B-D-C-F-REV-01-save-inflight-lock.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "dc1c502",
   "traeCommit": "1aca2126c6ff48d021312fa5d60434e9d4d2d3a2",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-11T18:06:11.0231739+08:00"
+  "nextTask": "C1-B-D-C-G",
+  "updatedAt": "2026-11-11T18:19:23.3955079+08:00"
 }

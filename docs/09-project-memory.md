@@ -18,8 +18,8 @@
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
   C1-B-D-C-A-REV-01、C1-B-D-C-B、C1-B-D-C-C-REV-01、
   C1-B-D-C-D-REV-01、C1-B-D-C-E-REV-02 本地复审通过；
-  C1-B-D-C-F 首次复审不通过，REV-01 本地实现待复审；
-  结构编辑 / E2E 后置
+  C1-B-D-C-F-REV-01 本地复审通过；
+  下一步 C1-B-D-C-G 结构编辑草稿模型，结构 UI / E2E 后置
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1218,7 +1218,7 @@
     WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。
   - **Codex 独立复跑 25 条展示 helper 测试与 web typecheck，通过；风险 79 关闭。**
 
-### C1-B-D-C-F Story Bible 当前版本文本编辑（首次复审不通过，REV-01 本地实现待复审）
+### C1-B-D-C-F Story Bible 当前版本文本编辑（REV-01 本地复审通过）
 
 - 新增 `apps/web/src/lib/novel-story-bible-editor.ts`：只处理当前版本 title /
   body 的草稿、dirty、校验、请求体与保存失败分类，不 fetch、不碰 DOM；
@@ -1253,7 +1253,7 @@
   - 发 `C1-B-D-C-F-REV-01`，保存中冻结所有 draft / 查看上下文变更入口，并在
     handler 中做同步守卫；结构编辑 / E2E 暂缓。
 
-#### REV-01 保存中编辑锁（本地实现待复审）
+#### REV-01 保存中编辑锁（本地复审通过）
 
 - 新增 `isStoryBibleEditorLocked(saving)` 作为唯一真值源，派生
   `canMutateStoryBibleDraft`（title / body）与 `canChangeStoryBibleViewContext`
@@ -1271,6 +1271,12 @@
   whitespace check 通过；
 - 两项灵敏度：① 锁恒 false → 锁与动作白名单 2 条用例失败；② action guard 恒
   true → 白名单用例失败；恢复后 18/18；
+- **Codex 独立复审通过（2026-11-11）**：18 条定点测试与 web typecheck 实跑
+  通过；所有 draft 输入、版本选择、刷新、返回、退出、编辑 / 保存 / 取消入口
+  都绑定同一 `saving` 锁，六个核心 handler 与返回 / 退出处理均使用
+  `savingRef.current` 同步守卫；save seq + edit session 隔离旧响应。全量 /
+  E2E 数字采用实现方报告；本机全量复跑受 `.env` 指向未启动 `postgres:5432`
+  阻断，未发现代码断言失败。风险 80 / 81 关闭；
 - 未做：结构编辑、历史版本编辑、diff、撤销 / 恢复、自动 revision、浏览器 E2E、
   API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
   WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。
@@ -1358,17 +1364,18 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-F 首次复审不通过；REV-01 待修复 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-F-REV-01 本地复审通过；下一步结构编辑草稿模型 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑、E2E；F 文本编辑 REV-01 待修复 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型 / UI、E2E；F REV-01 本地复审通过，下一步 G |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
 | C1-B-D-C-D | Story Bible web client | REV-01 本地复审通过：nodeCount / nodes 1..1000 与 request canonical key/text 已对齐服务端；web 688 / 全量 1874 |
 | C1-B-D-C-E | Story Bible 只读 UI | REV-02 本地复审通过：详情与节点显式 `loading / ready / unavailable`，取消或失败不再显示为读取中或合法空数据；25 条纯单测、web 713、全量 1899 |
-| C1-B-D-C-F | Story Bible 文本编辑 UI | 首次复审不通过：保存中仍可修改 draft / 切换版本 / 刷新，成功后会静默丢弃新输入；REV-01 修复该锁，14 条原有用例保留 |
-| C1-B-D-C-F-REV-01 | 保存中编辑锁 | 本地实现待复审：`isStoryBibleEditorLocked` 单一真值源 + 动作白名单，draft / 版本 / 刷新 / 返回 / 退出全部锁定且 handler 同步守卫；18 条纯单测、web 731、全量 1917；不含结构编辑/E2E |
+| C1-B-D-C-F | Story Bible 文本编辑 UI | REV-01 本地复审通过：首次保存在途输入 / 上下文切换问题已修复，14 条原有用例保留 |
+| C1-B-D-C-F-REV-01 | 保存中编辑锁 | 本地复审通过：`isStoryBibleEditorLocked` 单一真值源 + 动作白名单，draft / 版本 / 刷新 / 返回 / 退出全部锁定且 handler 同步守卫；18 条纯单测、web 731、全量 1917 |
+| C1-B-D-C-G | Story Bible 结构编辑草稿模型 | 待 Trae：新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 纯操作、树校验、dirty 与 revision request 接线；不含页面/E2E |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1569,7 +1576,9 @@ C1-B-D-C-E-REV-02 卡：
 C1-B-D-C-F 卡：
 `docs/tasks/C1-B-D-C-F-story-bible-text-editor.md`（首次复审不通过）。
 C1-B-D-C-F-REV-01 卡：
-`docs/tasks/C1-B-D-C-F-REV-01-save-inflight-lock.md`（本地实现待复审）。
+`docs/tasks/C1-B-D-C-F-REV-01-save-inflight-lock.md`（本地复审通过）。
+C1-B-D-C-G 卡：
+`docs/tasks/C1-B-D-C-G-structure-draft-core.md`（待 Trae）。
 
 当前下一步：
 
@@ -1601,11 +1610,13 @@ C1-B-D-C-F-REV-01 卡：
   0 节点不再显示为“没有节点”；25 条纯单测、web 713、全量 1899；
 - `C1-B-D-C-F` 首次复审不通过：14 条策略测试通过，但保存中仍可修改 draft /
   切换版本 / 刷新，保存成功会静默丢弃期间新输入；
-- `C1-B-D-C-F-REV-01` 本地实现待复审：`isStoryBibleEditorLocked` 单一真值源，
+- `C1-B-D-C-F-REV-01` 本地复审通过：`isStoryBibleEditorLocked` 单一真值源，
   保存中 title/body、版本选择、刷新、返回、退出与编辑 / 保存 / 取消全部锁定，
   六个 handler 用 `savingRef.current` 同步守卫；成功响应校验 seq + session 后
-  只清理提交快照；18 条纯单测、web 731、全量 1917、六段 E2E 227；
-- 下一阶段：复审 `C1-B-D-C-F-REV-01`；结构编辑与 E2E 继续后置；
+  只清理提交快照；18 条纯单测与 web typecheck 独立复跑通过，web 731、
+  全量 1917、六段 E2E 227；
+- 下一阶段：`C1-B-D-C-G` 结构编辑草稿模型，只做新增 / 删除 / 同级移动 /
+  改父 / nodeType / metadata 的纯操作与树校验；结构 UI 与 E2E 继续后置；
   只消费 DTO 与 parser，不新增 client 信任边界；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
@@ -2390,12 +2401,13 @@ C1-B-D-C-F-REV-01 完成后的当前数字：
     信息/来源”；nodes 为空会显示“该版本没有节点”，把 unavailable 误报成
     loading / empty。REV-02 已新增 version detail / nodes 三态 helper，页面
     不再用数据为空推断；已复审通过并关闭。~~
-80. （C1-B-D-C-F 本地实现）当前版本 title/body 编辑与保存已实现；复审发现
-    保存中仍可修改 draft / 切换版本 / 刷新，保存成功会静默丢弃期间新输入。
-81. （C1-B-D-C-F-REV-01 本地实现待复审）保存请求在途时已冻结 title/body、
-    版本选择、刷新、返回、退出与编辑 / 保存 / 取消，六个 handler 均用
-    `savingRef.current` 同步守卫；待复审确认锁无遗漏入口。后续卡仍禁止顺手
-    加入结构增删 / 重排和浏览器 E2E。
+80. ~~（C1-B-D-C-F）当前版本 title/body 编辑与保存首版在保存中仍可修改
+    draft / 切换版本 / 刷新，保存成功会静默丢弃期间新输入。REV-01 已统一
+    保存锁并补齐 handler 同步守卫；已复审通过并关闭。~~
+81. ~~（C1-B-D-C-F-REV-01）保存请求在途时已冻结 title/body、版本选择、刷新、
+    返回、退出与编辑 / 保存 / 取消，八个 handler 均使用 `savingRef.current`
+    同步守卫；Codex 复核未发现遗漏入口，已复审通过并关闭。后续结构增删 /
+    重排由 C1-B-D-C-G 独立实现，不在本卡顺手扩大。~~
 
 ---
 
@@ -2636,6 +2648,12 @@ D-077 Story Bible 文本保存采用“请求快照 + 全局编辑锁”：保�
       draft 输入、版本切换、刷新或其它会改变查看上下文的操作；handler 与控件
       双层守卫。保存成功只能清理由该请求提交的草稿，不能无提示丢弃请求期间
       产生的新输入。
+D-078 Story Bible 结构编辑继续拆分：C1-B-D-C-G 只实现不可变结构草稿、节点
+      新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 操作、树与 metadata
+      校验、dirty 和现有 revision request 接线；有子节点禁止直接删除，改父
+      禁止自指 / 后代 / 环，nodeKey 创建后不可改名。页面拖拽与表单、浏览器
+      E2E 留给后续独立卡，保存仍复用 F 的完整节点集、expected version、
+      全局保存锁与 409 策略。
 ```
 
 ---
