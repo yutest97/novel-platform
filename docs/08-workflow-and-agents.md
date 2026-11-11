@@ -4289,3 +4289,16 @@ scene / foreshadowing / question`。
   ② 移除 404 判定 → 未生成信息态用例失败；恢复后 14/14；
 - **未做**：编辑器 / 保存 / 版本 diff / 撤销 / 恢复 / 自动 revision；浏览器 E2E；
   API / service / DB 改动；新 migration；Coordinator / 正文生成；推送远端。
+
+**首次 Codex 本地复审不通过（2026-11-11）**
+
+- 14 条展示策略用例与 web typecheck 通过，主只读边界成立；
+- `loadManifest()` 刷新时会 abort 下游三个请求并递增序号，但没有同步把
+  `versionsLoading / selectedManifestLoading / nodesLoading` 置 false；
+  若新 manifest 请求失败，旧请求的 finally 会因 stale 被跳过，页面可能永久
+  停在“正在读取版本/节点”；
+- 版本列表加载期间 `versionsState(0, false) = empty`，页面同时显示
+  “正在读取版本列表”和“暂无历史版本”，状态互相矛盾；
+- 发 `C1-B-D-C-E-REV-01`：下游失效时统一结束 loading，并把
+  `loading / ready / empty / unavailable` 做成单一版本列表状态；编辑 UI /
+  E2E 暂缓。
