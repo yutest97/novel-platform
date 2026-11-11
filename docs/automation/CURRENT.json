@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-H-B-B-A",
   "card": "docs/tasks/C1-B-D-C-H-B-B-A-sibling-move-ui.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "8579bf6",
   "traeCommit": "3dbffa8",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-12T01:20:00.0000000+08:00"
+  "nextTask": "C1-B-D-C-H-B-B-B",
+  "updatedAt": "2026-11-12T01:19:29.0992587+08:00"
 }

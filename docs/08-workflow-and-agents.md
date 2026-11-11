@@ -4659,7 +4659,7 @@ scene / foreshadowing / question`。
   production build 与 whitespace check 通过；表单 dirty 只参与
   `leaveDirty`，保存按钮继续使用 submit gate。
 
-**C1-B-D-C-H-B-B-A 同级前移 / 后移（2026-11-12，本地实现待复审）**
+**C1-B-D-C-H-B-B-A 同级前移 / 后移（2026-11-12，本地复审通过）**
 
 - 边界：F 负责保存锁，G 的 `moveStoryBibleStructureNode` 独占兄弟排序与边界
   语义——首尾无操作返回原草稿引用，移动只规范化目标父组 ordinal；H-B-B-A 只在
@@ -4689,3 +4689,13 @@ scene / foreshadowing / question`。
 - **未做**：改父、拖拽、历史版本结构编辑、浏览器结构编辑 E2E、API / service /
   DB / migration、版本 diff、撤销 / 恢复、自动 revision、Coordinator / Runtime /
   ToolWorkflow、Entity / WorkSetting / Chapter、RAG / 图谱。
+- Codex 独立复核 57 条结构编辑器测试、web typecheck / lint / format /
+  production build 与 whitespace check 通过；移动只改兄弟组 ordinal。
+
+**C1-B-D-C-H-B-B-B 改父（待实现）**
+
+- 编辑态为每个节点提供父节点选择，最终由 G 的
+  `reparentStoryBibleStructureNode` 校验自身、后代、环、父存在与 ordinal；
+- 成功只替换 draft，metadata Map、数组顺序、title / body / type 不变；
+- handler 复用 F 保存锁，submit gate 继续只消费
+  `canSubmitStoryBibleStructureEditor`；拖拽和 E2E 后续单独处理。
