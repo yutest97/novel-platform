@@ -1379,3 +1379,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
   但取消编辑与 `beforeunload` 必须覆盖未提交表单内容，不能无提示清空。REV-01 新增
   `isStoryBibleNewNodeFormDirty`，页面使用 `leaveDirty = draftDirty || newNodeFormDirty`；
   保存按钮仍只使用 submit gate，表单单独 dirty 时不得启用保存。
+
+## 53. C1-B-D-C-H-B-B-A 同级前移 / 后移 UI
+
+> 对应 `docs/07` C1-B-D-C-H-B-B-A 与任务卡
+> `docs/tasks/C1-B-D-C-H-B-B-A-sibling-move-ui.md`。
+> 只做当前版本编辑态的兄弟组前移 / 后移；**不做改父、拖拽、历史版本结构编辑、
+> 浏览器结构编辑 E2E、API / service / DB / migration**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-486 | 同级移动 helper | `moveStoryBibleNodeWithDirection` 只调用 G 的 `moveStoryBibleStructureNode`：中间节点上移 / 下移只交换兄弟 ordinal；首节点上移、末节点下移返回 `ok=true` 且原草稿引用；数组顺序与所有 `parentKey` 不变；nodeKey 不存在返回固定 `NODE_NOT_FOUND` 与原草稿；`canMoveStoryBibleNodeInDirection` 与 handler 共用同一判断，边界与不存在都 false | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-487 | 页面接线 | 编辑态每个节点提供上移 / 下移按钮，边界与保存锁时禁用；handler 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`，成功后 `setDraft` 立即 dirty，metadata Map 保持原引用；移动不改 title / body / type / parent / metadata；失败只显示固定文案；保存仍提交 `expectedCurrentVersion + 7 字段 nodes`，保存按钮仍只消费 `canSubmitStoryBibleStructureEditor`；无 drag / drop | 页面代码复审 + 静态断言 |
+| AT-WF-488 | 回归 | 新增 9 条（57 条）；web **816**（807 + 9）→ 全量 **2002**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration；不使用 `dangerouslySetInnerHTML`。灵敏度：① 边界判断改成按数组相邻（跨兄弟组）→ 2 条跨组 / 原型用例失败；② 移动 handler 去掉保存锁 → 页面静态断言 FAIL；均还原后 57/57 | 全量 / E2E 日志 |

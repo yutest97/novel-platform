@@ -65,12 +65,14 @@ import {
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
+  canMoveStoryBibleNodeInDirection,
   canSubmitStoryBibleStructureEditor,
   createStoryBibleNodeInput,
   deleteStoryBibleStructureNodeWithMeta,
   formatStoryBibleMetadataText,
   isStoryBibleNewNodeFormDirty,
   isStoryBibleStructureEditorDirty,
+  moveStoryBibleNodeWithDirection,
   nextStoryBibleSiblingOrdinal,
   validateStoryBibleMetadataTexts,
   type StoryBibleNewNodeFormValue,
@@ -149,6 +151,10 @@ export default function StoryBiblePage(): React.ReactElement {
     readonly nodeKey: string;
     readonly message: string;
   } | null>(null);
+  const [moveNodeErrors, setMoveNodeErrors] = useState<{
+    readonly nodeKey: string;
+    readonly message: string;
+  } | null>(null);
 
   const [downstream, setDownstream] = useState<StoryBibleDownstreamState>({
     versionsLoading: true,
@@ -194,6 +200,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setNewNodeForm(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
     setAddNodeErrors([]);
     setDeleteNodeErrors(null);
+    setMoveNodeErrors(null);
   }, []);
 
   const loadNodes = useCallback(
@@ -519,6 +526,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setNewNodeForm(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
     setAddNodeErrors([]);
     setDeleteNodeErrors(null);
+    setMoveNodeErrors(null);
   };
 
   const handleCancelEdit = (): void => {
@@ -617,6 +625,23 @@ export default function StoryBiblePage(): React.ReactElement {
     if (newNodeForm.parentKey === nodeKey) {
       setNewNodeForm((previous) => ({ ...previous, parentKey: null }));
     }
+  };
+
+  /**
+   * 同级前移 / 后移：只换兄弟 ordinal，数组顺序、parentKey 与 metadata Map 不变；
+   * 边界无操作，失败只显示固定文案。
+   */
+  const handleMoveNode = (nodeKey: string, direction: 'up' | 'down'): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const result = moveStoryBibleNodeWithDirection(draft, nodeKey, direction);
+    if (!result.ok) {
+      setMoveNodeErrors({ nodeKey, message: result.errors[0]?.message ?? '' });
+      return;
+    }
+    setDraft(result.draft);
+    setMoveNodeErrors(null);
   };
 
   const handleSave = async (): Promise<void> => {
@@ -1115,12 +1140,45 @@ export default function StoryBiblePage(): React.ReactElement {
                       <button
                         type="button"
                         className="btn-secondary"
+                        onClick={() => handleMoveNode(row.nodeKey, 'up')}
+                        disabled={
+                          !canMutateStoryBibleDraft(saving) ||
+                          !canMoveStoryBibleNodeInDirection(draft, row.nodeKey, 'up')
+                        }
+                        data-testid={`story-bible-move-up-${row.nodeKey}`}
+                      >
+                        上移
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => handleMoveNode(row.nodeKey, 'down')}
+                        disabled={
+                          !canMutateStoryBibleDraft(saving) ||
+                          !canMoveStoryBibleNodeInDirection(draft, row.nodeKey, 'down')
+                        }
+                        data-testid={`story-bible-move-down-${row.nodeKey}`}
+                      >
+                        下移
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="btn-secondary"
                         onClick={() => handleDeleteNode(row.nodeKey)}
                         disabled={!canMutateStoryBibleDraft(saving)}
                         data-testid={`story-bible-delete-node-${row.nodeKey}`}
                       >
                         删除节点
                       </button>
+                      {moveNodeErrors?.nodeKey === row.nodeKey ? (
+                        <p
+                          className="alert alert--error"
+                          role="alert"
+                          data-testid={`story-bible-move-error-${row.nodeKey}`}
+                        >
+                          {moveNodeErrors.message}
+                        </p>
+                      ) : null}
                       {deleteNodeErrors?.nodeKey === row.nodeKey ? (
                         <p
                           className="alert alert--error"

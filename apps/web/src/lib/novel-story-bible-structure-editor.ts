@@ -13,11 +13,13 @@ import {
   addStoryBibleStructureNode,
   changeStoryBibleStructureNodeType,
   deleteStoryBibleStructureNode,
+  moveStoryBibleStructureNode,
   updateStoryBibleStructureNodeMetadata,
   type StoryBibleStructureDraft,
   type StoryBibleStructureError,
   type StoryBibleStructureErrorCode,
   type StoryBibleStructureField,
+  type StoryBibleStructureMoveDirection,
 } from './novel-story-bible-structure';
 import { storyBibleNodeTypeLabel } from './novel-story-bible-view';
 
@@ -213,6 +215,36 @@ function toEditorErrors(
     ...(error.field === undefined ? {} : { field: error.field }),
     message: storyBibleStructureErrorMessage(error.code),
   }));
+}
+
+/** 同级前移 / 后移方向：`up` 靠前，`down` 靠后。 */
+export type StoryBibleNodeMoveDirection = StoryBibleStructureMoveDirection;
+
+/**
+ * 是否能在该方向移动：直接问 G，边界（G 返回原草稿引用）与节点不存在都 false。
+ *
+ * 不复制兄弟排序规则；按钮禁用与 handler 共用本判断。
+ */
+export function canMoveStoryBibleNodeInDirection(
+  draft: StoryBibleStructureDraft,
+  nodeKey: string,
+  direction: StoryBibleNodeMoveDirection,
+): boolean {
+  const result = moveStoryBibleStructureNode(draft, nodeKey, direction);
+  return result.ok && result.draft !== draft;
+}
+
+/** 同级移动入口：只交换兄弟 ordinal，失败返回原草稿与固定错误。 */
+export function moveStoryBibleNodeWithDirection(
+  draft: StoryBibleStructureDraft,
+  nodeKey: string,
+  direction: StoryBibleNodeMoveDirection,
+): StoryBibleStructureEditorResult {
+  const result = moveStoryBibleStructureNode(draft, nodeKey, direction);
+  if (result.ok) {
+    return result;
+  }
+  return { ok: false, draft, errors: toEditorErrors(result.errors, nodeKey) };
 }
 
 /** nodeType 选择器入口：只把类型交给 G，失败保留原草稿引用。 */
