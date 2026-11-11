@@ -4427,7 +4427,7 @@ scene / foreshadowing / question`。
   Codex 独立复跑 18/18 与 web typecheck 通过。全量 / E2E 报告为 web **731**、
   全量 **1917**、六段 E2E **227**；无 migration，空库 24 / 33 / 35 / 101 不变。
 
-**C1-B-D-C-G 结构编辑草稿模型（2026-11-11，本地实现待复审）**
+**C1-B-D-C-G 结构编辑草稿模型（2026-11-11，本地复审通过）**
 
 - 新增 `apps/web/src/lib/novel-story-bible-structure.ts`，全部为纯函数：
   不 fetch、不读写 DOM、不生成 nodeId / versionNo / digest / expected version；
@@ -4457,3 +4457,19 @@ scene / foreshadowing / question`。
 - 后续结构 UI 卡只消费本 helper 的 `ok / errors` 结果：表单与拖拽必须先调用
   对应操作再校验；保存仍复用 F 的完整节点集、expected version、全局保存锁与
   409 策略，不在页面层另写一套树规则。
+- Codex 独立复核 28 条定点测试、Story Bible helper 四文件 98 条回归、
+  web typecheck / lint / format / production build，全部通过；页面代码未改动，
+  无 migration。实现方全量 / E2E 报告为 web **759**、全量 **1945**、
+  六段 E2E **227**。
+
+**C1-B-D-C-H-A nodeType 与 metadata 编辑 UI（待实现）**
+
+- H-A 只把每节点 nodeType 选择器与 metadata JSON 编辑接入当前版本编辑态；
+- 页面必须调用 G 的 `changeStoryBibleStructureNodeType` /
+  `updateStoryBibleStructureNodeMetadata` 和统一 dirty，不能复制敏感键、
+  4096 bytes、主动内容或树规则；
+- metadata 文本必须解析为单个 JSON object；空文本、数组、null、标量或语法错误
+  保留作者输入并阻止保存，固定错误不回显正文；
+- 保存仍走 F 的完整 7 字段、expected version、全局保存锁和 400 / 409 / 404；
+  nodeType / metadata 输入也必须受 `savingRef` 同步守卫；
+- 新增 / 删除 / 同级移动 / 改父与拖拽留给 H-B，浏览器结构编辑 E2E 留给独立卡。

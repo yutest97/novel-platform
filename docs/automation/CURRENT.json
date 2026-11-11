@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-F-REV-01",
-  "card": "docs/tasks/C1-B-D-C-F-REV-01-save-inflight-lock.md",
+  "taskId": "C1-B-D-C-G",
+  "card": "docs/tasks/C1-B-D-C-G-structure-draft-core.md",
   "status": "passed",
-  "baseCommit": "dc1c502",
-  "traeCommit": "1aca2126c6ff48d021312fa5d60434e9d4d2d3a2",
+  "baseCommit": "bb98ed5",
+  "traeCommit": "09d15dbc616b5e458b85aaf78569392b4993d0c8",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-B-D-C-G",
-  "updatedAt": "2026-11-11T18:19:23.3955079+08:00"
+  "nextTask": "C1-B-D-C-H-A",
+  "updatedAt": "2026-11-11T19:17:06.2264855+08:00"
 }

@@ -19,8 +19,8 @@
   C1-B-D-C-A-REV-01、C1-B-D-C-B、C1-B-D-C-C-REV-01、
   C1-B-D-C-D-REV-01、C1-B-D-C-E-REV-02 本地复审通过；
   C1-B-D-C-F-REV-01 本地复审通过；
-  C1-B-D-C-G 结构编辑草稿模型本地实现完成待复审，
-  下一步结构编辑 UI / E2E（新卡）
+  C1-B-D-C-G 结构编辑草稿模型本地复审通过；
+  下一步 C1-B-D-C-H-A nodeType / metadata 编辑 UI
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1365,10 +1365,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-G 本地实现完成待复审；下一步结构编辑 UI / E2E |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-G 本地复审通过；下一步 nodeType / metadata UI |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型 / UI、E2E；F REV-01 本地复审通过，G 本地实现完成待复审 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E；F-REV-01 / G 本地复审通过，下一步 H-A |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
@@ -1376,7 +1376,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-C-E | Story Bible 只读 UI | REV-02 本地复审通过：详情与节点显式 `loading / ready / unavailable`，取消或失败不再显示为读取中或合法空数据；25 条纯单测、web 713、全量 1899 |
 | C1-B-D-C-F | Story Bible 文本编辑 UI | REV-01 本地复审通过：首次保存在途输入 / 上下文切换问题已修复，14 条原有用例保留 |
 | C1-B-D-C-F-REV-01 | 保存中编辑锁 | 本地复审通过：`isStoryBibleEditorLocked` 单一真值源 + 动作白名单，draft / 版本 / 刷新 / 返回 / 退出全部锁定且 handler 同步守卫；18 条纯单测、web 731、全量 1917 |
-| C1-B-D-C-G | Story Bible 结构编辑草稿模型 | 本地实现完成待复审：新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 纯操作、树校验、dirty 与 revision request 接线；28 条纯单测、web 759、全量 1945；不含页面/E2E |
+| C1-B-D-C-G | Story Bible 结构编辑草稿模型 | 本地复审通过：新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 纯操作、树校验、dirty 与 revision request 接线；28 条纯单测、四文件 98 条回归；web 759、全量 1945 |
+| C1-B-D-C-H-A | nodeType 与 metadata 编辑 UI | 待 Trae：当前版本每节点类型选择与 metadata JSON 编辑，复用 G 校验和 F 保存锁；不含增删 / 移动 / 改父 / E2E |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1474,8 +1475,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：复审 `C1-B-D-C-G` Story Bible 结构编辑草稿模型；
-  本地实现已完成，结构 UI 与浏览器 E2E 仍后置；
+- 当前下一步：`C1-B-D-C-H-A` Story Bible nodeType / metadata 编辑 UI；
+  只接 G 的纯策略，增删 / 移动 / 改父与浏览器 E2E 仍后置；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1579,7 +1580,9 @@ C1-B-D-C-F 卡：
 C1-B-D-C-F-REV-01 卡：
 `docs/tasks/C1-B-D-C-F-REV-01-save-inflight-lock.md`（本地复审通过）。
 C1-B-D-C-G 卡：
-`docs/tasks/C1-B-D-C-G-structure-draft-core.md`（本地实现完成待复审）。
+`docs/tasks/C1-B-D-C-G-structure-draft-core.md`（本地复审通过）。
+C1-B-D-C-H-A 卡：
+`docs/tasks/C1-B-D-C-H-A-node-type-metadata-ui.md`（待 Trae）。
 
 当前下一步：
 
@@ -1616,12 +1619,14 @@ C1-B-D-C-G 卡：
   六个 handler 用 `savingRef.current` 同步守卫；成功响应校验 seq + session 后
   只清理提交快照；18 条纯单测与 web typecheck 独立复跑通过，web 731、
   全量 1917、六段 E2E 227；
-- `C1-B-D-C-G` 本地实现完成待复审：`novel-story-bible-structure` 纯 helper，
+- `C1-B-D-C-G` 本地复审通过：`novel-story-bible-structure` 纯 helper，
   7 字段草稿、add / delete / move / reparent / changeNodeType / updateMetadata、
   树与 metadata 统一校验、dirty 与现有 revision request 接线；28 条纯单测、
-  web 759、全量 1945；错误只带 `{ code, nodeKey?, field? }`，不回显原文；
-- 下一阶段：结构编辑 UI 与独立 E2E 新卡，只消费 G 的 `ok / errors` 结果；
-  页面层不另写树规则，保存继续复用 F 的完整节点集、expected version、
+  四文件 98 条回归与 web typecheck / lint / format / build 独立通过；web 759、
+  全量 1945；错误只带 `{ code, nodeKey?, field? }`，不回显原文；
+- 下一阶段：`C1-B-D-C-H-A` 只接 nodeType / metadata UI，复用 G 的
+  `ok / errors` 与统一 dirty；新增 / 删除 / 同级移动 / 改父 / 拖拽留给 H-B，
+  E2E 单独成卡；保存继续复用 F 的完整节点集、expected version、
   全局保存锁与 409 策略；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
@@ -2212,6 +2217,12 @@ C1-B-D-C-G 完成后的当前数字：
    「错误结果不回显 title / body / metadata 原文」失败（2 failed / 28）；
    两处改动均已还原，28/28 恢复全绿。
 
+**Codex 独立复审通过（2026-11-11）**：28 条结构草稿定点测试、Story Bible
+helper 四文件 98 条回归、web typecheck / lint / format / production build 与
+whitespace check 实跑通过；六类操作、环 / 自指 / 后代检测、metadata 语义族、
+canonical dirty 与 revision request 接线成立，错误不含作者原文。全量 1945 /
+六段 E2E 227 采用实现方报告。
+
 ---
 
 ## 7. 活跃风险
@@ -2432,6 +2443,10 @@ C1-B-D-C-G 完成后的当前数字：
     返回、退出与编辑 / 保存 / 取消，八个 handler 均使用 `savingRef.current`
     同步守卫；Codex 复核未发现遗漏入口，已复审通过并关闭。后续结构增删 /
     重排由 C1-B-D-C-G 独立实现，不在本卡顺手扩大。~~
+82. （C1-B-D-C-H-A）结构草稿 helper 已就绪，但页面尚未接入 nodeType /
+    metadata 编辑器。后续 UI 必须复用 G 的 `ok / errors`、统一 dirty、metadata
+    JSON object 规则和 F 的 `savingRef` 全局锁；空文本不得静默当作 `{}`，
+    不得在页面复制敏感键 / 4096 bytes / 主动内容规则。
 
 ---
 
@@ -2678,6 +2693,10 @@ D-078 Story Bible 结构编辑继续拆分：C1-B-D-C-G 只实现不可变结构
       禁止自指 / 后代 / 环，nodeKey 创建后不可改名。页面拖拽与表单、浏览器
       E2E 留给后续独立卡，保存仍复用 F 的完整节点集、expected version、
       全局保存锁与 409 策略。
+D-079 Story Bible 结构 UI 继续拆成小卡：H-A 只接 nodeType 与 metadata JSON
+      编辑器，复用 G 的纯策略和 F 的保存锁；新增 / 删除 / 同级移动 / 改父 /
+      拖拽留给 H-B，浏览器结构编辑 E2E 单独成卡。任何页面层都不得复制树、
+      metadata 或主动内容安全规则。
 ```
 
 ---
