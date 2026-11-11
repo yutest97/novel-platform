@@ -4338,6 +4338,14 @@ scene / foreshadowing / question`。
   API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
   WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。
 
+**REV-02 Codex 本地复审通过（2026-11-11）**
+
+- 25 条纯展示 helper 测试与 web typecheck 独立复跑通过；
+- 版本详情与 nodes 均显式区分 `loading / ready / unavailable`；
+- 取消 / stale / 父刷新失败不再渲染“正在读取”或“没有节点”；
+- 0 节点固定为 unavailable，重试入口可用；
+- C1-B-D-C-E 可关闭；编辑 / 保存 UI 与浏览器 E2E 分属后续卡。
+
 **C1-B-D-C-E-REV-02 下游不可用态（2026-11-11，本地实现待复审）**
 
 - 新增 `StoryBibleContentState = 'loading' | 'ready' | 'unavailable'`；
