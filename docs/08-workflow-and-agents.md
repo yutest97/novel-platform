@@ -4532,3 +4532,17 @@ scene / foreshadowing / question`。
   ② 删除 `METADATA_TEXT_MISSING` → map 缺项用例失败；两处均已还原，23/23 全绿；
 - **未做**：浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B 增删 / 移动 /
   改父、API / service / DB 改动、新 migration。
+
+**C1-B-D-C-H-A-REV-01 首次 Codex 复审不通过（2026-11-11）**
+
+- `ReadonlyMap`、原型同名 nodeKey、`METADATA_TEXT_MISSING` 与 merged dirty
+  均正确；23 条 helper 测试、web typecheck / lint / format 通过；
+- 但保存按钮当前只判断 `!draftDirty || editLocked`。非法 metadata 文本会让
+  merged dirty 为 true，按钮由此重新可点击；`handleSave` 虽会复检并阻止请求，
+  仍违反 H-A “非法文本禁用保存”的验收；
+- dirty 与 submit 是两个概念：dirty 决定取消 / 离页 / 草稿变更提示，submit
+  gate 还必须要求 `metadataErrors.length === 0`；
+- 发 `C1-B-D-C-H-A-REV-02`：新增
+  `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`，
+  页面保存按钮只消费该 helper，并补 clean / dirty / metadata error / saving
+  四种准入测试；不进入 H-B。

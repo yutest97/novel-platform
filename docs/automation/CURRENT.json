@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-A-REV-01",
-  "card": "docs/tasks/C1-B-D-C-H-A-REV-01-metadata-dirty-and-key-safety.md",
-  "status": "ready_for_review",
-  "baseCommit": "93f6b85",
-  "traeCommit": "dcf39de",
+  "taskId": "C1-B-D-C-H-A-REV-02",
+  "card": "docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md",
+  "status": "ready_for_trae",
+  "baseCommit": "dcf39de",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 2,
+  "attempt": 3,
   "nextTask": null,
-  "updatedAt": "2026-11-11T21:40:30.5623609+08:00"
+  "updatedAt": "2026-11-11T22:22:19.5172183+08:00"
 }
