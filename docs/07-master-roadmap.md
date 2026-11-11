@@ -79,18 +79,19 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-E REV-01 本地实现待复审 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-E REV-01 复审不通过；REV-02 待修复 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
-| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读/编辑 UI、E2E；不把后端、API、界面塞进同一卡 | A / B / C-REV-01 / D-REV-01 本地复审通过；E 只读 UI REV-01 本地实现待复审 |
+| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读/编辑 UI、E2E；不把后端、API、界面塞进同一卡 | A / B / C-REV-01 / D-REV-01 本地复审通过；E 只读 UI REV-02 待修复 |
 | **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | REV-01 本地复审通过 |
 | **C1-B-D-C-B** | Story Bible 只读 HTTP API | 当前 / 历史 manifest 与 nodes 的白名单 GET；不接 revision POST/UI | 本地复审通过 |
 | **C1-B-D-C-C** | Story Bible 写入 HTTP API | Work 级 revision POST、严格请求体、201/200/409 与并发；不接 UI | REV-01 本地复审通过 |
 | **C1-B-D-C-C-REV-01** | 请求体字符 / 字节上限修复 | 分离 32MiB 字符上限与 96MiB wire-byte 上限、严格 Content-Length；CJK 正反例 | 本地复审通过 |
 | **C1-B-D-C-D** | Story Bible web client | 严格 manifest / version / nodes / revision DTO、fetch 与请求构造；不含 UI/E2E | REV-01 本地复审通过 |
 | **C1-B-D-C-D-REV-01** | client 契约边界与 canonical text | nodes / nodeCount 1..1000、request key/text 与 service 一致；不含 UI | 本地复审通过 |
-| **C1-B-D-C-E** | Story Bible 只读 UI | Work 级当前 / 历史 manifest 与节点查看、版本切换、纯文本展示；不含编辑/E2E | 首次复审不通过；REV-01 本地实现待复审（19 条纯单测；web 707 / 全量 1893） |
-| **C1-B-D-C-E-REV-01** | 只读 UI 刷新状态修复 | 下游 abort 后 loading 归零、版本列表 loading 状态；不含编辑/E2E | 本地实现待复审 |
+| **C1-B-D-C-E** | Story Bible 只读 UI | Work 级当前 / 历史 manifest 与节点查看、版本切换、纯文本展示；不含编辑/E2E | 首次复审不通过；REV-01 复审不通过，REV-02 待修复 |
+| **C1-B-D-C-E-REV-01** | 只读 UI 刷新状态修复 | 下游 abort 后 loading 归零、版本列表 loading 状态；不含编辑/E2E | 复审不通过 |
+| **C1-B-D-C-E-REV-02** | 下游不可用态渲染修复 | 取消/失败不得渲染成正在读取或合法空数据；不含编辑/E2E | 待修复 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -257,3 +258,4 @@
 | 2026-11-11 | C1-B-D-C-E 本地实现完成待复审：Work 页入口 + `/works/[id]/story-bible` 只读页，复用 4 个严格 DTO fetch；manifest / versions / selected manifest / nodes 四路序号 + AbortController 隔离；404 信息态、版本列表局部降级、节点服务端顺序、纯文本 / metadata 展示；无编辑 / 保存 / diff / 恢复 / 自动 revision。14 条纯单测，web 702 / 全量 1888 / 六段 E2E 227；无 migration，空库 24 / 33 / 35 / 101；两项灵敏度（stale 与 404）均被捕获。下一步复审后再做编辑 UI 与独立 E2E |
 | 2026-11-11 | C1-B-D-C-E 首次本地复审不通过：14 条展示策略用例与 web typecheck 成立，主只读边界成立；但刷新 manifest 会 abort 下游请求却不结束 versions / selected manifest / nodes loading，刷新请求失败时可能永久停在“正在读取”；版本列表加载期间同时显示“正在读取版本列表”和“暂无历史版本”。发 REV-01，编辑 UI / E2E 暂缓 |
 | 2026-11-11 | C1-B-D-C-E-REV-01 本地实现完成待复审：`invalidateStoryBibleDownstreamRequests` 在 manifest 刷新 abort 下游后立即把三路 loading 置 false 并清局部错误（abort 不显示为失败、不丢已展示数据）；版本列表状态显式包含 `loading`，页面只消费 `loading → unavailable → empty → ready`，不再与“暂无历史版本”并存。测试 14 → 19；web 707、全量 1893、六段 E2E 227、空库 24 / 33 / 35 / 101；两项灵敏度分别捕获“保留原 loading”和“忽略 loading 参数”。编辑 UI / E2E 仍后置 |
+| 2026-11-11 | C1-B-D-C-E-REV-01 本地复审不通过：19 条 helper 用例与 web typecheck 通过，loading state 本身已修复；但页面仍用“数据为空”推断展示态。历史版本请求被刷新取消后，`activeVersion=null` 仍显示“正在读取版本信息/来源”；nodes 为空仍显示“该版本没有节点”，把取消/不可用误报为 loading 或合法空数据。发 REV-02，UI / E2E 暂缓 |

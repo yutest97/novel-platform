@@ -4303,6 +4303,18 @@ scene / foreshadowing / question`。
   `loading / ready / empty / unavailable` 做成单一版本列表状态；编辑 UI /
   E2E 暂缓。
 
+**REV-01 复审不通过（2026-11-11）**
+
+- 19 条 helper 用例与 web typecheck 通过，`loading / empty / unavailable`
+  状态函数本身成立；
+- 但页面仍用“activeVersion === null”直接渲染“正在读取版本信息/来源”；
+  历史版本请求被刷新取消且 manifest 刷新失败时，loading 已为 false，
+  文案却仍像在读取；
+- 节点区仍用“`!nodesLoading && nodes.length === 0`”渲染“该版本没有节点”；
+  刷新取消历史 nodes 后会误报为合法空数据；
+- 发 `C1-B-D-C-E-REV-02`：为版本详情与 nodes 建显式 `loading / ready /
+  unavailable` 展示状态，禁止由数据为空推断 loading / empty；UI / E2E 暂缓。
+
 **C1-B-D-C-E-REV-01 刷新 loading 与版本列表状态（2026-11-11，本地实现待复审）**
 
 - 新增 `invalidateStoryBibleDownstreamRequests(state)`：`loadManifest()` 在
