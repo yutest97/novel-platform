@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-H-A-REV-01",
   "card": "docs/tasks/C1-B-D-C-H-A-REV-01-metadata-dirty-and-key-safety.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "93f6b85",
-  "traeCommit": null,
+  "traeCommit": "dcf39de",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-11T20:44:22.0361923+08:00"
+  "updatedAt": "2026-11-11T21:40:30.5623609+08:00"
 }
