@@ -4302,3 +4302,26 @@ scene / foreshadowing / question`。
 - 发 `C1-B-D-C-E-REV-01`：下游失效时统一结束 loading，并把
   `loading / ready / empty / unavailable` 做成单一版本列表状态；编辑 UI /
   E2E 暂缓。
+
+**C1-B-D-C-E-REV-01 刷新 loading 与版本列表状态（2026-11-11，本地实现待复审）**
+
+- 新增 `invalidateStoryBibleDownstreamRequests(state)`：`loadManifest()` 在
+  abort 三个下游请求并递增序号后立即应用，把 `versionsLoading /
+  selectedManifestLoading / nodesLoading` 置 false，并清空 `versionsFailed /
+  selectedManifestError / nodesError`；abort 不显示为失败，不清除已展示的旧
+  版本 / 节点，404 分支才显式清空数据；
+- 六个下游 loading / error 字段合并为 `StoryBibleDownstreamState`，页面统一用
+  函数式 `setDownstream` 更新；四路序号 / AbortController 语义未变；
+- `StoryBibleVersionsState` 增加 `loading`：`storyBibleVersionsState(count,
+  failed, loading)` 按 `loading → unavailable → empty → ready` 判定；页面只
+  消费单一状态，加载中只显示“正在读取版本列表…”，不再与“暂无历史版本”并存；
+- 测试 14 → **19**，新增下游失效归零 / 清失败、manifest 刷新失败后无 loading
+  或失败态、纯函数、loading 优先 empty、unavailable 优先 empty、ready 边界；
+- 灵敏度：① 失效保留原 loading → 2 条失效用例失败；② 状态忽略 loading 参数
+  → 3 条 loading / ready 用例失败；恢复后 19/19；
+- web **707**、全量 **1893**、workflow **868**；六段 E2E **227**；空库仍
+  24 / 33 / 35 / 101；`format:check` / `lint` / `typecheck` / `build` /
+  whitespace check 通过；
+- 未做：编辑 / 保存 / revision POST、版本 diff / 撤销 / 恢复、浏览器 E2E、
+  API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
+  WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。

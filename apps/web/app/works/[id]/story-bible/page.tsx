@@ -27,6 +27,7 @@ import {
 import {
   STORY_BIBLE_READ_ONLY_NOTICE,
   formatStoryBibleMetadata,
+  invalidateStoryBibleDownstreamRequests,
   isStaleStoryBibleResponse,
   isStoryBibleMissingError,
   storyBibleDigestPrefix,
@@ -39,6 +40,7 @@ import {
   storyBibleVersionText,
   storyBibleVersionsNotice,
   storyBibleVersionsState,
+  type StoryBibleDownstreamState,
 } from '@/lib/novel-story-bible-view';
 import { handleSessionError } from '@/lib/session-errors';
 import { logoutAndRedirect, useRequireSession } from '@/lib/use-session';
@@ -57,17 +59,28 @@ export default function StoryBiblePage(): React.ReactElement {
   const [missing, setMissing] = useState(false);
 
   const [versions, setVersions] = useState<readonly StoryBibleVersion[]>([]);
-  const [versionsLoading, setVersionsLoading] = useState(true);
-  const [versionsFailed, setVersionsFailed] = useState(false);
 
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [selectedManifest, setSelectedManifest] = useState<StoryBibleVersion | null>(null);
-  const [selectedManifestLoading, setSelectedManifestLoading] = useState(false);
-  const [selectedManifestError, setSelectedManifestError] = useState('');
 
   const [nodes, setNodes] = useState<readonly StoryBibleNode[]>([]);
-  const [nodesLoading, setNodesLoading] = useState(false);
-  const [nodesError, setNodesError] = useState('');
+
+  const [downstream, setDownstream] = useState<StoryBibleDownstreamState>({
+    versionsLoading: true,
+    selectedManifestLoading: false,
+    nodesLoading: false,
+    versionsFailed: false,
+    selectedManifestError: '',
+    nodesError: '',
+  });
+  const {
+    versionsLoading,
+    selectedManifestLoading,
+    nodesLoading,
+    versionsFailed,
+    selectedManifestError,
+    nodesError,
+  } = downstream;
 
   const manifestSeqRef = useRef(0);
   const versionsSeqRef = useRef(0);
@@ -86,8 +99,11 @@ export default function StoryBiblePage(): React.ReactElement {
       const controller = new AbortController();
       nodesControllerRef.current = controller;
       setNodes([]);
-      setNodesError('');
-      setNodesLoading(true);
+      setDownstream((previous) => ({
+        ...previous,
+        nodesLoading: true,
+        nodesError: '',
+      }));
       try {
         const result = await fetchStoryBibleNodes(workId, versionNo, {
           signal: controller.signal,
@@ -103,10 +119,13 @@ export default function StoryBiblePage(): React.ReactElement {
         if (handleSessionError(caught, router)) {
           return;
         }
-        setNodesError(messageOf(caught));
+        setDownstream((previous) => ({
+          ...previous,
+          nodesError: messageOf(caught),
+        }));
       } finally {
         if (!isStaleStoryBibleResponse(seq, nodesSeqRef.current)) {
-          setNodesLoading(false);
+          setDownstream((previous) => ({ ...previous, nodesLoading: false }));
         }
       }
     },
@@ -121,8 +140,11 @@ export default function StoryBiblePage(): React.ReactElement {
       const controller = new AbortController();
       selectedControllerRef.current = controller;
       setSelectedManifest(null);
-      setSelectedManifestError('');
-      setSelectedManifestLoading(true);
+      setDownstream((previous) => ({
+        ...previous,
+        selectedManifestLoading: true,
+        selectedManifestError: '',
+      }));
       try {
         const version = await fetchStoryBibleVersion(workId, versionNo, {
           signal: controller.signal,
@@ -138,10 +160,13 @@ export default function StoryBiblePage(): React.ReactElement {
         if (handleSessionError(caught, router)) {
           return;
         }
-        setSelectedManifestError(messageOf(caught));
+        setDownstream((previous) => ({
+          ...previous,
+          selectedManifestError: messageOf(caught),
+        }));
       } finally {
         if (!isStaleStoryBibleResponse(seq, selectedSeqRef.current)) {
-          setSelectedManifestLoading(false);
+          setDownstream((previous) => ({ ...previous, selectedManifestLoading: false }));
         }
       }
     },
@@ -154,14 +179,18 @@ export default function StoryBiblePage(): React.ReactElement {
     versionsControllerRef.current?.abort();
     const controller = new AbortController();
     versionsControllerRef.current = controller;
-    setVersionsLoading(true);
+    setDownstream((previous) => ({
+      ...previous,
+      versionsLoading: true,
+      versionsFailed: false,
+    }));
     try {
       const list = await fetchStoryBibleVersions(workId, { signal: controller.signal });
       if (isStaleStoryBibleResponse(seq, versionsSeqRef.current)) {
         return;
       }
       setVersions(list);
-      setVersionsFailed(false);
+      setDownstream((previous) => ({ ...previous, versionsFailed: false }));
     } catch (caught) {
       if (isStaleStoryBibleResponse(seq, versionsSeqRef.current)) {
         return;
@@ -170,10 +199,10 @@ export default function StoryBiblePage(): React.ReactElement {
         return;
       }
       setVersions([]);
-      setVersionsFailed(true);
+      setDownstream((previous) => ({ ...previous, versionsFailed: true }));
     } finally {
       if (!isStaleStoryBibleResponse(seq, versionsSeqRef.current)) {
-        setVersionsLoading(false);
+        setDownstream((previous) => ({ ...previous, versionsLoading: false }));
       }
     }
   }, [workId, router]);
@@ -191,6 +220,9 @@ export default function StoryBiblePage(): React.ReactElement {
     selectedControllerRef.current?.abort();
     nodesSeqRef.current += 1;
     nodesControllerRef.current?.abort();
+    // abort 不是失败：三路 loading 立即归零并清掉局部错误，避免旧请求 finally 被
+    // stale 跳过后留下永久 spinner；已展示的数据保留，仅 404 分支显式清空。
+    setDownstream((previous) => invalidateStoryBibleDownstreamRequests(previous));
     setManifestLoading(true);
     setManifestError('');
     try {
@@ -202,8 +234,11 @@ export default function StoryBiblePage(): React.ReactElement {
       setMissing(false);
       setSelectedVersion(detail.currentVersion);
       setSelectedManifest(detail.version);
-      setSelectedManifestError('');
-      setSelectedManifestLoading(false);
+      setDownstream((previous) => ({
+        ...previous,
+        selectedManifestLoading: false,
+        selectedManifestError: '',
+      }));
       void refreshSession();
       void loadVersions();
       void loadNodes(detail.currentVersion);
@@ -220,9 +255,8 @@ export default function StoryBiblePage(): React.ReactElement {
         setSelectedVersion(null);
         setSelectedManifest(null);
         setNodes([]);
-        setNodesError('');
         setVersions([]);
-        setVersionsFailed(false);
+        setDownstream((previous) => invalidateStoryBibleDownstreamRequests(previous));
         return;
       }
       setManifestError(messageOf(caught));
@@ -267,7 +301,7 @@ export default function StoryBiblePage(): React.ReactElement {
     void loadManifest();
   };
 
-  const versionsState = storyBibleVersionsState(versions.length, versionsFailed);
+  const versionsState = storyBibleVersionsState(versions.length, versionsFailed, versionsLoading);
   const versionOptions =
     versions.length > 0
       ? versions.map((version) => version.versionNo)
@@ -444,11 +478,6 @@ export default function StoryBiblePage(): React.ReactElement {
                 </select>
               </label>
             )}
-            {versionsLoading ? (
-              <p className="hint" role="status">
-                正在读取版本列表…
-              </p>
-            ) : null}
             {versionsState === 'ready' ? (
               <p className="hint">
                 {storyBibleVersionText(manifest.currentVersion, manifest.currentVersion)}
@@ -456,13 +485,14 @@ export default function StoryBiblePage(): React.ReactElement {
               </p>
             ) : (
               <p
-                className={versionsFailed ? 'alert alert--error' : 'hint'}
+                className={versionsState === 'unavailable' ? 'alert alert--error' : 'hint'}
+                role={versionsState === 'loading' ? 'status' : undefined}
                 data-testid="story-bible-versions-notice"
               >
                 {storyBibleVersionsNotice(versionsState)}
               </p>
             )}
-            {versionsFailed ? (
+            {versionsState === 'unavailable' ? (
               <button type="button" className="btn-secondary" onClick={() => void loadVersions()}>
                 重试版本列表
               </button>

@@ -95,10 +95,17 @@ export function storyBibleNodeGroupLabel(nodeType: StoryBibleNodeType): string {
   return STORY_BIBLE_NODE_GROUP_LABELS[STORY_BIBLE_NODE_GROUPS[nodeType]];
 }
 
-/** 版本列表为空 / 读取失败时的局部状态。 */
-export type StoryBibleVersionsState = 'ready' | 'empty' | 'unavailable';
+/** 版本列表为空 / 读取中 / 读取失败时的局部状态。 */
+export type StoryBibleVersionsState = 'loading' | 'ready' | 'empty' | 'unavailable';
 
-export function storyBibleVersionsState(count: number, failed: boolean): StoryBibleVersionsState {
+export function storyBibleVersionsState(
+  count: number,
+  failed: boolean,
+  loading: boolean,
+): StoryBibleVersionsState {
+  if (loading) {
+    return 'loading';
+  }
   if (failed) {
     return 'unavailable';
   }
@@ -107,6 +114,8 @@ export function storyBibleVersionsState(count: number, failed: boolean): StoryBi
 
 export function storyBibleVersionsNotice(state: StoryBibleVersionsState): string {
   switch (state) {
+    case 'loading':
+      return '正在读取版本列表…';
     case 'ready':
       return '';
     case 'empty':
@@ -114,6 +123,36 @@ export function storyBibleVersionsNotice(state: StoryBibleVersionsState): string
     case 'unavailable':
       return '版本历史暂不可用；当前版本仍可查看。';
   }
+}
+
+/** 下游请求（版本列表 / 选中版本 / 节点）的 loading 与局部失败状态。 */
+export interface StoryBibleDownstreamState {
+  readonly versionsLoading: boolean;
+  readonly selectedManifestLoading: boolean;
+  readonly nodesLoading: boolean;
+  readonly versionsFailed: boolean;
+  readonly selectedManifestError: string;
+  readonly nodesError: string;
+}
+
+/**
+ * 刷新 manifest 前作废下游请求：三个 loading 立即归零、局部错误清空。
+ *
+ * abort 不是失败，因此不能保留 `versionsFailed` / error 文案；已展示的
+ * manifest / nodes 数据由页面决定是否清除（404 分支才清空）。
+ */
+export function invalidateStoryBibleDownstreamRequests(
+  state: StoryBibleDownstreamState,
+): StoryBibleDownstreamState {
+  return {
+    ...state,
+    versionsLoading: false,
+    selectedManifestLoading: false,
+    nodesLoading: false,
+    versionsFailed: false,
+    selectedManifestError: '',
+    nodesError: '',
+  };
 }
 
 /** 版本标签：当前版本必须与历史版本可区分。 */

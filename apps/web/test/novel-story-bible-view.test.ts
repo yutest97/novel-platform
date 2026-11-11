@@ -17,6 +17,7 @@ import {
   STORY_BIBLE_SOURCE_ORDER,
   canEditStoryBible,
   formatStoryBibleMetadata,
+  invalidateStoryBibleDownstreamRequests,
   isStaleStoryBibleResponse,
   isStoryBibleMissingError,
   storyBibleArtifactShortId,
@@ -33,6 +34,7 @@ import {
   storyBibleVersionText,
   storyBibleVersionsNotice,
   storyBibleVersionsState,
+  type StoryBibleDownstreamState,
 } from '../src/lib/novel-story-bible-view.js';
 
 const ALL_NODE_TYPES: readonly StoryBibleNodeType[] = [
@@ -170,13 +172,65 @@ describe('stale 响应判定', () => {
 });
 
 describe('版本列表局部状态', () => {
-  it('空列表与读取失败各自有固定文案', () => {
-    expect(storyBibleVersionsState(0, false)).toBe('empty');
-    expect(storyBibleVersionsState(2, false)).toBe('ready');
-    expect(storyBibleVersionsState(2, true)).toBe('unavailable');
+  it('读取中 / 失败 / 空 / 就绪 各自有固定文案', () => {
+    expect(storyBibleVersionsState(0, false, false)).toBe('empty');
+    expect(storyBibleVersionsState(2, false, false)).toBe('ready');
+    expect(storyBibleVersionsState(2, true, false)).toBe('unavailable');
+    expect(storyBibleVersionsState(0, false, true)).toBe('loading');
     expect(storyBibleVersionsNotice('ready')).toBe('');
+    expect(storyBibleVersionsNotice('loading')).toBe('正在读取版本列表…');
     expect(storyBibleVersionsNotice('empty')).toBe('暂无历史版本。');
     expect(storyBibleVersionsNotice('unavailable')).toBe('版本历史暂不可用；当前版本仍可查看。');
+  });
+
+  it('loading 优先于 empty，unavailable 优先于 empty', () => {
+    expect(storyBibleVersionsState(0, false, true)).toBe('loading');
+    expect(storyBibleVersionsState(0, true, false)).toBe('unavailable');
+    expect(storyBibleVersionsState(0, true, true)).toBe('loading');
+    expect(storyBibleVersionsState(3, false, true)).not.toBe('ready');
+  });
+
+  it('只有非 loading、非失败且 count > 0 才是 ready', () => {
+    expect(storyBibleVersionsState(1, false, false)).toBe('ready');
+    expect(storyBibleVersionsState(0, false, false)).not.toBe('ready');
+    expect(storyBibleVersionsState(3, true, false)).not.toBe('ready');
+    expect(storyBibleVersionsState(3, false, true)).not.toBe('ready');
+  });
+});
+
+describe('刷新时下游请求失效', () => {
+  const dirty: StoryBibleDownstreamState = {
+    versionsLoading: true,
+    selectedManifestLoading: true,
+    nodesLoading: true,
+    versionsFailed: true,
+    selectedManifestError: '版本读取失败',
+    nodesError: '节点读取失败',
+  };
+
+  it('三个 loading 立即归零，并清空局部失败与错误文案', () => {
+    const next = invalidateStoryBibleDownstreamRequests(dirty);
+    expect(next.versionsLoading).toBe(false);
+    expect(next.selectedManifestLoading).toBe(false);
+    expect(next.nodesLoading).toBe(false);
+    expect(next.versionsFailed).toBe(false);
+    expect(next.selectedManifestError).toBe('');
+    expect(next.nodesError).toBe('');
+  });
+
+  it('manifest 刷新失败后下游不会停留在 loading 或失败态', () => {
+    const next = invalidateStoryBibleDownstreamRequests(dirty);
+    expect(storyBibleVersionsState(0, next.versionsFailed, next.versionsLoading)).toBe('empty');
+    expect(next.selectedManifestLoading).toBe(false);
+    expect(next.nodesLoading).toBe(false);
+  });
+
+  it('是纯函数：返回新对象且不修改传入状态', () => {
+    const next = invalidateStoryBibleDownstreamRequests(dirty);
+    expect(next).not.toBe(dirty);
+    expect(dirty.versionsLoading).toBe(true);
+    expect(dirty.versionsFailed).toBe(true);
+    expect(dirty.nodesError).toBe('节点读取失败');
   });
 });
 
