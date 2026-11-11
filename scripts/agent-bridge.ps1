@@ -105,7 +105,6 @@ function Invoke-Trae {
   }
 
   $State.status = 'trae_working'
-  Write-State $State
   $prompt = @"
 执行当前任务。
 读取仓库根目录的 AGENTS.md、docs/09-project-memory.md、docs/07-master-roadmap.md、
@@ -121,6 +120,7 @@ docs/automation/CURRENT.json 和任务卡：$($State.card)
     Write-Host "Trae prompt:`n$prompt"
     return
   }
+  Write-State $State
   Push-Location $RepoRoot
   try {
     & $TraeCli chat -m agent -a $cardPath $prompt
@@ -138,10 +138,6 @@ function Invoke-Review {
   if ($null -eq $taskCommit) {
     throw "在 $($State.baseCommit)..HEAD 中找不到包含 taskId $($State.taskId) 的实现提交"
   }
-  $State.traeCommit = $taskCommit
-  $State.status = 'codex_reviewing'
-  $State.reviewCommit = $taskCommit
-  Write-State $State
 
   $prompt = @"
 你是 Codex 复审者，不是实现者。
@@ -165,6 +161,10 @@ $($State.baseCommit) 到 Trae 实现提交 $taskCommit 的真实提交、测试�
     Write-Host "Codex prompt:`n$prompt"
     return
   }
+  $State.traeCommit = $taskCommit
+  $State.status = 'codex_reviewing'
+  $State.reviewCommit = $taskCommit
+  Write-State $State
   & $CodexCli exec -C $RepoRoot -s workspace-write -a never $prompt
 }
 
