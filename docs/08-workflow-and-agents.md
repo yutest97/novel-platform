@@ -4508,3 +4508,27 @@ scene / foreshadowing / question`。
   `structureDirty || metadataErrors.length > 0`，使非法输入参与取消 / 离页
   确认；metadata 文本集合改为 `ReadonlyMap<string, string>`，缺失节点返回
   `METADATA_TEXT_MISSING`。不进入 H-B。
+
+**C1-B-D-C-H-A-REV-01 本地实现（2026-11-11，待复审）**
+
+- 新增纯 helper `isStoryBibleStructureEditorDirty(structureDirty, metadataErrors)`：
+  结构 semantic dirty 或任一 metadata 文本错误即 dirty；页面取消确认、
+  `beforeunload`、保存按钮统一使用该 merged dirty，非法 metadata 输入不再被
+  无提示丢弃；
+- metadata 文本集合由普通 `Record` 改为 `ReadonlyMap<string, string>`：
+  `buildStoryBibleMetadataTexts` 返回 `Map`，页面更新用 `new Map(previous)` +
+  `set`，读取用 `get`，`validateStoryBibleMetadataTexts` 接收 `ReadonlyMap`；
+  `__proto__` / `constructor` / `toString` / `hasOwnProperty` 等 nodeKey 均可
+  安全 build、更新与复检；
+- map 缺少 draft 节点时返回稳定 `METADATA_TEXT_MISSING`（固定文案），不再
+  `continue` 静默跳过；
+- 仅 JSON 空白变化且对象相同、无错误时 merged dirty 仍为 false；
+- 测试新增 5 条（合计 **23** 条纯单测）：Map 初始态、四个原型同名 key、
+  空文本 / 语法错误 / G 拒绝的 merged dirty、空白变化不 dirty、map 缺项报错；
+- 回归：web **782**（777 + 5）、全量 **1968**、六段 E2E **227**、空库
+  24 / 33 / 35 / 101；`typecheck` / `lint` / `format:check` / `build` /
+  whitespace check 通过；无 migration；
+- 灵敏度：① merged dirty 忽略 `metadataErrors` → 2 条 merged dirty 用例失败；
+  ② 删除 `METADATA_TEXT_MISSING` → map 缺项用例失败；两处均已还原，23/23 全绿；
+- **未做**：浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B 增删 / 移动 /
+  改父、API / service / DB 改动、新 migration。

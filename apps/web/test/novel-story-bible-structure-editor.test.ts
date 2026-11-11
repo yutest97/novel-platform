@@ -12,6 +12,7 @@ import {
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
   formatStoryBibleMetadataText,
+  isStoryBibleStructureEditorDirty,
   parseStoryBibleMetadataText,
   storyBibleStructureErrorMessage,
   validateStoryBibleMetadataTexts,
@@ -133,12 +134,15 @@ describe('metadata 文本格式化', () => {
     expect(formatStoryBibleMetadataText({})).toBe('{}');
   });
 
-  it('buildStoryBibleMetadataTexts 为每个节点生成可解析文本', () => {
+  it('buildStoryBibleMetadataTexts 返回 Map，每个节点都能取到可解析文本', () => {
     const draft = baseDraft();
     const texts = buildStoryBibleMetadataTexts(draft);
-    expect(Object.keys(texts).sort()).toEqual(['child', 'root']);
+    expect(texts).toBeInstanceOf(Map);
+    expect([...texts.keys()].sort()).toEqual(['child', 'root']);
     for (const nodeKey of ['root', 'child']) {
-      const parsed = parseStoryBibleMetadataText(texts[nodeKey] ?? '');
+      const text = texts.get(nodeKey);
+      expect(typeof text).toBe('string');
+      const parsed = parseStoryBibleMetadataText(text ?? '');
       expect(parsed.ok).toBe(true);
     }
   });
@@ -293,15 +297,116 @@ describe('保存前 metadata 文本复检', () => {
     const texts = buildStoryBibleMetadataTexts(draft);
     expect(validateStoryBibleMetadataTexts(draft, texts)).toEqual([]);
 
-    const empty = validateStoryBibleMetadataTexts(draft, { ...texts, child: '   ' });
+    const emptyTexts = new Map(texts);
+    emptyTexts.set('child', '   ');
+    const empty = validateStoryBibleMetadataTexts(draft, emptyTexts);
     expect(empty.map((error) => error.code)).toEqual(['METADATA_TEXT_EMPTY']);
     expect(empty[0]?.nodeKey).toBe('child');
 
-    const sensitive = validateStoryBibleMetadataTexts(draft, {
-      ...texts,
-      child: '{"password":"hunter2"}',
-    });
+    const sensitiveTexts = new Map(texts);
+    sensitiveTexts.set('child', '{"password":"hunter2"}');
+    const sensitive = validateStoryBibleMetadataTexts(draft, sensitiveTexts);
     expect(sensitive.map((error) => error.code)).toEqual(['METADATA_KEY']);
+  });
+});
+
+describe('metadata 文本 Map 原型安全', () => {
+  it('__proto__ / constructor / toString / hasOwnProperty 均可 build、更新与复检', () => {
+    const keys = ['__proto__', 'constructor', 'toString', 'hasOwnProperty'];
+    const draft = keys.map((nodeKey, index) => node({ nodeKey, ordinal: index }));
+    const texts = buildStoryBibleMetadataTexts(draft);
+    expect(texts).toBeInstanceOf(Map);
+    for (const nodeKey of keys) {
+      expect(typeof texts.get(nodeKey)).toBe('string');
+    }
+
+    const updated = expectOk(
+      applyStoryBibleNodeMetadataTextChange(draft, '__proto__', '{"safe":"value"}'),
+    );
+    expect(byKey(updated, '__proto__').metadata).toEqual({ safe: 'value' });
+
+    const updatedTexts = buildStoryBibleMetadataTexts(updated);
+    expect([...updatedTexts.keys()]).toEqual(keys);
+    expect(updatedTexts.get('__proto__')).toBe(formatStoryBibleMetadataText({ safe: 'value' }));
+    expect(validateStoryBibleMetadataTexts(updated, updatedTexts)).toEqual([]);
+
+    const edited = new Map(updatedTexts);
+    edited.set('constructor', '{"x":1}');
+    expect(validateStoryBibleMetadataTexts(updated, edited)).toEqual([]);
+  });
+});
+
+describe('merged dirty', () => {
+  it('合法 metadata 改成空文本：结构不 dirty，editor merged dirty 为 true', () => {
+    const currentNodes = baseDraft().map(serverNode);
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    const texts = new Map(buildStoryBibleMetadataTexts(draft));
+    texts.set('child', '');
+    const metadataErrors = validateStoryBibleMetadataTexts(draft, texts);
+    const structureDirty = isStoryBibleStructureDraftDirty(draft, currentNodes);
+    expect(structureDirty).toBe(false);
+    expect(isStoryBibleStructureEditorDirty(structureDirty, metadataErrors)).toBe(true);
+    expect(isStoryBibleStructureEditorDirty(true, [])).toBe(true);
+  });
+
+  it('语法错误与 G 拒绝的 metadata 同样 merged dirty', () => {
+    const currentNodes = baseDraft().map(serverNode);
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    const texts = new Map(buildStoryBibleMetadataTexts(draft));
+    texts.set('child', '{bad');
+    const syntaxErrors = validateStoryBibleMetadataTexts(draft, texts);
+    expect(syntaxErrors.map((error) => error.code)).toEqual(['METADATA_TEXT_SYNTAX']);
+    expect(
+      isStoryBibleStructureEditorDirty(
+        isStoryBibleStructureDraftDirty(draft, currentNodes),
+        syntaxErrors,
+      ),
+    ).toBe(true);
+
+    const rejectedTexts = new Map(buildStoryBibleMetadataTexts(draft));
+    rejectedTexts.set('child', '{"token":"x"}');
+    const rejectedErrors = validateStoryBibleMetadataTexts(draft, rejectedTexts);
+    expect(rejectedErrors.map((error) => error.code)).toEqual(['METADATA_KEY']);
+    expect(isStoryBibleStructureEditorDirty(false, rejectedErrors)).toBe(true);
+  });
+
+  it('仅 JSON 空白变化且对象相同、无错误时 merged dirty 仍为 false', () => {
+    const currentNodes = baseDraft().map(serverNode);
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    const texts = new Map(buildStoryBibleMetadataTexts(draft));
+    texts.set('child', `\n${JSON.stringify({ tag: 'origin' }, null, 4)}\n`);
+    const metadataErrors = validateStoryBibleMetadataTexts(draft, texts);
+    expect(metadataErrors).toEqual([]);
+    expect(
+      isStoryBibleStructureEditorDirty(
+        isStoryBibleStructureDraftDirty(draft, currentNodes),
+        metadataErrors,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('metadata 文本缺项', () => {
+  it('map 缺少 draft 节点时返回 METADATA_TEXT_MISSING，不静默跳过', () => {
+    const draft = baseDraft();
+    const texts = new Map(buildStoryBibleMetadataTexts(draft));
+    texts.delete('child');
+    const errors = validateStoryBibleMetadataTexts(draft, texts);
+    expect(errors).toEqual([
+      {
+        code: 'METADATA_TEXT_MISSING',
+        nodeKey: 'child',
+        field: 'metadataText',
+        message: '缺少 Metadata 文本，请重新进入编辑。',
+      },
+    ]);
+
+    const allMissing = validateStoryBibleMetadataTexts(draft, new Map());
+    expect(allMissing.map((error) => error.code)).toEqual([
+      'METADATA_TEXT_MISSING',
+      'METADATA_TEXT_MISSING',
+    ]);
+    expect(allMissing.map((error) => error.nodeKey)).toEqual(['root', 'child']);
   });
 });
 

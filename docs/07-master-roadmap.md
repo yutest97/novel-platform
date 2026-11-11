@@ -79,10 +79,10 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-G 本地复审通过；H-A 首次复审不通过，REV-01 待修复 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-G 本地复审通过；H-A REV-01 本地实现待复审 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
-| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E | A / B / C / D / E / F-REV-01 / G 本地复审通过；H-A REV-01 待修复 |
+| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E | A / B / C / D / E / F-REV-01 / G 本地复审通过；H-A REV-01 本地实现待复审 |
 | **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | REV-01 本地复审通过 |
 | **C1-B-D-C-B** | Story Bible 只读 HTTP API | 当前 / 历史 manifest 与 nodes 的白名单 GET；不接 revision POST/UI | 本地复审通过 |
 | **C1-B-D-C-C** | Story Bible 写入 HTTP API | Work 级 revision POST、严格请求体、201/200/409 与并发；不接 UI | REV-01 本地复审通过 |
@@ -95,8 +95,8 @@
 | **C1-B-D-C-F** | Story Bible 文本编辑 UI | 当前版本 title/body 编辑、dirty、保存 201/200、409 冲突保留草稿；不含结构编辑/E2E | REV-01 本地复审通过 |
 | **C1-B-D-C-F-REV-01** | 保存中编辑锁 | 保存请求期间禁止 draft / 版本 / 刷新 / 返回 / 退出变更，避免成功后静默丢弃新输入；不含结构编辑/E2E | 本地复审通过：18 条纯单测，web 731 / 全量 1917 |
 | **C1-B-D-C-G** | Story Bible 结构编辑草稿模型 | 新增 / 删除 / 同级移动 / 改父 / nodeType / metadata 的纯草稿操作、树校验、dirty 与 request 接线；不含页面/E2E | 本地复审通过：28 条纯单测，web 759 / 全量 1945 |
-| **C1-B-D-C-H-A** | nodeType 与 metadata 编辑 UI | 当前版本每节点类型选择与 metadata JSON 编辑，复用 G 校验和 F 保存锁；不含增删 / 移动 / 改父 / E2E | 首次复审不通过：非法 metadata 未计入 dirty；普通对象无法安全承载原型同名 nodeKey |
-| **C1-B-D-C-H-A-REV-01** | metadata dirty 与 Map 安全 | 非法 metadata 文本参与取消 / 离页 dirty；metadata 文本 map 原型安全并对缺项报错 | 待 Trae |
+| **C1-B-D-C-H-A** | nodeType 与 metadata 编辑 UI | 当前版本每节点类型选择与 metadata JSON 编辑，复用 G 校验和 F 保存锁；不含增删 / 移动 / 改父 / E2E | REV-01 本地实现待复审：非法 metadata 已计入 merged dirty；metadata 文本已改 ReadonlyMap |
+| **C1-B-D-C-H-A-REV-01** | metadata dirty 与 Map 安全 | 非法 metadata 文本参与取消 / 离页 dirty；metadata 文本 map 原型安全并对缺项报错 | 本地实现待复审：新增 5 条（23 条），web 782 / 全量 1968 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -273,3 +273,4 @@
 | 2026-11-11 | C1-B-D-C-G 本地实现完成待复审：新增 `novel-story-bible-structure` 纯 helper；7 字段不可变草稿，add / delete / move / reparent / changeNodeType / updateMetadata 六类操作，前后端同构的节点数 / 7 字段 / nodeType / key / parent / 环 / ordinal / canonical 文本 / metadata / 主动内容统一校验，dirty 与现有 `buildStoryBibleRevisionRequest` 接线；错误只带 `{ code, nodeKey?, field? }` 且不回显原文。28 条纯单测，web 759 / 全量 1945 / 六段 E2E 227、空库 24 / 33 / 35 / 101；无 migration；两项灵敏度（reparent 环检测、metadata 敏感键族）均被捕获。不含页面 / 弹窗 / 拖拽 / 表单、结构 E2E、API / service / DB、自动 revision |
 | 2026-11-11 | C1-B-D-C-G 本地复审通过：28 条结构草稿测试、Story Bible helper 四文件 98 条回归、web typecheck / lint / format / production build 独立通过；六类操作、环检测、metadata 安全族、dirty 与 revision request 接线成立。下一步拆出 C1-B-D-C-H-A，只接 nodeType / metadata UI，增删移动改父与 E2E 继续后置 |
 | 2026-11-11 | C1-B-D-C-H-A 首次本地复审不通过：18 条 helper 测试、web typecheck / lint / format 通过，nodeType / metadata 主路径与 F 保存锁成立；但非法 metadata 文本未进入 dirty，取消 / 离页可无提示丢弃作者输入；metadata 文本 Record 使用普通对象，合法 nodeKey `__proto__` / `constructor` / `toString` 等会与原型冲突。发 REV-01，仅修 merged dirty、Map 与缺项错误，不进入 H-B |
+| 2026-11-11 | C1-B-D-C-H-A-REV-01 本地实现：新增 `isStoryBibleStructureEditorDirty`，取消 / 离页 / 保存统一 merged dirty；metadata 文本改 `ReadonlyMap`，原型同名 nodeKey 安全；缺项返回 `METADATA_TEXT_MISSING`。新增 5 条（23 条），web 782 / 全量 1968、E2E 227；不进入 H-B |

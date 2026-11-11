@@ -52,7 +52,10 @@ export const STORY_BIBLE_NODE_TYPE_OPTIONS: readonly StoryBibleNodeTypeOption[] 
 
 /** metadata 文本自身的解析失败原因；与 G 的结构化错误码区分。 */
 export type StoryBibleMetadataTextErrorCode =
-  'METADATA_TEXT_EMPTY' | 'METADATA_TEXT_SYNTAX' | 'METADATA_TEXT_NOT_OBJECT';
+  | 'METADATA_TEXT_EMPTY'
+  | 'METADATA_TEXT_SYNTAX'
+  | 'METADATA_TEXT_NOT_OBJECT'
+  | 'METADATA_TEXT_MISSING';
 
 export type StoryBibleStructureEditorErrorCode =
   StoryBibleStructureErrorCode | StoryBibleMetadataTextErrorCode;
@@ -81,6 +84,7 @@ const STORY_BIBLE_STRUCTURE_EDITOR_MESSAGES = {
   METADATA_TEXT_EMPTY: 'Metadata 不能为空，请填写 JSON 对象。',
   METADATA_TEXT_SYNTAX: 'Metadata 不是合法 JSON。',
   METADATA_TEXT_NOT_OBJECT: 'Metadata 必须是 JSON 对象。',
+  METADATA_TEXT_MISSING: '缺少 Metadata 文本，请重新进入编辑。',
 } as const satisfies Record<StoryBibleStructureEditorErrorCode, string>;
 
 /** 错误码 → 固定中文提示；同码同文案，不含任何原文。 */
@@ -129,13 +133,18 @@ export function parseStoryBibleMetadataText(text: string): StoryBibleMetadataPar
   return { ok: true, value: parsed as Record<string, unknown> };
 }
 
-/** 页面展示所需的 nodeKey → metadata 文本映射。 */
+/**
+ * 页面展示所需的 nodeKey → metadata 文本映射。
+ *
+ * 用 `Map` 承载动态 nodeKey：`__proto__` / `constructor` 等原型同名 key
+ * 既不会读取继承值，也不会在写入时触发原型 setter。
+ */
 export function buildStoryBibleMetadataTexts(
   draft: StoryBibleStructureDraft,
-): Record<string, string> {
-  const texts: Record<string, string> = {};
+): ReadonlyMap<string, string> {
+  const texts = new Map<string, string>();
   for (const node of draft) {
-    texts[node.nodeKey] = formatStoryBibleMetadataText(node.metadata);
+    texts.set(node.nodeKey, formatStoryBibleMetadataText(node.metadata));
   }
   return texts;
 }
@@ -145,6 +154,20 @@ export interface StoryBibleStructureEditorError {
   readonly nodeKey: string;
   readonly field?: StoryBibleStructureField | 'metadataText';
   readonly message: string;
+}
+
+/**
+ * 页面最终 dirty：结构 semantic dirty 或任一 metadata 文本错误。
+ *
+ * G 的 `isStoryBibleStructureDraftDirty` 看不到“作者已输入但无法进入 draft”的
+ * 非法 metadata 文本；这里把逐节点错误并入，取消确认、离页提示与保存按钮
+ * 才能覆盖这类输入。仅重新格式化 JSON 且对象相同、无错误时仍不 dirty。
+ */
+export function isStoryBibleStructureEditorDirty(
+  structureDirty: boolean,
+  metadataErrors: readonly StoryBibleStructureEditorError[],
+): boolean {
+  return structureDirty || metadataErrors.length > 0;
 }
 
 /** 成功返回新草稿；失败返回原草稿引用与稳定原因。 */
@@ -216,18 +239,22 @@ export function applyStoryBibleNodeMetadataTextChange(
  * 保存前统一复检所有 metadata 文本；空返回表示可提交。
  *
  * 页面在输入时用它展示逐节点错误，保存前再跑一次，避免状态不同步时提交非法值。
+ * draft 中任一节点在 map 里缺项都返回 `METADATA_TEXT_MISSING`，不静默跳过。
  */
 export function validateStoryBibleMetadataTexts(
   draft: StoryBibleStructureDraft,
-  texts: Readonly<Record<string, string>>,
+  texts: ReadonlyMap<string, string>,
 ): readonly StoryBibleStructureEditorError[] {
   const errors: StoryBibleStructureEditorError[] = [];
   for (const node of draft) {
-    if (!Object.hasOwn(texts, node.nodeKey)) {
-      continue;
-    }
-    const text = texts[node.nodeKey];
+    const text = texts.get(node.nodeKey);
     if (text === undefined) {
+      errors.push({
+        code: 'METADATA_TEXT_MISSING',
+        nodeKey: node.nodeKey,
+        field: 'metadataText',
+        message: storyBibleStructureErrorMessage('METADATA_TEXT_MISSING'),
+      });
       continue;
     }
     const parsed = parseStoryBibleMetadataText(text);

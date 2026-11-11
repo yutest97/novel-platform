@@ -1315,3 +1315,17 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-465 | 回归与灵敏度 | 新增 **18** 条纯单测；web **777**（759 + 18）→ 全量 **1963**（15 / 10 / 95 / 132 / 868 / 777 / 66）；六段生产模式 E2E **227** 回归、空库 24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK；`typecheck` / `lint` / `format:check` / `build` / whitespace check 通过；无 migration。灵敏度：① 空 metadata 文本静默当 `{}` → 3 failed / 18；② 移除两个新 handler 的保存锁守卫 → 页面静态断言失败；两处均已还原，18/18 恢复全绿 | 同上 + 全量 / E2E 日志 |
 | AT-WF-466 | H-A 复审失败：非法 metadata dirty | 原本合法 metadata 改成空文本 / 语法错误 / 敏感键等 G 拒绝内容后，draft 保持旧对象但 metadata 文本与错误已变化；页面不得因结构 dirty=false 而跳过取消确认或 `beforeunload`。REV-01 必须提供 merged dirty（structure semantic dirty 或 metadata 文本错误），仅在 JSON 重新格式化且对象相同、无错误时保持 false | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
 | AT-WF-467 | H-A 复审失败：nodeKey 原型安全 | 合法 nodeKey `__proto__` / `constructor` / `toString` / `hasOwnProperty` 必须能建立 metadata 文本映射、读取、更新与保存前复检；不得使用普通 `Record` 承载动态 key。REV-01 改为 `ReadonlyMap<string, string>`，map 缺项返回稳定 `METADATA_TEXT_MISSING`，不得静默跳过 | 同上 |
+
+## 49. C1-B-D-C-H-A-REV-01 metadata dirty 与 Map 安全
+
+> 对应 `docs/07` C1-B-D-C-H-A-REV-01、`docs/08`「C1-B-D-C-H-A-REV-01 本地实现」与任务卡
+> `docs/tasks/C1-B-D-C-H-A-REV-01-metadata-dirty-and-key-safety.md`。
+> 只修 merged dirty、metadata 文本 Map 原型安全与缺项错误；
+> **不做浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B、API / service / DB / migration。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-468 | merged dirty | `isStoryBibleStructureEditorDirty(structureDirty, metadataErrors)` 在结构 dirty 或任一 metadata 错误时为 true；空文本 / 语法错误 / G 拒绝均进入取消确认、beforeunload 与保存按钮；仅 JSON 空白变化且对象相同、无错误时为 false | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-469 | Map 原型安全 | `buildStoryBibleMetadataTexts` 返回 `ReadonlyMap`；`__proto__` / `constructor` / `toString` / `hasOwnProperty` 均可 build、更新、复检；页面状态用 `new Map(previous)` + `set`、读取用 `get`，不写 URL / storage / 日志 | 同上 + 页面代码复审 |
+| AT-WF-470 | map 缺项 | draft 节点在 map 中缺失时返回 `METADATA_TEXT_MISSING`（固定文案），不静默跳过；空 map 对每个 draft 节点各报一条 | 同上 |
+| AT-WF-471 | 回归与灵敏度 | 新增 5 条（23 条）；web 782（777 + 5）→ 全量 1968；六段生产模式 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① merged dirty 忽略错误 → 2 条失败；② 删除缺项错误 → map 缺项用例失败；均还原后 23/23 | 全量 / E2E 日志 |
