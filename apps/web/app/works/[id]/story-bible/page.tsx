@@ -1,12 +1,14 @@
 'use client';
 
 /**
- * C1-B-D-C-E：Work 级 Story Bible 只读查看。
+ * C1-B-D-C-E / C1-B-D-C-F：Work 级 Story Bible 查看与当前版本文本编辑。
  *
- * - 只调用 `fetchStoryBible*`，不直接 fetch、不消费 unknown JSON；
+ * - 只调用 `fetchStoryBible*` / `saveStoryBibleRevision`，不直接 fetch、不消费
+ *   unknown JSON；
  * - manifest / versions / selected manifest / nodes 各自独立单调序号 +
  *   AbortController，旧响应不得覆盖新选择；
- * - 不提供编辑、保存、恢复、撤销、diff 或自动 revision。
+ * - 只允许编辑当前版本的节点 title / body；不提供结构编辑、恢复、撤销、diff
+ *   或自动 revision。
  */
 
 import Link from 'next/link';
@@ -20,10 +22,29 @@ import {
   fetchStoryBibleVersions,
   formatDateTime,
   messageOf,
+  saveStoryBibleRevision,
   type StoryBibleManifest,
   type StoryBibleNode,
   type StoryBibleVersion,
 } from '@/lib/api';
+import {
+  STORY_BIBLE_TEXT_LIMITS,
+  buildStoryBibleRevisionRequest,
+  buildStoryBibleTextDraft,
+  canEditStoryBibleCurrentVersion,
+  isStaleStoryBibleSaveResponse,
+  isStoryBibleDraftDirty,
+  shouldConfirmStoryBibleCancel,
+  shouldOfferStoryBibleReload,
+  shouldResetStoryBibleEditing,
+  storyBibleSaveFailureKind,
+  storyBibleSaveFailureMessage,
+  updateStoryBibleTextDraftNode,
+  validateStoryBibleTextDraft,
+  type StoryBibleSaveFailureKind,
+  type StoryBibleTextDraft,
+  type StoryBibleTextFieldError,
+} from '@/lib/novel-story-bible-editor';
 import {
   STORY_BIBLE_READ_ONLY_NOTICE,
   formatStoryBibleMetadata,
@@ -67,6 +88,12 @@ export default function StoryBiblePage(): React.ReactElement {
 
   const [nodes, setNodes] = useState<readonly StoryBibleNode[]>([]);
 
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<StoryBibleTextDraft>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<StoryBibleSaveFailureKind | null>(null);
+  const [validationErrors, setValidationErrors] = useState<readonly StoryBibleTextFieldError[]>([]);
+
   const [downstream, setDownstream] = useState<StoryBibleDownstreamState>({
     versionsLoading: true,
     selectedManifestLoading: false,
@@ -92,6 +119,21 @@ export default function StoryBiblePage(): React.ReactElement {
   const versionsControllerRef = useRef<AbortController | null>(null);
   const selectedControllerRef = useRef<AbortController | null>(null);
   const nodesControllerRef = useRef<AbortController | null>(null);
+  const saveSeqRef = useRef(0);
+  const editSessionRef = useRef(0);
+  const savingRef = useRef(false);
+
+  /** 退出编辑并让在途保存失效；切换版本 / 刷新 / 404 与保存成功都复用它。 */
+  const resetEditing = useCallback((): void => {
+    editSessionRef.current += 1;
+    saveSeqRef.current += 1;
+    savingRef.current = false;
+    setEditing(false);
+    setDraft([]);
+    setSaving(false);
+    setSaveFailure(null);
+    setValidationErrors([]);
+  }, []);
 
   const loadNodes = useCallback(
     async (versionNo: number): Promise<void> => {
@@ -225,6 +267,8 @@ export default function StoryBiblePage(): React.ReactElement {
     // abort 不是失败：三路 loading 立即归零并清掉局部错误，避免旧请求 finally 被
     // stale 跳过后留下永久 spinner；已展示的数据保留，仅 404 分支显式清空。
     setDownstream((previous) => invalidateStoryBibleDownstreamRequests(previous));
+    // 刷新会重载 manifest 与节点：退出编辑并清掉草稿，避免旧会话继续提交。
+    resetEditing();
     setManifestLoading(true);
     setManifestError('');
     try {
@@ -267,7 +311,7 @@ export default function StoryBiblePage(): React.ReactElement {
         setManifestLoading(false);
       }
     }
-  }, [workId, router, refreshSession, loadVersions, loadNodes]);
+  }, [workId, router, refreshSession, loadVersions, loadNodes, resetEditing]);
 
   useEffect(() => {
     if (state.status !== 'ready') {
@@ -294,6 +338,7 @@ export default function StoryBiblePage(): React.ReactElement {
     if (versionNo === selectedVersion) {
       return;
     }
+    resetEditing();
     setSelectedVersion(versionNo);
     void loadVersion(versionNo);
     void loadNodes(versionNo);
@@ -322,6 +367,129 @@ export default function StoryBiblePage(): React.ReactElement {
     selectedManifestError !== '',
   );
   const nodesState = storyBibleNodesDisplayState(nodesLoading, nodesError !== '', nodes.length);
+
+  // 只有当前版本且节点已成功加载时开放文本编辑；历史版本与不可用态严格只读。
+  const editable =
+    manifest !== null &&
+    nodesState === 'ready' &&
+    canEditStoryBibleCurrentVersion(selectedVersion, manifest.currentVersion);
+  const draftDirty = editing && isStoryBibleDraftDirty(draft, nodes);
+
+  // 历史版本、刷新到节点未就绪或 404 时，编辑态必须退出并丢弃草稿。
+  useEffect(() => {
+    if (
+      shouldResetStoryBibleEditing(editing, {
+        missing,
+        nodesReady: nodesState === 'ready',
+        selectedVersion,
+        currentVersion: manifest?.currentVersion ?? null,
+      })
+    ) {
+      resetEditing();
+    }
+  }, [editing, missing, nodesState, selectedVersion, manifest, resetEditing]);
+
+  const handleStartEdit = (): void => {
+    if (!editable || savingRef.current) {
+      return;
+    }
+    editSessionRef.current += 1;
+    saveSeqRef.current += 1;
+    setDraft(buildStoryBibleTextDraft(nodes));
+    setEditing(true);
+    setSaveFailure(null);
+    setValidationErrors([]);
+  };
+
+  const handleCancelEdit = (): void => {
+    if (
+      shouldConfirmStoryBibleCancel(draft, nodes) &&
+      !window.confirm('有未保存的修改，确定放弃？')
+    ) {
+      return;
+    }
+    resetEditing();
+  };
+
+  const handleDraftChange = (nodeKey: string, patch: { title?: string; body?: string }): void => {
+    setDraft((previous) => updateStoryBibleTextDraftNode(previous, nodeKey, patch));
+  };
+
+  const handleSave = async (): Promise<void> => {
+    if (!editing || savingRef.current || manifest === null) {
+      return;
+    }
+    const errors = validateStoryBibleTextDraft(draft);
+    if (errors.length > 0) {
+      setSaveFailure('validation');
+      setValidationErrors(errors);
+      return;
+    }
+    savingRef.current = true;
+    saveSeqRef.current += 1;
+    const seq = saveSeqRef.current;
+    const session = editSessionRef.current;
+    setSaving(true);
+    setSaveFailure(null);
+    setValidationErrors([]);
+    try {
+      await saveStoryBibleRevision(
+        workId,
+        buildStoryBibleRevisionRequest(manifest.currentVersion, draft),
+      );
+      if (
+        isStaleStoryBibleSaveResponse(seq, saveSeqRef.current) ||
+        session !== editSessionRef.current
+      ) {
+        return;
+      }
+      resetEditing();
+      void loadManifest();
+    } catch (caught) {
+      if (
+        isStaleStoryBibleSaveResponse(seq, saveSeqRef.current) ||
+        session !== editSessionRef.current
+      ) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      setSaveFailure(storyBibleSaveFailureKind(caught));
+      setValidationErrors(validateStoryBibleTextDraft(draft));
+    } finally {
+      if (seq === saveSeqRef.current && session === editSessionRef.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    }
+  };
+
+  const handleReloadLatest = (): void => {
+    if (!window.confirm('载入最新版本会丢弃当前草稿，确定继续？')) {
+      return;
+    }
+    resetEditing();
+    void loadManifest();
+  };
+
+  // 编辑中的未保存改动需要浏览器级离开确认。
+  useEffect(() => {
+    if (!draftDirty) {
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [draftDirty]);
+
+  const validationMessageFor = (nodeKey: string, field: 'title' | 'body'): string | undefined =>
+    validationErrors.find((error) => error.nodeKey === nodeKey && error.field === field)?.message;
 
   if (state.status === 'loading') {
     return (
@@ -367,7 +535,9 @@ export default function StoryBiblePage(): React.ReactElement {
       </div>
 
       <p className="hint" data-testid="story-bible-readonly">
-        {STORY_BIBLE_READ_ONLY_NOTICE}
+        {editable || editing
+          ? '当前版本可编辑标题与正文；历史版本只读。结构编辑将在后续卡开放。'
+          : STORY_BIBLE_READ_ONLY_NOTICE}
       </p>
 
       {missing ? (
@@ -518,6 +688,53 @@ export default function StoryBiblePage(): React.ReactElement {
 
           <div className="card">
             <h2>节点（{nodes.length}）</h2>
+            <div className="toolbar" data-testid="story-bible-editor-toolbar">
+              {editing ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave()}
+                    disabled={!draftDirty || saving}
+                    data-testid="story-bible-save"
+                  >
+                    {saving ? '保存中…' : '保存'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleCancelEdit}
+                    disabled={saving}
+                    data-testid="story-bible-cancel-edit"
+                  >
+                    取消编辑
+                  </button>
+                </>
+              ) : editable ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleStartEdit}
+                  data-testid="story-bible-edit"
+                >
+                  编辑文本
+                </button>
+              ) : null}
+            </div>
+            {saveFailure === null ? null : (
+              <div className="alert alert--error" role="alert" data-testid="story-bible-save-error">
+                <p>{storyBibleSaveFailureMessage(saveFailure)}</p>
+                {shouldOfferStoryBibleReload(saveFailure) ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleReloadLatest}
+                    data-testid="story-bible-reload-latest"
+                  >
+                    载入最新版本
+                  </button>
+                ) : null}
+              </div>
+            )}
             {nodesState === 'loading' ? (
               <p className="hint" role="status">
                 正在读取节点…
@@ -548,46 +765,95 @@ export default function StoryBiblePage(): React.ReactElement {
                 )}
               </>
             ) : null}
-            {nodes.map((item) => (
-              <article
-                key={item.nodeId}
-                className="card card--inner"
-                data-testid="story-bible-node"
-              >
-                <h3>
-                  {storyBibleNodeTypeLabel(item.nodeType)} · {item.title}
-                </h3>
-                <dl className="kv">
-                  <dt>类型</dt>
-                  <dd>
-                    {storyBibleNodeTypeLabel(item.nodeType)}
-                    <span className="hint">（{item.nodeType}）</span>
-                  </dd>
-                  <dt>Key</dt>
-                  <dd>
-                    <code>{item.nodeKey}</code>
-                  </dd>
-                  <dt>父节点</dt>
-                  <dd>{storyBibleParentText(item.parentKey)}</dd>
-                  <dt>排序</dt>
-                  <dd>{item.ordinal}</dd>
-                  <dt>标题</dt>
-                  <dd>{item.title}</dd>
-                  <dt>正文</dt>
-                  <dd>
-                    <p style={BODY_STYLE}>{item.body}</p>
-                  </dd>
-                  <dt>Metadata</dt>
-                  <dd>
-                    <pre style={{ ...BODY_STYLE, margin: 0 }}>
-                      {formatStoryBibleMetadata(item.metadata)}
-                    </pre>
-                  </dd>
-                  <dt>创建时间</dt>
-                  <dd>{formatDateTime(item.createdAt)}</dd>
-                </dl>
-              </article>
-            ))}
+            {nodes.map((item) => {
+              const draftNode = editing
+                ? draft.find((node) => node.nodeKey === item.nodeKey)
+                : undefined;
+              const titleValue = draftNode?.title ?? item.title;
+              const bodyValue = draftNode?.body ?? item.body;
+              return (
+                <article
+                  key={item.nodeId}
+                  className="card card--inner"
+                  data-testid="story-bible-node"
+                >
+                  <h3>
+                    {storyBibleNodeTypeLabel(item.nodeType)} · {titleValue}
+                  </h3>
+                  <dl className="kv">
+                    <dt>类型</dt>
+                    <dd>
+                      {storyBibleNodeTypeLabel(item.nodeType)}
+                      <span className="hint">（{item.nodeType}）</span>
+                    </dd>
+                    <dt>Key</dt>
+                    <dd>
+                      <code>{item.nodeKey}</code>
+                    </dd>
+                    <dt>父节点</dt>
+                    <dd>{storyBibleParentText(item.parentKey)}</dd>
+                    <dt>排序</dt>
+                    <dd>{item.ordinal}</dd>
+                    <dt>标题</dt>
+                    <dd>
+                      {editing ? (
+                        <>
+                          <input
+                            type="text"
+                            value={titleValue}
+                            maxLength={STORY_BIBLE_TEXT_LIMITS.title}
+                            onChange={(event) =>
+                              handleDraftChange(item.nodeKey, { title: event.target.value })
+                            }
+                            style={{ width: '100%' }}
+                            data-testid={`story-bible-title-input-${item.nodeKey}`}
+                          />
+                          {validationMessageFor(item.nodeKey, 'title') === undefined ? null : (
+                            <p className="alert alert--error" role="alert">
+                              {validationMessageFor(item.nodeKey, 'title')}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        item.title
+                      )}
+                    </dd>
+                    <dt>正文</dt>
+                    <dd>
+                      {editing ? (
+                        <>
+                          <textarea
+                            value={bodyValue}
+                            maxLength={STORY_BIBLE_TEXT_LIMITS.body}
+                            rows={8}
+                            onChange={(event) =>
+                              handleDraftChange(item.nodeKey, { body: event.target.value })
+                            }
+                            style={{ width: '100%', fontFamily: 'inherit' }}
+                            data-testid={`story-bible-body-input-${item.nodeKey}`}
+                          />
+                          {validationMessageFor(item.nodeKey, 'body') === undefined ? null : (
+                            <p className="alert alert--error" role="alert">
+                              {validationMessageFor(item.nodeKey, 'body')}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p style={BODY_STYLE}>{item.body}</p>
+                      )}
+                    </dd>
+                    <dt>Metadata</dt>
+                    <dd>
+                      <pre style={{ ...BODY_STYLE, margin: 0 }}>
+                        {formatStoryBibleMetadata(item.metadata)}
+                      </pre>
+                    </dd>
+                    <dt>创建时间</dt>
+                    <dd>{formatDateTime(item.createdAt)}</dd>
+                  </dl>
+                </article>
+              );
+            })}
           </div>
         </>
       )}

@@ -4369,3 +4369,32 @@ scene / foreshadowing / question`。
 - 未做：编辑 / 保存 / revision POST、版本 diff / 撤销 / 恢复、浏览器 E2E、
   API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
   WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。
+
+**C1-B-D-C-F 当前版本文本编辑（2026-11-11，本地实现待复审）**
+
+- 新增 `apps/web/src/lib/novel-story-bible-editor.ts`：草稿构建 / 不可变更新、
+  dirty 与取消确认、trim 长度校验、revision 请求体、保存失败分类均为纯函数；
+- 进入编辑时从当前 nodes 构建完整 7 字段草稿（nodeType / nodeKey / parentKey /
+  ordinal / title / body / metadata），保持服务端顺序；草稿以 nodeKey 对齐，
+  不携带 nodeId / storyBibleId / sources / versionNo / createdAt；
+- 标题 trim 后 1..200、正文 trim 后 1..20,000；空白 / 超长在提交前阻止并显示
+  逐字段提示；dirty 只比较 title / body 且与节点顺序无关；
+- 仅当前版本且 nodes ready 显示“编辑文本”；历史版本与不可用态只读；取消
+  dirty 草稿需 `window.confirm`；有未保存修改时 `beforeunload` 阻止离开；
+- 保存只发送 `expectedCurrentVersion` 与完整节点集；成功 201/200 后退出编辑、
+  清草稿并重载 manifest / nodes；`savingRef` + 保存序号 + 编辑会话序号保证
+  同一时间最多一个请求，旧保存响应不应用到新会话；
+- 400 保留草稿并显示“保存失败：请检查节点标题与正文。”与字段提示；409 显示
+  “内容已被其他操作更新”并提供显式“载入最新版本”（确认后丢弃草稿）；404
+  固定“故事设定集暂不可用，请稍后重试。”；其它固定“保存失败，请稍后重试。”；
+- 切换历史版本 / 刷新 / 资源 404 自动退出编辑并清草稿；页面不使用
+  `dangerouslySetInnerHTML`，title / body 始终按纯文本渲染；
+- 测试新增 **14** 条纯单测；web **727**、全量 **1913**、workflow **868**；
+  六段 E2E **227**；空库仍 24 / 33 / 35 / 101；无 migration；
+  `format:check` / `lint` / `typecheck` / `build` / whitespace check 通过；
+- 两项灵敏度：① 编辑门禁忽略版本恒 true → 2 条用例失败；② dirty 恒 false →
+  2 条用例失败；恢复后 14/14；
+- 未做：结构编辑（新增 / 删除 / 重排 / 改父 / 改 nodeType / metadata）、历史
+  版本编辑、版本 diff、撤销 / 恢复、自动 revision、浏览器 E2E、API / service /
+  DB、Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter /
+  正文、RAG / 图谱、新 migration、推送远端。
