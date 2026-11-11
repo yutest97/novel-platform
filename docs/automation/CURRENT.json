@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-A-REV-02",
-  "card": "docs/tasks/C1-B-D-C-H-A-REV-02-save-button-gate.md",
-  "status": "passed",
-  "baseCommit": "dcf39de",
-  "traeCommit": "689fe6a",
+  "taskId": "C1-B-D-C-H-B-A",
+  "card": "docs/tasks/C1-B-D-C-H-B-A-add-delete-ui.md",
+  "status": "ready_for_review",
+  "baseCommit": "689fe6a",
+  "traeCommit": "afdcdd7",
   "reviewCommit": null,
-  "attempt": 3,
-  "nextTask": "C1-B-D-C-H-B-A",
-  "updatedAt": "2026-11-11T23:25:00.0000000+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-12T00:05:00.0000000+08:00"
 }
