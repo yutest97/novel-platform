@@ -352,6 +352,31 @@ export interface StoryBibleNewNodeFormValue {
   readonly body: string;
 }
 
+/** 新增表单基线：五个字段的原值，任一偏离即视为有未提交输入。 */
+export const STORY_BIBLE_EMPTY_NEW_NODE_FORM: StoryBibleNewNodeFormValue = {
+  nodeType: 'concept',
+  nodeKey: '',
+  parentKey: null,
+  title: '',
+  body: '',
+};
+
+/**
+ * 新增表单是否有未提交输入：逐字段与基线比较，纯空白也算作者输入。
+ *
+ * 只回答「表单有没有内容」，不代表可以保存；保存按钮继续只看
+ * `canSubmitStoryBibleStructureEditor`，避免保存尚未加入草稿的表单。
+ */
+export function isStoryBibleNewNodeFormDirty(form: StoryBibleNewNodeFormValue): boolean {
+  return (
+    form.nodeType !== STORY_BIBLE_EMPTY_NEW_NODE_FORM.nodeType ||
+    form.nodeKey !== STORY_BIBLE_EMPTY_NEW_NODE_FORM.nodeKey ||
+    form.parentKey !== STORY_BIBLE_EMPTY_NEW_NODE_FORM.parentKey ||
+    form.title !== STORY_BIBLE_EMPTY_NEW_NODE_FORM.title ||
+    form.body !== STORY_BIBLE_EMPTY_NEW_NODE_FORM.body
+  );
+}
+
 /**
  * 把表单转成完整 7 字段节点：metadata 固定 `{}`，其余字段原样。
  *

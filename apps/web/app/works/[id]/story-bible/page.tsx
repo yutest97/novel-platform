@@ -10,6 +10,8 @@
  *   AbortController，旧响应不得覆盖新选择；
  * - 只允许编辑当前版本；新增与删除只改草稿，保存仍提交完整
  *   `expectedCurrentVersion + 7 字段 nodes`；
+ * - 新增表单的未提交输入独立判定 dirty，与草稿 dirty 一起参与取消确认与
+ *   `beforeunload`；保存按钮仍只看草稿 / 保存锁 / metadata 错误；
  * - 不提供移动 / 同级重排 / 改父 / 拖拽 / 恢复 / 撤销 / diff / 自动 revision。
  */
 
@@ -57,6 +59,7 @@ import {
   isStoryBibleStructureDraftDirty,
 } from '@/lib/novel-story-bible-structure';
 import {
+  STORY_BIBLE_EMPTY_NEW_NODE_FORM,
   STORY_BIBLE_NODE_TYPE_OPTIONS,
   addStoryBibleStructureNodeWithMeta,
   applyStoryBibleNodeMetadataTextChange,
@@ -66,6 +69,7 @@ import {
   createStoryBibleNodeInput,
   deleteStoryBibleStructureNodeWithMeta,
   formatStoryBibleMetadataText,
+  isStoryBibleNewNodeFormDirty,
   isStoryBibleStructureEditorDirty,
   nextStoryBibleSiblingOrdinal,
   validateStoryBibleMetadataTexts,
@@ -96,15 +100,6 @@ import { handleSessionError } from '@/lib/session-errors';
 import { logoutAndRedirect, useRequireSession } from '@/lib/use-session';
 
 const BODY_STYLE = { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } as const;
-
-/** 新增节点表单空值：nodeKey / 父节点 / 标题 / 正文都由作者填写。 */
-const EMPTY_NEW_NODE_FORM: StoryBibleNewNodeFormValue = {
-  nodeType: 'concept',
-  nodeKey: '',
-  parentKey: null,
-  title: '',
-  body: '',
-};
 
 /** 节点列表行：编辑态来自草稿，只读态来自服务端节点。 */
 interface StoryBibleNodeRow {
@@ -146,7 +141,9 @@ export default function StoryBiblePage(): React.ReactElement {
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<StoryBibleSaveFailureKind | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly StoryBibleTextFieldError[]>([]);
-  const [newNodeForm, setNewNodeForm] = useState<StoryBibleNewNodeFormValue>(EMPTY_NEW_NODE_FORM);
+  const [newNodeForm, setNewNodeForm] = useState<StoryBibleNewNodeFormValue>(
+    STORY_BIBLE_EMPTY_NEW_NODE_FORM,
+  );
   const [addNodeErrors, setAddNodeErrors] = useState<readonly StoryBibleStructureEditorError[]>([]);
   const [deleteNodeErrors, setDeleteNodeErrors] = useState<{
     readonly nodeKey: string;
@@ -194,7 +191,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setSaving(false);
     setSaveFailure(null);
     setValidationErrors([]);
-    setNewNodeForm(EMPTY_NEW_NODE_FORM);
+    setNewNodeForm(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
     setAddNodeErrors([]);
     setDeleteNodeErrors(null);
   }, []);
@@ -460,6 +457,9 @@ export default function StoryBiblePage(): React.ReactElement {
   const draftDirty =
     editing &&
     isStoryBibleStructureEditorDirty(isStoryBibleStructureDraftDirty(draft, nodes), metadataErrors);
+  // 新增表单是独立输入：未点「新增节点」前草稿不变，但同样不能在离开时静默丢失。
+  const newNodeFormDirty = editing && isStoryBibleNewNodeFormDirty(newNodeForm);
+  const leaveDirty = draftDirty || newNodeFormDirty;
   // 保存请求在途时，所有编辑与上下文切换入口共用同一把锁。
   const editLocked = isStoryBibleEditorLocked(saving);
 
@@ -516,7 +516,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setEditing(true);
     setSaveFailure(null);
     setValidationErrors([]);
-    setNewNodeForm(EMPTY_NEW_NODE_FORM);
+    setNewNodeForm(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
     setAddNodeErrors([]);
     setDeleteNodeErrors(null);
   };
@@ -525,7 +525,7 @@ export default function StoryBiblePage(): React.ReactElement {
     if (!canRunStoryBibleEditorAction('cancel-edit', savingRef.current)) {
       return;
     }
-    if (draftDirty && !window.confirm('有未保存的修改，确定放弃？')) {
+    if (leaveDirty && !window.confirm('有未保存的修改，确定放弃？')) {
       return;
     }
     resetEditing();
@@ -596,7 +596,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setDraft(result.draft);
     setMetadataTexts(result.metadataTexts);
     setAddNodeErrors([]);
-    setNewNodeForm(EMPTY_NEW_NODE_FORM);
+    setNewNodeForm(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
   };
 
   /** 删除叶节点：草稿与 metadata Map 原子同步；失败不改动任何输入。 */
@@ -691,9 +691,9 @@ export default function StoryBiblePage(): React.ReactElement {
     void loadManifest();
   };
 
-  // 编辑中的未保存改动需要浏览器级离开确认。
+  // 编辑中的未保存改动（含新增表单输入）需要浏览器级离开确认。
   useEffect(() => {
-    if (!draftDirty) {
+    if (!leaveDirty) {
       return;
     }
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -704,7 +704,7 @@ export default function StoryBiblePage(): React.ReactElement {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [draftDirty]);
+  }, [leaveDirty]);
 
   const validationMessageFor = (nodeKey: string, field: 'title' | 'body'): string | undefined =>
     validationErrors.find((error) => error.nodeKey === nodeKey && error.field === field)?.message;

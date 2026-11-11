@@ -1361,4 +1361,20 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-479 | 新增节点 | 表单 5 字段 → `createStoryBibleNodeInput` 生成完整 7 字段、metadata 固定 `{}`、父 / 类型 / 标题 / body 原样；`addStoryBibleStructureNodeWithMeta` 成功后草稿追加、metadata Map 同步新 key、立即 dirty；重复 key / 悬空 parent / 空白标题 / 非法类型由 G 拒绝，草稿与 Map 保持原引用 | 同上 + 页面代码复审 |
 | AT-WF-480 | 删除节点 | `deleteStoryBibleStructureNodeWithMeta` 在只剩一个节点时返回固定 `DRAFT_LAST_NODE`；有子节点返回 `NODE_HAS_CHILDREN`（固定「请先处理子节点」文案）；叶节点删除后单次返回新草稿与新 Map（移除被删 key），失败时两者都是原引用；不重排其它兄弟 ordinal | 同上 |
 | AT-WF-481 | 保存锁与回归 | 新增 / 删除 handler 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`；保存按钮继续只消费 `canSubmitStoryBibleStructureEditor`，保存仍提交 `expectedCurrentVersion + 7 字段 nodes`；`__proto__` / `constructor` / `toString` 等原型同名 key 的新增、删除与 Map 同步安全；错误只含固定文案，不回显标题 / 正文 / metadata。新增 14 条（41 条）；web 800（786 + 14）→ 全量 1986；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① 删除最后节点门禁移除 → 2 条用例失败；② 新增节点未写入 metadata Map → 2 条用例失败；均还原后 41/41 | 全量 / E2E 日志 |
-| AT-WF-482 | H-B-A 复审失败：新增表单 leave-dirty | `newNodeForm` 输入尚未提交时，草稿 semantic dirty 仍可能为 false；但取消编辑与 `beforeunload` 必须覆盖未提交表单内容，不能无提示清空。REV-01 新增 `isStoryBibleNewNodeFormDirty`，页面使用 `leaveDirty = draftDirty || newNodeFormDirty`；保存按钮仍只使用 submit gate，表单单独 dirty 时不得启用保存 | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+
+## 52. C1-B-D-C-H-B-A-REV-01 新增表单离页保护
+
+> 对应 `docs/07` C1-B-D-C-H-B-A-REV-01、`docs/08`「REV-01 本地实现」与任务卡
+> `docs/tasks/C1-B-D-C-H-B-A-REV-01-new-form-dirty.md`。
+> 只补新增表单的取消 / 离页确认；不改新增 / 删除、submit gate、保存请求、
+> 服务端规则或 H-B-B。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-482 | 表单 dirty 基线 | `isStoryBibleNewNodeFormDirty(form)` 以 `concept / '' / null / '' / ''` 为基线：baseline → false；nodeType / nodeKey / parentKey / title / body 任一变化 → true；改值后恢复 baseline → false；纯空白 key / title / body 仍算输入 → true | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-483 | leaveDirty 与 submit gate 分离 | 页面计算 `newNodeFormDirty`、`leaveDirty = draftDirty || newNodeFormDirty`；取消确认与 `beforeunload` 只消费 `leaveDirty`；保存按钮继续只消费 `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`——只有表单内容时不开启保存，避免保存尚未加入草稿的输入 | 页面代码复审 + 静态断言 |
+| AT-WF-484 | 回归 | 新增 7 条（48 条）；web **807**（800 + 7）→ 全量 **1993**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① helper 恒 false → 4 条 dirty 用例失败；② 取消 / beforeunload 退回只看 `draftDirty` → 页面静态断言 FAIL；均还原后 48/48 | 全量 / E2E 日志 |
+- **H-B-A 复审失败记录**：`newNodeForm` 输入尚未提交时，草稿 semantic dirty 仍可能为 false；
+  但取消编辑与 `beforeunload` 必须覆盖未提交表单内容，不能无提示清空。REV-01 新增
+  `isStoryBibleNewNodeFormDirty`，页面使用 `leaveDirty = draftDirty || newNodeFormDirty`；
+  保存按钮仍只使用 submit gate，表单单独 dirty 时不得启用保存。

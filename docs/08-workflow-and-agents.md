@@ -4622,3 +4622,36 @@ scene / foreshadowing / question`。
   `isStoryBibleNewNodeFormDirty`，页面使用
   `leaveDirty = draftDirty || newNodeFormDirty` 仅保护取消 / 离页；保存按钮
   继续只消费 submit gate，单独的表单输入不能启用保存。不进入 H-B-B。
+
+**C1-B-D-C-H-B-A-REV-01 新增表单离页保护（2026-11-12，本地实现待复审）**
+
+- 复审失败原因：`newNodeForm` 是独立作者输入，未点「新增节点」前草稿不变，
+  `draftDirty` 为 false；取消确认与 `beforeunload` 只消费 `draftDirty`，
+  导致填了一半的新增表单可被无提示清空；
+- 新增纯 helper（`novel-story-bible-structure-editor.ts`）：
+  - `STORY_BIBLE_EMPTY_NEW_NODE_FORM`：`concept / '' / null / '' / ''` 基线，
+    页面与测试共用同一常量，避免两份基线漂移；
+  - `isStoryBibleNewNodeFormDirty(form)`：逐字段精确比较，任一变化即 true，
+    纯空白 key / title / body 仍算作者输入；不 fetch、不碰 DOM、不回显文本；
+- 页面接线（`page.tsx`）：
+  - `newNodeFormDirty = editing && isStoryBibleNewNodeFormDirty(newNodeForm)`；
+  - `leaveDirty = draftDirty || newNodeFormDirty`；
+  - 取消确认 `if (leaveDirty && !window.confirm(...))`、`beforeunload` 的
+    早退与依赖数组都改用 `leaveDirty`；
+  - 保存按钮继续只消费
+    `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`；
+    只有表单内容时不开启保存，避免提交尚未加入草稿的输入；
+  - 新增成功后表单复位为基线，草稿 dirty 继续提供保护；`resetEditing` 仍清空
+    表单，但必须先过 `leaveDirty` 确认门禁；
+- 测试：结构编辑器新增 7 条（合计 **48** 条）：baseline 不 dirty、五字段逐项
+  dirty、改值还原回 baseline、纯空白 dirty、表单 dirty 时 leaveDirty=true 且
+  submit gate=false、草稿 dirty 时 leaveDirty=true、两者 clean 时 false；
+- 回归：web **807**（800 + 7）→ 全量 **1993**、六段 E2E **227**、空库
+  24 / 33 / 35 / 101；`typecheck` / `lint` / `format:check` / `build` /
+  whitespace check 通过；无 migration、未使用 `dangerouslySetInnerHTML`；
+- 灵敏度：① `isStoryBibleNewNodeFormDirty` 恒 false → 4 条 dirty 用例失败；
+  ② 取消 / `beforeunload` 退回只看 `draftDirty` → 页面静态断言 FAIL；
+  两处均已还原，48/48 全绿；
+- **未做**：同级移动 / 改父 / 拖拽、浏览器结构编辑 E2E、历史版本结构编辑、
+  API / service / DB / migration、保存请求或服务端契约、Coordinator /
+  Runtime / ToolWorkflow、Entity / WorkSetting / Chapter、RAG / 图谱。

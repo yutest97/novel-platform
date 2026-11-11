@@ -7,6 +7,7 @@ import {
   type StoryBibleStructureDraft,
 } from '../src/lib/novel-story-bible-structure.js';
 import {
+  STORY_BIBLE_EMPTY_NEW_NODE_FORM,
   STORY_BIBLE_NODE_TYPE_OPTIONS,
   addStoryBibleStructureNodeWithMeta,
   applyStoryBibleNodeMetadataTextChange,
@@ -16,6 +17,7 @@ import {
   createStoryBibleNodeInput,
   deleteStoryBibleStructureNodeWithMeta,
   formatStoryBibleMetadataText,
+  isStoryBibleNewNodeFormDirty,
   isStoryBibleStructureEditorDirty,
   nextStoryBibleSiblingOrdinal,
   parseStoryBibleMetadataText,
@@ -780,5 +782,68 @@ describe('增删错误文案', () => {
     expect(serialized).not.toContain(secret);
     expect(deleted.errors[0]?.message).toBe('至少保留一个节点，无法删除。');
     expect(added.errors[0]?.message).toBe('节点 Key 重复。');
+  });
+});
+
+describe('新增表单 dirty', () => {
+  it('baseline 表单不 dirty', () => {
+    expect(isStoryBibleNewNodeFormDirty(STORY_BIBLE_EMPTY_NEW_NODE_FORM)).toBe(false);
+    expect(isStoryBibleNewNodeFormDirty({ ...STORY_BIBLE_EMPTY_NEW_NODE_FORM })).toBe(false);
+  });
+
+  it('五个字段逐项变化都 dirty', () => {
+    const changes: readonly Partial<StoryBibleNewNodeFormValue>[] = [
+      { nodeType: 'character' },
+      { nodeKey: 'node-1' },
+      { parentKey: 'root' },
+      { title: '标题' },
+      { body: '正文' },
+    ];
+    for (const change of changes) {
+      expect(isStoryBibleNewNodeFormDirty({ ...STORY_BIBLE_EMPTY_NEW_NODE_FORM, ...change })).toBe(
+        true,
+      );
+    }
+  });
+
+  it('改值后恢复 baseline 不 dirty', () => {
+    const dirtyForm = { ...STORY_BIBLE_EMPTY_NEW_NODE_FORM, title: '临时标题' };
+    expect(isStoryBibleNewNodeFormDirty(dirtyForm)).toBe(true);
+    expect(isStoryBibleNewNodeFormDirty({ ...dirtyForm, title: '' })).toBe(false);
+  });
+
+  it('纯空白输入仍 dirty', () => {
+    const changes: readonly Partial<StoryBibleNewNodeFormValue>[] = [
+      { nodeKey: '   ' },
+      { title: '\n\t' },
+      { body: '  ' },
+    ];
+    for (const change of changes) {
+      expect(isStoryBibleNewNodeFormDirty({ ...STORY_BIBLE_EMPTY_NEW_NODE_FORM, ...change })).toBe(
+        true,
+      );
+    }
+  });
+
+  it('表单 dirty 但草稿 clean：leaveDirty=true，submit gate 仍 false', () => {
+    const draftDirty = false;
+    const formDirty = isStoryBibleNewNodeFormDirty({
+      ...STORY_BIBLE_EMPTY_NEW_NODE_FORM,
+      nodeKey: 'draft-only',
+    });
+    expect(draftDirty || formDirty).toBe(true);
+    expect(canSubmitStoryBibleStructureEditor(draftDirty, false, [])).toBe(false);
+  });
+
+  it('草稿 dirty 时 leaveDirty=true', () => {
+    const draftDirty = true;
+    const formDirty = isStoryBibleNewNodeFormDirty(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
+    expect(draftDirty || formDirty).toBe(true);
+  });
+
+  it('两者都 clean 时 leaveDirty=false', () => {
+    const draftDirty = false;
+    const formDirty = isStoryBibleNewNodeFormDirty(STORY_BIBLE_EMPTY_NEW_NODE_FORM);
+    expect(draftDirty || formDirty).toBe(false);
   });
 });
