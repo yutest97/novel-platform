@@ -4255,3 +4255,37 @@ scene / foreshadowing / question`。
   空库 24 / 33 / 35 / 101、静态检查与 build 通过；
 - Codex 独立复跑 27 条 client 测试与 web typecheck，通过；C1-B-D-C-D 可进入
   只读 UI 卡，编辑 / E2E 仍后置。
+
+### 36.27.5 C1-B-D-C-E：Story Bible 只读 UI
+
+页面：`apps/web/app/works/[id]/story-bible/page.tsx`；Work 页提供
+`/works/[id]/story-bible` 入口。
+
+- **数据入口**：只调用 `fetchStoryBible` / `fetchStoryBibleVersions` /
+  `fetchStoryBibleVersion` / `fetchStoryBibleNodes`，全部复用 C1-B-D-C-D 的
+  严格 DTO；页面不直接 `fetch`，不消费 `unknown` JSON；
+- **请求隔离**：manifest / versions / selected manifest / nodes 各有独立单调
+  序号与 `AbortController`；刷新 manifest 会作废全部下游在途请求，快速切换
+  版本时旧响应不得覆盖新选择；卸载时统一 abort 并递增序号；
+- **404**：`NOVEL_STORY_BIBLE_NOT_FOUND` 显示“尚未生成故事设定集”信息态，
+  不当作 500，也不渲染版本 / 节点区域；
+- **局部失败**：版本列表失败时保留当前版本与 manifest，历史选择禁用并提示
+  “版本历史暂不可用”；节点读取失败只在节点区提示与重试，不丢版本摘要；
+  版本 manifest 读取失败只影响摘要区，节点区可独立重试；
+- **展示**：版本下拉切换后读取对应 version manifest 与 nodes；节点严格按
+  服务端返回顺序展示，不按 ordinal / 分组重排；正文用 `pre-wrap` 纯文本，
+  metadata 用 JSON 文本 `<pre>`，不使用 `dangerouslySetInnerHTML`；parent 缺失
+  显示“无父节点”；digest 默认显示前 12 位并可展开完整值；七类 source 只显示
+  artifactId 前 8 位与 revisionNo；
+- **只读边界**：无编辑、保存、撤销、恢复、diff、自动 revision；不写 URL /
+  localStorage / 日志；正文与 metadata 不进入请求 URL；
+- **纯展示 helper**：`apps/web/src/lib/novel-story-bible-view.ts` 集中 16 类
+  标签、版本文案、来源短标识、404、stale、服务端顺序、父节点、metadata、
+  版本列表局部状态与只读策略；
+- **测试**：`novel-story-bible-view.test.ts` 14 条纯单测；
+  web **702**、全量 **1888**、workflow 仍 **868**；六段 E2E **227**；
+  空库仍 24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK；
+- **灵敏度**：① `isStaleStoryBibleResponse` 恒返回 false → stale 用例失败；
+  ② 移除 404 判定 → 未生成信息态用例失败；恢复后 14/14；
+- **未做**：编辑器 / 保存 / 版本 diff / 撤销 / 恢复 / 自动 revision；浏览器 E2E；
+  API / service / DB 改动；新 migration；Coordinator / 正文生成；推送远端。

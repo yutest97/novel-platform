@@ -160,6 +160,20 @@ export default function WorkDetailPage(): React.ReactElement {
           </div>
 
           <div className="card">
+            <h2>故事圣经</h2>
+            <p className="hint">
+              只读查看当前与历史版本的完整故事设定集，编辑与保存将在后续卡开放。
+            </p>
+            <Link
+              href={`/works/${work.id}/story-bible`}
+              className="btn-secondary"
+              data-testid="open-story-bible"
+            >
+              查看故事圣经
+            </Link>
+          </div>
+
+          <div className="card">
             <h2>后续阶段</h2>
             <p className="hint">人工编辑、版本差异对比与版本恢复将在后续阶段开放。</p>
           </div>
