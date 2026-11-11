@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
-  [ValidateSet('status', 'next', 'trae', 'review', 'watch')]
+  [ValidateSet('status', 'next', 'trae', 'review', 'handoff', 'watch')]
   [string]$Command = 'status',
 
   [ValidateRange(10, 3600)]
   [int]$IntervalSeconds = 120,
 
-  [switch]$NoLaunch
+  [switch]$NoLaunch,
+
+  [string]$Commit = 'HEAD'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -166,6 +168,23 @@ $($State.baseCommit) 到 Trae 实现提交 $taskCommit 的真实提交、测试�
   & $CodexCli exec -C $RepoRoot -s workspace-write -a never $prompt
 }
 
+function Invoke-Handoff {
+  $State = Read-State
+  $resolved = (& git -C $RepoRoot rev-parse --verify "$Commit^{commit}").Trim()
+  if ($LASTEXITCODE -ne 0 -or $resolved -notmatch '^[0-9a-f]{40}$') {
+    throw "无法解析实现提交：$Commit"
+  }
+  & git -C $RepoRoot merge-base --is-ancestor $State.baseCommit $resolved
+  if ($LASTEXITCODE -ne 0) {
+    throw "实现提交 $resolved 不包含当前 baseCommit $($State.baseCommit)"
+  }
+  $State.status = 'ready_for_review'
+  $State.traeCommit = $resolved
+  $State.reviewCommit = $null
+  Write-State $State
+  Write-BridgeLog "已登记实现提交 $resolved，等待 Codex 复审。"
+}
+
 function Invoke-Next {
   $State = Read-State
   Write-BridgeLog "当前任务：$($State.taskId) / $($State.status) / HEAD $(Get-Head)"
@@ -215,6 +234,7 @@ switch ($Command) {
   'next' { Invoke-Next }
   'trae' { Invoke-Trae }
   'review' { Invoke-Review }
+  'handoff' { Invoke-Handoff }
   'watch' {
     Write-BridgeLog "开始 watch，间隔 $IntervalSeconds 秒。"
     while ($true) {

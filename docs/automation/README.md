@@ -46,6 +46,9 @@ blocked          需要用户决策或环境处理
 # 只启动 Codex 复审
 .\scripts\agent-bridge.ps1 review
 
+# 兼容规则安装前已启动的 Trae：把指定实现提交登记为待复审
+.\scripts\agent-bridge.ps1 handoff -Commit <trae提交哈希>
+
 # 每 120 秒检查一次；可最小化窗口长期运行
 .\scripts\agent-bridge.ps1 watch -IntervalSeconds 120
 ```
