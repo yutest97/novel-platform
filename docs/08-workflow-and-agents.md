@@ -4427,11 +4427,33 @@ scene / foreshadowing / question`。
   Codex 独立复跑 18/18 与 web typecheck 通过。全量 / E2E 报告为 web **731**、
   全量 **1917**、六段 E2E **227**；无 migration，空库 24 / 33 / 35 / 101 不变。
 
-**C1-B-D-C-G 结构编辑分层（待实现）**
+**C1-B-D-C-G 结构编辑草稿模型（2026-11-11，本地实现待复审）**
 
-- G 只做结构编辑草稿模型：新增 / 删除 / 同级移动 / 改父 / nodeType /
-  metadata 的纯函数、树校验、dirty 与现有 revision request 接线；
-- 有子节点删除、自指 / 后代挂载 / 环、重复 key、悬空 parent、超量节点、
-  敏感 metadata 与主动内容必须在本地先拒绝，错误不回显正文；
-- 页面交互、拖拽 / 表单、结构编辑浏览器 E2E 不在 G；后续 H 再接 UI，
-  保存仍复用 F 的完整节点集、expected version、全局保存锁与 409 策略。
+- 新增 `apps/web/src/lib/novel-story-bible-structure.ts`，全部为纯函数：
+  不 fetch、不读写 DOM、不生成 nodeId / versionNo / digest / expected version；
+- 草稿继续只含 revision POST 允许的 7 字段（nodeType / nodeKey / parentKey /
+  ordinal / title / body / metadata），数组顺序保持稳定，不依赖 Map 插入序；
+  `nodeKey` 创建后不可改名，所有操作不改写输入数组或节点对象；
+- **操作**：`add`（key trim 后 1..120 且唯一，parent 必须命中）、`delete`
+  （有子节点拒绝，删除后无悬空 parent）、`move`（只在同一 parent 的兄弟间
+  前移 / 后移，首尾为无操作，只把该父组 ordinal 连续规范化为 0..n-1）、
+  `reparent`（禁止自身 / 后代 / 环，新父组追加到末尾，原组与新组都规范化）、
+  `changeNodeType`（16 类白名单）、`updateMetadata`（JSON object、
+  stable JSON ≤4096 bytes、递归敏感键族）；
+- **统一校验**：节点数 1..1000、严格 7 字段、16 类 nodeType、key 唯一、
+  parent 命中且无自指 / 环、ordinal 0..1,000,000 整数、title / body 按
+  canonical text trim 后 1..200 / 1..20,000、metadata 与主动内容；
+  错误结构固定 `{ code, nodeKey?, field? }`，不回显 title / body / metadata；
+- **dirty**：结构 / 类型 / parent / ordinal / metadata / 文本任一变化都为真；
+  按 nodeKey 对齐，仅数组乱序或 CRLF / 首尾空白差异不产生伪 dirty；
+- **请求接线**：不新增 fetch 或请求体构造器；校验通过后仍由
+  `buildStoryBibleRevisionRequest(expectedCurrentVersion, draft)` 发送完整节点集；
+- 服务端 `story-bible-service.ts` 仍是最终门禁；web 侧逐字镜像长度、
+  ordinal、敏感键族、stable JSON 与主动内容正则，不发明近似规则；
+- 测试 `apps/web/test/novel-story-bible-structure.test.ts` **28** 条纯单测；
+- **未做**：页面按钮 / 弹窗 / 拖拽 / 表单、结构编辑浏览器 E2E、历史版本结构
+  编辑、版本 diff / 撤销 / 恢复、自动 revision、API / service / DB 改动、
+  新 migration、Coordinator / Runtime、Entity / WorkSetting / Chapter / 正文。
+- 后续结构 UI 卡只消费本 helper 的 `ok / errors` 结果：表单与拖拽必须先调用
+  对应操作再校验；保存仍复用 F 的完整节点集、expected version、全局保存锁与
+  409 策略，不在页面层另写一套树规则。
