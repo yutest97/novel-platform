@@ -18,7 +18,7 @@
   C1-B-D-A 本地复审通过；C1-B-D-B 本地复审通过；
   C1-B-D-C-A-REV-01、C1-B-D-C-B、C1-B-D-C-C-REV-01、
   C1-B-D-C-D-REV-01 本地复审通过；C1-B-D-C-E 的 REV-01 复审不通过，
-  REV-02 待修复；下一步 C1-B-D-C-E-REV-02；编辑 UI / E2E 后置
+  REV-02 本地实现待复审；下一步 C1-B-D-C-E-REV-02 复审；编辑 UI / E2E 后置
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1121,7 +1121,7 @@
     RAG / 图谱；新 migration；推送远端。
   - **Codex 独立复跑 27 条 client 测试与 web typecheck，通过；风险 76 关闭。**
 
-### C1-B-D-C 只读 UI（C1-B-D-C-E，REV-01 复审不通过，REV-02 待修复）
+### C1-B-D-C 只读 UI（C1-B-D-C-E，REV-01 复审不通过，REV-02 本地实现待复审）
 
 - 新增 Work 级页面 `/works/[id]/story-bible`，并在 Work 页提供入口；
 - 只通过 `fetchStoryBible` / `fetchStoryBibleVersions` /
@@ -1192,6 +1192,29 @@
     误报为合法空数据；
   - 发 `C1-B-D-C-E-REV-02`，要求版本详情与 nodes 显式区分
     `loading / ready / unavailable`；UI / E2E 暂缓。
+- **REV-02 本地实现完成（2026-11-11，待复审）**：
+  - 新增 `StoryBibleContentState = 'loading' | 'ready' | 'unavailable'`、
+    `storyBibleVersionDetailState(hasVersion, loading, hasError)`（优先级
+    `loading → ready → unavailable`）与 `storyBibleNodesDisplayState(loading,
+    hasError, count)`（`loading → (hasError || count === 0) ? unavailable : ready`）；
+  - 来源摘要 / 来源列表不再用 `activeVersion === null` 推断 loading：loading
+    显示“正在读取版本信息…”，ready 显示 digest / sources，unavailable 显示固定
+    “版本信息暂不可用”；selectedVersion 非空时可“重试读取版本”；
+  - 节点区 loading 优先；失败或 0 节点显示“节点暂不可用”，保留局部错误文案与
+    重试按钮；删除“该版本没有节点”，0 节点不再被当作合法 ready；已有 nodes
+    数据与局部错误同时存在时不伪装成新版本成功内容；
+  - 测试 19 → **25**：version detail 三态、取消后 unavailable 不是 loading、
+    nodes loading 优先、error / count0 → unavailable、count>0 才 ready、
+    0 节点永不 ready（6 条新增）；
+  - 灵敏度：① version detail 在 loading=false 且无版本时返回 loading →
+    2 条用例失败；② nodes 把 count0 判 ready → 2 条用例失败；恢复后 25/25；
+  - web **713**、全量 **1899**（15 / 10 / 95 / 132 / 868 / 713 / 66）、
+    workflow 仍 **868**；六段 E2E **227**；空库仍
+    24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK；
+    `format:check` / `lint` / `typecheck` / `build` / whitespace check 通过；
+  - 未做不变：编辑 / 保存 / revision POST、版本 diff / 撤销 / 恢复、浏览器 E2E、
+    API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
+    WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。
 
 ---
 
@@ -1276,15 +1299,15 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-E REV-01 复审不通过；REV-02 待修复；编辑 UI / E2E 暂缓 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-E REV-02 本地实现待复审；编辑 UI / E2E 暂缓 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读/编辑 UI、E2E；只读 UI REV-02 待修复 |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读/编辑 UI、E2E；只读 UI REV-02 本地实现待复审 |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
 | C1-B-D-C-D | Story Bible web client | REV-01 本地复审通过：nodeCount / nodes 1..1000 与 request canonical key/text 已对齐服务端；web 688 / 全量 1874 |
-| C1-B-D-C-E | Story Bible 只读 UI | REV-01 复审不通过，REV-02 待修复：下游 loading 状态已修正，但详情 / 节点仍把取消误报为读取或空数据 |
+| C1-B-D-C-E | Story Bible 只读 UI | REV-02 本地实现待复审：详情与节点显式 `loading / ready / unavailable`，取消或失败不再显示为读取中或合法空数据；25 条纯单测、web 713、全量 1899 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1382,7 +1405,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-E-REV-02` 修正下游不可用态渲染；
+- 当前下一步：`C1-B-D-C-E-REV-02` 本地实现完成待复审；
   编辑 UI / 保存与浏览器 E2E 后置；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
@@ -1481,7 +1504,7 @@ C1-B-D-C-E 卡：
 C1-B-D-C-E-REV-01 卡：
 `docs/tasks/C1-B-D-C-E-REV-01-refresh-loading-state.md`（复审不通过）。
 C1-B-D-C-E-REV-02 卡：
-`docs/tasks/C1-B-D-C-E-REV-02-downstream-unavailable-ux.md`（待修复）。
+`docs/tasks/C1-B-D-C-E-REV-02-downstream-unavailable-ux.md`（本地实现完成待复审）。
 
 当前下一步：
 
@@ -1508,7 +1531,10 @@ C1-B-D-C-E-REV-02 卡：
   nodeCount / nodes 严格 1..1000，request canonical key/text；
 - `C1-B-D-C-E-REV-01` 复审不通过：loading state 已修正，但页面仍从数据为空
   推断“正在读取”或“没有节点”，取消 / 不可用会被误报；
-- 下一阶段：`C1-B-D-C-E-REV-02`；修复通过后才进入作者编辑 / 保存 UI，
+- `C1-B-D-C-E-REV-02` 本地实现完成待复审：version detail 与 nodes 显式
+  `loading / ready / unavailable`；取消 / 失败显示固定不可用文案与重试，
+  0 节点不再显示为“没有节点”；25 条纯单测、web 713、全量 1899；
+- 下一阶段：`C1-B-D-C-E-REV-02` 复审；通过后才进入作者编辑 / 保存 UI，
   再单独做 E2E；
   只消费 DTO 与 parser，不新增 client 信任边界；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
@@ -2289,9 +2315,11 @@ C1-B-D-C-D 完成后的当前数字：
     永久停在“正在读取”。版本列表 loading 期间又被判为 empty，文案冲突。
     REV-01 已新增下游失效 helper 并让版本列表状态显式包含 loading；状态函数
     本身通过复审。~~
-79. （C1-B-D-C-E REV-01 复审失败，REV-02 待修复）页面仍从数据为空推断展示态：
-    历史版本请求被取消后 activeVersion null 会显示“正在读取版本信息/来源”；
-    nodes 为空会显示“该版本没有节点”，把 unavailable 误报成 loading / empty。
+79. （C1-B-D-C-E REV-01 复审失败，REV-02 本地实现待复审）页面仍从数据为空
+    推断展示态：历史版本请求被取消后 activeVersion null 会显示“正在读取版本
+    信息/来源”；nodes 为空会显示“该版本没有节点”，把 unavailable 误报成
+    loading / empty。REV-02 已新增 version detail / nodes 三态 helper，页面
+    不再用数据为空推断，待复审。
 
 ---
 

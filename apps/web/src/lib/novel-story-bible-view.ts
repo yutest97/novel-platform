@@ -155,6 +155,47 @@ export function invalidateStoryBibleDownstreamRequests(
   };
 }
 
+/** 版本详情与节点的三态展示：loading / ready / unavailable。 */
+export type StoryBibleContentState = 'loading' | 'ready' | 'unavailable';
+
+/**
+ * 版本详情（来源摘要 / 来源列表）的展示状态。
+ *
+ * 不能用 `activeVersion === null` 直接推断 loading：刷新 abort 下游后
+ * loading 已归零，此时没有版本对象只能说明详情不可用。
+ */
+export function storyBibleVersionDetailState(
+  hasVersion: boolean,
+  loading: boolean,
+  hasError: boolean,
+): StoryBibleContentState {
+  if (loading) {
+    return 'loading';
+  }
+  if (hasVersion) {
+    return 'ready';
+  }
+  void hasError;
+  return 'unavailable';
+}
+
+/**
+ * 节点列表的展示状态。
+ *
+ * 客户端契约规定合法响应的 nodes 恒为 1..1000，因此 0 节点不可能是
+ * ready 空态；失败或 0 节点一律视为 unavailable。
+ */
+export function storyBibleNodesDisplayState(
+  loading: boolean,
+  hasError: boolean,
+  count: number,
+): StoryBibleContentState {
+  if (loading) {
+    return 'loading';
+  }
+  return hasError || count === 0 ? 'unavailable' : 'ready';
+}
+
 /** 版本标签：当前版本必须与历史版本可区分。 */
 export function storyBibleVersionText(versionNo: number, currentVersion: number): string {
   return versionNo === currentVersion

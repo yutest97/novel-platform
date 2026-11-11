@@ -32,10 +32,12 @@ import {
   isStoryBibleMissingError,
   storyBibleDigestPrefix,
   storyBibleNodeTypeLabel,
+  storyBibleNodesDisplayState,
   storyBibleNodesInServerOrder,
   storyBibleParentText,
   storyBibleSelectedVersionText,
   storyBibleSourceItems,
+  storyBibleVersionDetailState,
   storyBibleVersionOptionText,
   storyBibleVersionText,
   storyBibleVersionsNotice,
@@ -313,6 +315,14 @@ export default function StoryBiblePage(): React.ReactElement {
     selectedManifest ??
     (manifest !== null && selectedVersion === manifest.currentVersion ? manifest.version : null);
 
+  // loading 已归零但 activeVersion 仍为空时只能判定为不可用，不能当作仍在读取。
+  const versionDetailState = storyBibleVersionDetailState(
+    activeVersion !== null,
+    selectedManifestLoading,
+    selectedManifestError !== '',
+  );
+  const nodesState = storyBibleNodesDisplayState(nodesLoading, nodesError !== '', nodes.length);
+
   if (state.status === 'loading') {
     return (
       <main className="page">
@@ -402,9 +412,15 @@ export default function StoryBiblePage(): React.ReactElement {
               <dd>{formatDateTime(manifest.updatedAt)}</dd>
               <dt>来源摘要</dt>
               <dd>
-                {activeVersion === null ? (
-                  <span className="hint">正在读取版本信息…</span>
-                ) : (
+                {versionDetailState === 'loading' ? (
+                  <span className="hint" role="status">
+                    正在读取版本信息…
+                  </span>
+                ) : versionDetailState === 'unavailable' ? (
+                  <span className="hint" data-testid="story-bible-version-unavailable">
+                    版本信息暂不可用
+                  </span>
+                ) : activeVersion === null ? null : (
                   <>
                     <code data-testid="story-bible-digest">
                       {storyBibleDigestPrefix(activeVersion.sourceDigest)}
@@ -418,9 +434,15 @@ export default function StoryBiblePage(): React.ReactElement {
               </dd>
               <dt>来源</dt>
               <dd>
-                {activeVersion === null ? (
-                  <span className="hint">正在读取来源…</span>
-                ) : (
+                {versionDetailState === 'loading' ? (
+                  <span className="hint" role="status">
+                    正在读取版本信息…
+                  </span>
+                ) : versionDetailState === 'unavailable' ? (
+                  <span className="hint" data-testid="story-bible-sources-unavailable">
+                    版本信息暂不可用
+                  </span>
+                ) : activeVersion === null ? null : (
                   <ul className="kv-list" data-testid="story-bible-sources">
                     {storyBibleSourceItems(activeVersion.sources).map((item) => (
                       <li key={item.key}>
@@ -441,12 +463,7 @@ export default function StoryBiblePage(): React.ReactElement {
                 {selectedManifestError}
               </p>
             )}
-            {selectedManifestLoading ? (
-              <p className="hint" role="status">
-                正在读取版本信息…
-              </p>
-            ) : null}
-            {selectedManifestError === '' || selectedVersion === null ? null : (
+            {versionDetailState === 'unavailable' && selectedVersion !== null ? (
               <button
                 type="button"
                 className="btn-secondary"
@@ -454,7 +471,7 @@ export default function StoryBiblePage(): React.ReactElement {
               >
                 重试读取版本
               </button>
-            )}
+            ) : null}
           </div>
 
           <div className="card">
@@ -501,20 +518,25 @@ export default function StoryBiblePage(): React.ReactElement {
 
           <div className="card">
             <h2>节点（{nodes.length}）</h2>
-            {nodesLoading ? (
+            {nodesState === 'loading' ? (
               <p className="hint" role="status">
                 正在读取节点…
               </p>
             ) : null}
-            {nodesError === '' ? null : (
+            {nodesState === 'unavailable' ? (
               <>
-                <p
-                  className="alert alert--error"
-                  role="alert"
-                  data-testid="story-bible-nodes-error"
-                >
-                  {nodesError}
+                <p className="hint" data-testid="story-bible-nodes-unavailable">
+                  节点暂不可用
                 </p>
+                {nodesError === '' ? null : (
+                  <p
+                    className="alert alert--error"
+                    role="alert"
+                    data-testid="story-bible-nodes-error"
+                  >
+                    {nodesError}
+                  </p>
+                )}
                 {selectedVersion === null ? null : (
                   <button
                     type="button"
@@ -525,9 +547,6 @@ export default function StoryBiblePage(): React.ReactElement {
                   </button>
                 )}
               </>
-            )}
-            {!nodesLoading && nodesError === '' && nodes.length === 0 ? (
-              <p className="hint">该版本没有节点。</p>
             ) : null}
             {nodes.map((item) => (
               <article

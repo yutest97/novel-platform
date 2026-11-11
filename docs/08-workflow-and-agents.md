@@ -4337,3 +4337,27 @@ scene / foreshadowing / question`。
 - 未做：编辑 / 保存 / revision POST、版本 diff / 撤销 / 恢复、浏览器 E2E、
   API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
   WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。
+
+**C1-B-D-C-E-REV-02 下游不可用态（2026-11-11，本地实现待复审）**
+
+- 新增 `StoryBibleContentState = 'loading' | 'ready' | 'unavailable'`；
+  `storyBibleVersionDetailState(hasVersion, loading, hasError)` 按 `loading →
+  ready → unavailable` 判定，`storyBibleNodesDisplayState(loading, hasError,
+  count)` 按 `loading → (hasError || count === 0) ? unavailable : ready` 判定；
+- 来源摘要 / 来源列表不再用 `activeVersion === null` 推断 loading：loading
+  显示“正在读取版本信息…”，ready 显示 digest / sources，unavailable 显示
+  固定“版本信息暂不可用”；`selectedVersion` 非空时可“重试读取版本”；
+- 节点区 loading 优先；失败或 0 节点显示“节点暂不可用”，保留局部错误与重试；
+  删除“该版本没有节点”，0 节点不再被当作合法 ready；已有 nodes 数据与局部
+  错误同时存在时不伪装成新版本成功内容；
+- 测试 19 → **25**（version detail 三态、取消后 unavailable 不是 loading、
+  nodes loading 优先、error / count0 → unavailable、count>0 才 ready、
+  0 节点永不 ready）；
+- 灵敏度：① version detail 在 loading=false 且无版本时返回 loading →
+  2 条用例失败；② nodes 把 count0 判 ready → 2 条用例失败；恢复后 25/25；
+- web **713**、全量 **1899**、workflow **868**；六段 E2E **227**；空库仍
+  24 / 33 / 35 / 101；`format:check` / `lint` / `typecheck` / `build` /
+  whitespace check 通过；
+- 未做：编辑 / 保存 / revision POST、版本 diff / 撤销 / 恢复、浏览器 E2E、
+  API / service / DB、Coordinator / Runtime / ToolWorkflow、Entity /
+  WorkSetting / Chapter / 正文、RAG / 图谱、新 migration、推送远端。

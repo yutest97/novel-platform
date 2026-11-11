@@ -24,11 +24,13 @@ import {
   storyBibleDigestPrefix,
   storyBibleNodeGroupLabel,
   storyBibleNodeTypeLabel,
+  storyBibleNodesDisplayState,
   storyBibleNodesInServerOrder,
   storyBibleParentText,
   storyBibleSelectedVersionText,
   storyBibleSourceItems,
   storyBibleSourceText,
+  storyBibleVersionDetailState,
   storyBibleVersionKey,
   storyBibleVersionOptionText,
   storyBibleVersionText,
@@ -231,6 +233,39 @@ describe('刷新时下游请求失效', () => {
     expect(dirty.versionsLoading).toBe(true);
     expect(dirty.versionsFailed).toBe(true);
     expect(dirty.nodesError).toBe('节点读取失败');
+  });
+});
+
+describe('版本详情与节点展示状态', () => {
+  it('版本详情 loading / ready / unavailable 三态', () => {
+    expect(storyBibleVersionDetailState(true, true, false)).toBe('loading');
+    expect(storyBibleVersionDetailState(true, false, false)).toBe('ready');
+    expect(storyBibleVersionDetailState(false, false, false)).toBe('unavailable');
+  });
+
+  it('选中版本请求被取消后是 unavailable，不是 loading', () => {
+    const state = storyBibleVersionDetailState(false, false, false);
+    expect(state).toBe('unavailable');
+    expect(state).not.toBe('loading');
+  });
+
+  it('节点 loading 优先于失败与空列表', () => {
+    expect(storyBibleNodesDisplayState(true, false, 0)).toBe('loading');
+    expect(storyBibleNodesDisplayState(true, true, 3)).toBe('loading');
+  });
+
+  it('节点失败或 0 节点都是 unavailable', () => {
+    expect(storyBibleNodesDisplayState(false, true, 3)).toBe('unavailable');
+    expect(storyBibleNodesDisplayState(false, false, 0)).toBe('unavailable');
+  });
+
+  it('有节点且非 loading / 非失败才是 ready', () => {
+    expect(storyBibleNodesDisplayState(false, false, 1)).toBe('ready');
+  });
+
+  it('0 节点永远不会得到 ready 成功态', () => {
+    expect(storyBibleNodesDisplayState(false, false, 0)).not.toBe('ready');
+    expect(storyBibleNodesDisplayState(false, true, 0)).not.toBe('ready');
   });
 });
 
