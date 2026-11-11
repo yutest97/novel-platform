@@ -16,6 +16,8 @@
 ```
 
 Trae 会读取 `CURRENT.json` 和对应任务卡，不需要手工转发整张卡。
+Trae 的实现提交必须包含当前 `taskId`；桥接脚本以此识别真正完成提交，
+不会把文档提交、截图还原或自动化脚本提交误认成任务实现。
 
 ## 状态
 
@@ -48,8 +50,8 @@ blocked          需要用户决策或环境处理
 .\scripts\agent-bridge.ps1 watch -IntervalSeconds 120
 ```
 
-`trae_working` 状态下，如果 HEAD 仍等于 `baseCommit`，脚本只会等待；
-检测到新 HEAD 后才启动 Codex 复审。
+`trae_working` 状态下，脚本只在 `baseCommit..HEAD` 中找到包含当前 `taskId`
+的提交后才启动 Codex 复审；其它新提交不会触发。
 
 ## 人工门禁
 

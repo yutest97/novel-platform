@@ -46,6 +46,21 @@ function Get-Head {
   return (& git -C $RepoRoot rev-parse --short HEAD).Trim()
 }
 
+function Find-TaskCommit {
+  param([object]$State)
+  $commits = @(
+    & git -C $RepoRoot log `
+      "$($State.baseCommit)..HEAD" `
+      --fixed-strings `
+      --grep="$($State.taskId)" `
+      --format='%H'
+  ) | Where-Object { $_ -match '^[0-9a-f]{40}$' }
+  if ($commits.Count -eq 0) {
+    return $null
+  }
+  return $commits[0]
+}
+
 function Assert-CleanForTrae {
   $status = @(& git -C $RepoRoot status --short)
   $unexpected = $status | Where-Object { $_ -notmatch '^\?\? \.tmp/' }
@@ -68,15 +83,16 @@ function Invoke-Trae {
   if ($State.status -notin @('ready_for_trae', 'trae_working')) {
     throw "当前状态 $($State.status) 不能启动 Trae"
   }
-  if ($State.status -eq 'trae_working' -and (Get-Head) -eq $State.baseCommit) {
-    Write-BridgeLog 'Trae 已在执行，HEAD 尚未变化；等待。'
-    return
-  }
-  if ($State.status -eq 'trae_working' -and (Get-Head) -ne $State.baseCommit) {
-    $State.status = 'ready_for_review'
-    $State.traeCommit = Get-Head
-    Write-State $State
-    Write-BridgeLog "检测到 Trae 提交 $($State.traeCommit)，转为 ready_for_review。"
+  if ($State.status -eq 'trae_working') {
+    $taskCommit = Find-TaskCommit $State
+    if ($null -eq $taskCommit) {
+      Write-BridgeLog 'Trae 已在执行，尚未发现包含 taskId 的实现提交；等待。'
+    } else {
+      $State.status = 'ready_for_review'
+      $State.traeCommit = $taskCommit
+      Write-State $State
+      Write-BridgeLog "检测到 Trae 提交 $taskCommit，转为 ready_for_review。"
+    }
     return
   }
 
@@ -113,25 +129,24 @@ docs/automation/CURRENT.json 和任务卡：$($State.card)
 
 function Invoke-Review {
   $State = Read-State
-  $head = Get-Head
-  if ($head -eq $State.baseCommit) {
-    throw "HEAD 仍等于 baseCommit $($State.baseCommit)，没有可复审提交"
-  }
   if ($State.status -notin @('ready_for_review', 'trae_working', 'codex_reviewing')) {
     throw "当前状态 $($State.status) 不能启动 Codex 复审"
   }
-  if ($State.status -eq 'trae_working') {
-    $State.traeCommit = $head
+  $taskCommit = if ($State.traeCommit) { $State.traeCommit } else { Find-TaskCommit $State }
+  if ($null -eq $taskCommit) {
+    throw "在 $($State.baseCommit)..HEAD 中找不到包含 taskId $($State.taskId) 的实现提交"
   }
+  $State.traeCommit = $taskCommit
   $State.status = 'codex_reviewing'
-  $State.reviewCommit = $head
+  $State.reviewCommit = $taskCommit
   Write-State $State
 
   $prompt = @"
 你是 Codex 复审者，不是实现者。
 读取 AGENTS.md、docs/09-project-memory.md、docs/07-master-roadmap.md、
 docs/automation/CURRENT.json、任务卡 $($State.card)，并复审从
-$($State.baseCommit) 到 HEAD $head 的真实提交、测试与文档。
+$($State.baseCommit) 到 Trae 实现提交 $taskCommit 的真实提交、测试与文档。
+重点检查 `git show $taskCommit`，不要把桥接脚本 / 复审文档提交误算为任务实现。
 
 要求：
 1. 独立检查代码、测试、灵敏度、工作区和声明数字；
@@ -143,7 +158,7 @@ $($State.baseCommit) 到 HEAD $head 的真实提交、测试与文档。
 6. 若需要产品决策、危险操作、推送或合并，状态写 blocked 并停止。
 "@
 
-  Write-BridgeLog "启动 Codex 复审：$($State.taskId) @ $head"
+  Write-BridgeLog "启动 Codex 复审：$($State.taskId) @ $taskCommit"
   if ($NoLaunch) {
     Write-Host "Codex prompt:`n$prompt"
     return
@@ -157,11 +172,12 @@ function Invoke-Next {
   switch ($State.status) {
     'ready_for_trae' { Invoke-Trae }
     'trae_working' {
-      if ((Get-Head) -eq $State.baseCommit) {
+      $taskCommit = Find-TaskCommit $State
+      if ($null -eq $taskCommit) {
         Write-BridgeLog '等待 Trae 提交；不重复启动。'
       } else {
         $State.status = 'ready_for_review'
-        $State.traeCommit = Get-Head
+        $State.traeCommit = $taskCommit
         Write-State $State
         Invoke-Review
       }

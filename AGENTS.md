@@ -130,6 +130,7 @@ git show --check
 - 当前交接状态以 `docs/automation/CURRENT.json` 为准；
 - Trae 执行任务时，只读取其中 `card` 指向的任务卡，不自行扩大范围；
 - Trae 完成后把状态更新为 `ready_for_review`，写入真实 `traeCommit` 并本地提交；
+- Trae 实现提交信息必须包含当前任务 ID，供桥接脚本可靠识别；
 - Codex 复审通过后创建下一张小卡；失败时创建 REV 修复卡；
 - 状态不得在复审前提前写成 `passed`；
 - `.tmp/agent-bridge/` 只保存脚本日志与临时状态，不提交；
