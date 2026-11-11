@@ -79,10 +79,10 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-G 本地复审通过；H-A REV-02 本地复审通过；H-B-A 本地实现待复审 |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | C1-B-D-C-G 本地复审通过；H-A REV-02 本地复审通过；H-B-A 首次复审不通过，REV-01 待修复 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
-| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E | A / B / C / D / E / F-REV-01 / G / H-A REV-02 本地复审通过；H-B-A 本地实现待复审 |
+| **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E | A / B / C / D / E / F-REV-01 / G / H-A REV-02 本地复审通过；H-B-A REV-01 待修复 |
 | **C1-B-D-C-A** | Story Bible revision 服务 | 完整节点集 → append-only v2+；版本列表与历史读取；不接 HTTP API/UI/Entity | REV-01 本地复审通过 |
 | **C1-B-D-C-B** | Story Bible 只读 HTTP API | 当前 / 历史 manifest 与 nodes 的白名单 GET；不接 revision POST/UI | 本地复审通过 |
 | **C1-B-D-C-C** | Story Bible 写入 HTTP API | Work 级 revision POST、严格请求体、201/200/409 与并发；不接 UI | REV-01 本地复审通过 |
@@ -98,7 +98,8 @@
 | **C1-B-D-C-H-A** | nodeType 与 metadata 编辑 UI | 当前版本每节点类型选择与 metadata JSON 编辑，复用 G 校验和 F 保存锁；不含增删 / 移动 / 改父 / E2E | REV-02 本地复审通过 |
 | **C1-B-D-C-H-A-REV-01** | metadata dirty 与 Map 安全 | 非法 metadata 文本参与取消 / 离页 dirty；metadata 文本 map 原型安全并对缺项报错 | 复审不通过，已由 REV-02 补齐保存门禁 |
 | **C1-B-D-C-H-A-REV-02** | metadata 错误保存门禁 | 提交准入独立判断 dirty、保存锁与 metadata 错误；非法文本保持禁用保存 | 本地复审通过：4 条准入测试，web 786 / 全量 1972 |
-| **C1-B-D-C-H-B-A** | 新增 / 删除节点 UI | 当前版本新增节点表单、叶节点删除与 G helper 接线；草稿与 metadata Map 原子同步；不含移动 / 改父 / E2E | 本地实现待复审：14 条新增测试，web 800 / 全量 1986 |
+| **C1-B-D-C-H-B-A** | 新增 / 删除节点 UI | 当前版本新增节点表单、叶节点删除与 G helper 接线；草稿与 metadata Map 原子同步；不含移动 / 改父 / E2E | 首次复审不通过：新增表单输入未进入取消 / 离页 dirty |
+| **C1-B-D-C-H-B-A-REV-01** | 新增表单离页保护 | 新增表单未提交输入参与取消和 beforeunload，但不启用保存按钮 | 待 Trae |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -280,3 +281,4 @@
 | 2026-11-11 | C1-B-D-C-H-A-REV-02 本地实现：新增 `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)` = `dirty && !locked && errors.length === 0`，页面保存按钮只消费该 helper；取消 / beforeunload 继续用 merged dirty，非法文本仍保留输入并禁用保存。新增 4 条（27 条），web 786 / 全量 1972、E2E 227、空库 24 / 33 / 35 / 101；不进入 H-B |
 | 2026-11-11 | C1-B-D-C-H-A-REV-02 本地复审通过：27 条结构编辑器测试、三文件 73 条回归、web typecheck / lint / format / production build 独立通过；`canSubmitStoryBibleStructureEditor` 将 dirty、保存锁与 metadata 错误分离，非法文本保持禁用保存。下一步 H-B-A 新增 / 删除节点 UI |
 | 2026-11-11 | C1-B-D-C-H-B-A 本地实现：`nextStoryBibleSiblingOrdinal` / `createStoryBibleNodeInput` / `add`·`delete...WithMeta`；编辑态新增表单与叶节点删除，草稿与 metadata Map 原子同步；有子节点 `NODE_HAS_CHILDREN`、只剩一个 `DRAFT_LAST_NODE`、超限 `ORDINAL_EXHAUSTED`；新增 14 条（41 条），web 800 / 全量 1986、六段 E2E 227、空库 24 / 33 / 35 / 101；不含移动 / 改父 / 拖拽 / 结构 E2E |
+| 2026-11-12 | C1-B-D-C-H-B-A 首次本地复审不通过：41 条结构编辑器测试、web typecheck / lint / format / production build 通过，新增 / 删除与 Map 同步主路径成立；但新增表单只填写未提交时不进入取消 / 离页 dirty，可能无提示丢失作者输入。发 REV-01，只补表单 leave-dirty，不改变 submit gate |

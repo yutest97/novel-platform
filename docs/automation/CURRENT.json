@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-B-A",
-  "card": "docs/tasks/C1-B-D-C-H-B-A-add-delete-ui.md",
-  "status": "ready_for_review",
-  "baseCommit": "689fe6a",
-  "traeCommit": "afdcdd7",
+  "taskId": "C1-B-D-C-H-B-A-REV-01",
+  "card": "docs/tasks/C1-B-D-C-H-B-A-REV-01-new-form-dirty.md",
+  "status": "ready_for_trae",
+  "baseCommit": "afdcdd7",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-12T00:05:00.0000000+08:00"
+  "updatedAt": "2026-11-12T00:17:03.9743266+08:00"
 }

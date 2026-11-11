@@ -4572,7 +4572,7 @@ scene / foreshadowing / question`。
 - **未做**：浏览器结构编辑 E2E、版本 diff、撤销 / 恢复、H-B 增删 / 移动 /
   改父、API / service / DB 改动、新 migration。
 
-**C1-B-D-C-H-B-A 新增与删除节点 UI（2026-11-11，本地实现待复审）**
+**C1-B-D-C-H-B-A 新增与删除节点 UI（首次 Codex 复审不通过）**
 
 - 边界：F 负责 title / body 与保存锁，G 负责 7 字段草稿、树 / key / ordinal /
   metadata 语义校验，H-A 负责 nodeType / metadata 文本与 submit gate；H-B-A
@@ -4609,3 +4609,16 @@ scene / foreshadowing / question`。
   ② 新增节点不写入 metadata Map → 2 条用例失败；两处均已还原，41/41 全绿；
 - **未做**：同级前移 / 后移 / 拖拽、改父、历史版本结构编辑、浏览器结构编辑
   E2E、API / service / DB 改动、新 migration、版本 diff、撤销 / 恢复。
+
+**C1-B-D-C-H-B-A 首次 Codex 复审不通过（2026-11-12）**
+
+- 41 条结构编辑器测试、web typecheck / lint / format / production build
+  通过；新增 ordinal / 表单、叶节点删除、`DRAFT_LAST_NODE`、Map 同步与原型
+  同名 key 均成立；
+- 但 `newNodeForm` 只填写、尚未点击“新增节点”时，草稿 semantic dirty 仍为
+  false，页面取消确认与 `beforeunload` 只消费 `draftDirty`，会无提示丢失
+  未提交表单内容；
+- 发 `C1-B-D-C-H-B-A-REV-01`：新增
+  `isStoryBibleNewNodeFormDirty`，页面使用
+  `leaveDirty = draftDirty || newNodeFormDirty` 仅保护取消 / 离页；保存按钮
+  继续只消费 submit gate，单独的表单输入不能启用保存。不进入 H-B-B。
