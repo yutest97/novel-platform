@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-B-A-REV-01",
-  "card": "docs/tasks/C1-B-D-C-H-B-A-REV-01-new-form-dirty.md",
-  "status": "passed",
-  "baseCommit": "afdcdd7",
-  "traeCommit": "8579bf6",
+  "taskId": "C1-B-D-C-H-B-B-A",
+  "card": "docs/tasks/C1-B-D-C-H-B-B-A-sibling-move-ui.md",
+  "status": "ready_for_review",
+  "baseCommit": "8579bf6",
+  "traeCommit": "3dbffa8",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-B-D-C-H-B-B-A",
-  "updatedAt": "2026-11-12T00:44:55.1591741+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-12T01:20:00.0000000+08:00"
 }
