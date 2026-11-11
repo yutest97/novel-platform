@@ -4398,3 +4398,13 @@ scene / foreshadowing / question`。
   版本编辑、版本 diff、撤销 / 恢复、自动 revision、浏览器 E2E、API / service /
   DB、Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter /
   正文、RAG / 图谱、新 migration、推送远端。
+
+**首次 Codex 本地复审不通过（2026-11-11）**
+
+- 14 条纯策略用例与 web typecheck 通过，编辑门禁、7 字段草稿、dirty、
+  request body、409 分类和旧响应 seq / session 隔离成立；
+- 但保存请求在途时 title / body 输入仍可编辑，版本选择与刷新仍可操作；
+- 若保存请求成功，页面会执行 `resetEditing()` 并重载 manifest / nodes，
+  保存期间新输入的内容会被无提示丢弃；
+- 发 `C1-B-D-C-F-REV-01`：保存中冻结所有 draft 与查看上下文变更入口，
+  并在页面处理函数中做同步守卫；结构编辑 / E2E 暂缓。
