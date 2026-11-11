@@ -1,0 +1,213 @@
+[CmdletBinding()]
+param(
+  [ValidateSet('status', 'next', 'trae', 'review', 'watch')]
+  [string]$Command = 'status',
+
+  [ValidateRange(10, 3600)]
+  [int]$IntervalSeconds = 120,
+
+  [switch]$NoLaunch
+)
+
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$StatePath = Join-Path $RepoRoot 'docs/automation/CURRENT.json'
+$LogDir = Join-Path $RepoRoot '.tmp/agent-bridge'
+$TraeCli = 'E:\Trae CN\bin\trae-cn.cmd'
+$CodexCli = (Get-Command codex -ErrorAction Stop).Source
+
+New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+
+function Write-BridgeLog {
+  param([string]$Message)
+  $line = "[{0}] {1}" -f (Get-Date).ToString('s'), $Message
+  Write-Host $line
+  Add-Content -LiteralPath (Join-Path $LogDir 'bridge.log') -Value $line -Encoding utf8
+}
+
+function Read-State {
+  if (-not (Test-Path -LiteralPath $StatePath)) {
+    throw "找不到状态文件：$StatePath"
+  }
+  return Get-Content -LiteralPath $StatePath -Raw -Encoding utf8 | ConvertFrom-Json
+}
+
+function Write-State {
+  param([object]$State)
+  $State.updatedAt = (Get-Date).ToString('o')
+  $json = $State | ConvertTo-Json -Depth 8
+  $temp = "$StatePath.$PID.tmp"
+  Set-Content -LiteralPath $temp -Value $json -Encoding utf8
+  Move-Item -LiteralPath $temp -Destination $StatePath -Force
+}
+
+function Get-Head {
+  return (& git -C $RepoRoot rev-parse --short HEAD).Trim()
+}
+
+function Assert-CleanForTrae {
+  $status = @(& git -C $RepoRoot status --short)
+  $unexpected = $status | Where-Object { $_ -notmatch '^\?\? \.tmp/' }
+  if ($unexpected.Count -gt 0) {
+    throw "Trae 启动前工作区不干净：`n$($unexpected -join [Environment]::NewLine)"
+  }
+}
+
+function Assert-TaskCard {
+  param([object]$State)
+  $cardPath = Join-Path $RepoRoot $State.card
+  if (-not (Test-Path -LiteralPath $cardPath)) {
+    throw "任务卡不存在：$cardPath"
+  }
+  return $cardPath
+}
+
+function Invoke-Trae {
+  $State = Read-State
+  if ($State.status -notin @('ready_for_trae', 'trae_working')) {
+    throw "当前状态 $($State.status) 不能启动 Trae"
+  }
+  if ($State.status -eq 'trae_working' -and (Get-Head) -eq $State.baseCommit) {
+    Write-BridgeLog 'Trae 已在执行，HEAD 尚未变化；等待。'
+    return
+  }
+  if ($State.status -eq 'trae_working' -and (Get-Head) -ne $State.baseCommit) {
+    $State.status = 'ready_for_review'
+    $State.traeCommit = Get-Head
+    Write-State $State
+    Write-BridgeLog "检测到 Trae 提交 $($State.traeCommit)，转为 ready_for_review。"
+    return
+  }
+
+  Assert-CleanForTrae
+  $cardPath = Assert-TaskCard $State
+  if (-not (Test-Path -LiteralPath $TraeCli)) {
+    throw "找不到 Trae CLI：$TraeCli"
+  }
+
+  $State.status = 'trae_working'
+  Write-State $State
+  $prompt = @"
+执行当前任务。
+读取仓库根目录的 AGENTS.md、docs/09-project-memory.md、docs/07-master-roadmap.md、
+docs/automation/CURRENT.json 和任务卡：$($State.card)
+任务 ID：$($State.taskId)
+严格按任务卡完成实现、测试、灵敏度、全量验证与必要 E2E。
+完成后更新 CURRENT.json 为 ready_for_review，写入 traeCommit，并本地提交。
+不要推送远端。
+"@
+
+  Write-BridgeLog "启动 Trae：$($State.taskId)"
+  if ($NoLaunch) {
+    Write-Host "Trae prompt:`n$prompt"
+    return
+  }
+  Push-Location $RepoRoot
+  try {
+    & $TraeCli chat -m agent -a $cardPath $prompt
+  } finally {
+    Pop-Location
+  }
+}
+
+function Invoke-Review {
+  $State = Read-State
+  $head = Get-Head
+  if ($head -eq $State.baseCommit) {
+    throw "HEAD 仍等于 baseCommit $($State.baseCommit)，没有可复审提交"
+  }
+  if ($State.status -notin @('ready_for_review', 'trae_working', 'codex_reviewing')) {
+    throw "当前状态 $($State.status) 不能启动 Codex 复审"
+  }
+  if ($State.status -eq 'trae_working') {
+    $State.traeCommit = $head
+  }
+  $State.status = 'codex_reviewing'
+  $State.reviewCommit = $head
+  Write-State $State
+
+  $prompt = @"
+你是 Codex 复审者，不是实现者。
+读取 AGENTS.md、docs/09-project-memory.md、docs/07-master-roadmap.md、
+docs/automation/CURRENT.json、任务卡 $($State.card)，并复审从
+$($State.baseCommit) 到 HEAD $head 的真实提交、测试与文档。
+
+要求：
+1. 独立检查代码、测试、灵敏度、工作区和声明数字；
+2. 通过时更新 docs 状态、提交复审记录，并创建下一张足够小的任务卡；
+3. 不通过时创建 REV 修复卡，指出可复现问题和必须补的测试；
+4. 更新 CURRENT.json：通过写 passed 和 nextTask；失败写 changes_requested
+   和新的 fix card，状态回到 ready_for_trae；
+5. 本地提交，不推送远端；
+6. 若需要产品决策、危险操作、推送或合并，状态写 blocked 并停止。
+"@
+
+  Write-BridgeLog "启动 Codex 复审：$($State.taskId) @ $head"
+  if ($NoLaunch) {
+    Write-Host "Codex prompt:`n$prompt"
+    return
+  }
+  & $CodexCli exec -C $RepoRoot -s workspace-write -a never $prompt
+}
+
+function Invoke-Next {
+  $State = Read-State
+  Write-BridgeLog "当前任务：$($State.taskId) / $($State.status) / HEAD $(Get-Head)"
+  switch ($State.status) {
+    'ready_for_trae' { Invoke-Trae }
+    'trae_working' {
+      if ((Get-Head) -eq $State.baseCommit) {
+        Write-BridgeLog '等待 Trae 提交；不重复启动。'
+      } else {
+        $State.status = 'ready_for_review'
+        $State.traeCommit = Get-Head
+        Write-State $State
+        Invoke-Review
+      }
+    }
+    'ready_for_review' { Invoke-Review }
+    'codex_reviewing' {
+      Write-BridgeLog 'Codex 正在复审或上次异常退出；请检查后人工恢复状态。'
+    }
+    'passed' {
+      Write-BridgeLog "当前卡已通过。nextTask=$($State.nextTask)"
+    }
+    'changes_requested' {
+      Write-BridgeLog "当前卡未通过，修复卡=$($State.card)"
+    }
+    'blocked' {
+      Write-BridgeLog '任务被阻塞，等待用户处理。'
+    }
+    default { throw "未知状态：$($State.status)" }
+  }
+}
+
+switch ($Command) {
+  'status' {
+    $State = Read-State
+    [pscustomobject]@{
+      taskId = $State.taskId
+      status = $State.status
+      card = $State.card
+      baseCommit = $State.baseCommit
+      traeCommit = $State.traeCommit
+      currentHead = Get-Head
+      nextTask = $State.nextTask
+    } | Format-List
+  }
+  'next' { Invoke-Next }
+  'trae' { Invoke-Trae }
+  'review' { Invoke-Review }
+  'watch' {
+    Write-BridgeLog "开始 watch，间隔 $IntervalSeconds 秒。"
+    while ($true) {
+      try {
+        Invoke-Next
+      } catch {
+        Write-BridgeLog "本轮失败：$($_.Exception.Message)"
+      }
+      Start-Sleep -Seconds $IntervalSeconds
+    }
+  }
+}

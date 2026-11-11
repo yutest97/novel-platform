@@ -124,3 +124,14 @@ git show --check
 
 数据库测试和 E2E 使用项目现有环境变量与测试夹具。若本机 PostgreSQL 被回收，
 先恢复数据库并确认 `prisma migrate status`，不要把环境失败误判为代码失败。
+
+## 10. Codex / Trae 自动化接力
+
+- 当前交接状态以 `docs/automation/CURRENT.json` 为准；
+- Trae 执行任务时，只读取其中 `card` 指向的任务卡，不自行扩大范围；
+- Trae 完成后把状态更新为 `ready_for_review`，写入真实 `traeCommit` 并本地提交；
+- Codex 复审通过后创建下一张小卡；失败时创建 REV 修复卡；
+- 状态不得在复审前提前写成 `passed`；
+- `.tmp/agent-bridge/` 只保存脚本日志与临时状态，不提交；
+- 自动化不授权推送、合并、发布、删除数据或危险数据库操作；
+- 详细协议见 `docs/automation/README.md`。
