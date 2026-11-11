@@ -13,7 +13,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 
 import {
   fetchStoryBible,
@@ -31,9 +31,15 @@ import {
   STORY_BIBLE_TEXT_LIMITS,
   buildStoryBibleRevisionRequest,
   buildStoryBibleTextDraft,
+  canChangeStoryBibleViewContext,
   canEditStoryBibleCurrentVersion,
+  canMutateStoryBibleDraft,
+  canRunStoryBibleEditorAction,
   isStaleStoryBibleSaveResponse,
+  isStaleStoryBibleSaveSession,
   isStoryBibleDraftDirty,
+  isStoryBibleEditorLocked,
+  shouldClearSubmittedStoryBibleDraft,
   shouldConfirmStoryBibleCancel,
   shouldOfferStoryBibleReload,
   shouldResetStoryBibleEditing,
@@ -331,6 +337,9 @@ export default function StoryBiblePage(): React.ReactElement {
   }, [state.status, loadManifest]);
 
   const handleSelectVersion = (value: string): void => {
+    if (!canRunStoryBibleEditorAction('select-version', savingRef.current)) {
+      return;
+    }
     const versionNo = Number(value);
     if (!Number.isSafeInteger(versionNo) || versionNo < 1) {
       return;
@@ -345,7 +354,24 @@ export default function StoryBiblePage(): React.ReactElement {
   };
 
   const handleRefresh = (): void => {
+    if (!canRunStoryBibleEditorAction('refresh', savingRef.current)) {
+      return;
+    }
     void loadManifest();
+  };
+
+  // 保存请求在途时，返回作品与退出登录同样被锁；不依赖 disabled / aria-disabled。
+  const handleBackClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (!canRunStoryBibleEditorAction('return', savingRef.current)) {
+      event.preventDefault();
+    }
+  };
+
+  const handleLogout = (): void => {
+    if (!canRunStoryBibleEditorAction('logout', savingRef.current)) {
+      return;
+    }
+    void logoutAndRedirect(router);
   };
 
   const versionsState = storyBibleVersionsState(versions.length, versionsFailed, versionsLoading);
@@ -374,6 +400,8 @@ export default function StoryBiblePage(): React.ReactElement {
     nodesState === 'ready' &&
     canEditStoryBibleCurrentVersion(selectedVersion, manifest.currentVersion);
   const draftDirty = editing && isStoryBibleDraftDirty(draft, nodes);
+  // 保存请求在途时，所有编辑与上下文切换入口共用同一把锁。
+  const editLocked = isStoryBibleEditorLocked(saving);
 
   // 历史版本、刷新到节点未就绪或 404 时，编辑态必须退出并丢弃草稿。
   useEffect(() => {
@@ -390,7 +418,7 @@ export default function StoryBiblePage(): React.ReactElement {
   }, [editing, missing, nodesState, selectedVersion, manifest, resetEditing]);
 
   const handleStartEdit = (): void => {
-    if (!editable || savingRef.current) {
+    if (!editable || !canRunStoryBibleEditorAction('start-edit', savingRef.current)) {
       return;
     }
     editSessionRef.current += 1;
@@ -402,6 +430,9 @@ export default function StoryBiblePage(): React.ReactElement {
   };
 
   const handleCancelEdit = (): void => {
+    if (!canRunStoryBibleEditorAction('cancel-edit', savingRef.current)) {
+      return;
+    }
     if (
       shouldConfirmStoryBibleCancel(draft, nodes) &&
       !window.confirm('有未保存的修改，确定放弃？')
@@ -412,11 +443,14 @@ export default function StoryBiblePage(): React.ReactElement {
   };
 
   const handleDraftChange = (nodeKey: string, patch: { title?: string; body?: string }): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
     setDraft((previous) => updateStoryBibleTextDraftNode(previous, nodeKey, patch));
   };
 
   const handleSave = async (): Promise<void> => {
-    if (!editing || savingRef.current || manifest === null) {
+    if (!editing || manifest === null || !canRunStoryBibleEditorAction('save', savingRef.current)) {
       return;
     }
     const errors = validateStoryBibleTextDraft(draft);
@@ -425,6 +459,8 @@ export default function StoryBiblePage(): React.ReactElement {
       setValidationErrors(errors);
       return;
     }
+    // 提交快照：成功时只清理这份草稿；全锁下请求期间不会产生新输入。
+    const submittedDraft = draft;
     savingRef.current = true;
     saveSeqRef.current += 1;
     const seq = saveSeqRef.current;
@@ -439,16 +475,19 @@ export default function StoryBiblePage(): React.ReactElement {
       );
       if (
         isStaleStoryBibleSaveResponse(seq, saveSeqRef.current) ||
-        session !== editSessionRef.current
+        isStaleStoryBibleSaveSession(session, editSessionRef.current)
       ) {
         return;
       }
+      setDraft((current) =>
+        shouldClearSubmittedStoryBibleDraft(current, submittedDraft) ? [] : current,
+      );
       resetEditing();
       void loadManifest();
     } catch (caught) {
       if (
         isStaleStoryBibleSaveResponse(seq, saveSeqRef.current) ||
-        session !== editSessionRef.current
+        isStaleStoryBibleSaveSession(session, editSessionRef.current)
       ) {
         return;
       }
@@ -458,7 +497,10 @@ export default function StoryBiblePage(): React.ReactElement {
       setSaveFailure(storyBibleSaveFailureKind(caught));
       setValidationErrors(validateStoryBibleTextDraft(draft));
     } finally {
-      if (seq === saveSeqRef.current && session === editSessionRef.current) {
+      if (
+        seq === saveSeqRef.current &&
+        !isStaleStoryBibleSaveSession(session, editSessionRef.current)
+      ) {
         savingRef.current = false;
         setSaving(false);
       }
@@ -505,7 +547,13 @@ export default function StoryBiblePage(): React.ReactElement {
     <main className="page">
       <div className="toolbar">
         <div>
-          <Link href={`/works/${workId}`} className="back-link" data-testid="back-to-work">
+          <Link
+            href={`/works/${workId}`}
+            className="back-link"
+            onClick={handleBackClick}
+            aria-disabled={!canChangeStoryBibleViewContext(saving)}
+            data-testid="back-to-work"
+          >
             ← 返回作品
           </Link>
           <h1>
@@ -518,7 +566,7 @@ export default function StoryBiblePage(): React.ReactElement {
             type="button"
             className="btn-secondary"
             onClick={handleRefresh}
-            disabled={manifestLoading}
+            disabled={manifestLoading || !canChangeStoryBibleViewContext(saving)}
             data-testid="story-bible-refresh"
           >
             刷新
@@ -526,7 +574,8 @@ export default function StoryBiblePage(): React.ReactElement {
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => void logoutAndRedirect(router)}
+            onClick={handleLogout}
+            disabled={!canChangeStoryBibleViewContext(saving)}
             data-testid="logout"
           >
             退出登录
@@ -654,7 +703,7 @@ export default function StoryBiblePage(): React.ReactElement {
                 <select
                   value={selectedVersion ?? manifest.currentVersion}
                   onChange={(event) => handleSelectVersion(event.target.value)}
-                  disabled={versionsFailed}
+                  disabled={versionsFailed || !canChangeStoryBibleViewContext(saving)}
                   data-testid="story-bible-version-select"
                 >
                   {versionOptions.map((versionNo) => (
@@ -694,7 +743,7 @@ export default function StoryBiblePage(): React.ReactElement {
                   <button
                     type="button"
                     onClick={() => void handleSave()}
-                    disabled={!draftDirty || saving}
+                    disabled={!draftDirty || editLocked}
                     data-testid="story-bible-save"
                   >
                     {saving ? '保存中…' : '保存'}
@@ -703,7 +752,7 @@ export default function StoryBiblePage(): React.ReactElement {
                     type="button"
                     className="btn-secondary"
                     onClick={handleCancelEdit}
-                    disabled={saving}
+                    disabled={editLocked}
                     data-testid="story-bible-cancel-edit"
                   >
                     取消编辑
@@ -802,6 +851,7 @@ export default function StoryBiblePage(): React.ReactElement {
                             type="text"
                             value={titleValue}
                             maxLength={STORY_BIBLE_TEXT_LIMITS.title}
+                            disabled={!canMutateStoryBibleDraft(saving)}
                             onChange={(event) =>
                               handleDraftChange(item.nodeKey, { title: event.target.value })
                             }
@@ -826,6 +876,7 @@ export default function StoryBiblePage(): React.ReactElement {
                             value={bodyValue}
                             maxLength={STORY_BIBLE_TEXT_LIMITS.body}
                             rows={8}
+                            disabled={!canMutateStoryBibleDraft(saving)}
                             onChange={(event) =>
                               handleDraftChange(item.nodeKey, { body: event.target.value })
                             }

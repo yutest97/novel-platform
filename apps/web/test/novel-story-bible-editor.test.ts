@@ -3,11 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, type StoryBibleNode, type StoryBibleRevisionNodeInput } from '../src/lib/api.js';
 import {
   STORY_BIBLE_TEXT_LIMITS,
+  STORY_BIBLE_EDITOR_ACTIONS,
   buildStoryBibleRevisionRequest,
   buildStoryBibleTextDraft,
+  canChangeStoryBibleViewContext,
   canEditStoryBibleCurrentVersion,
-  isStoryBibleDraftDirty,
+  canMutateStoryBibleDraft,
+  canRunStoryBibleEditorAction,
   isStaleStoryBibleSaveResponse,
+  isStaleStoryBibleSaveSession,
+  isStoryBibleDraftDirty,
+  isStoryBibleEditorLocked,
+  shouldClearSubmittedStoryBibleDraft,
   shouldConfirmStoryBibleCancel,
   shouldOfferStoryBibleReload,
   shouldResetStoryBibleEditing,
@@ -228,5 +235,37 @@ describe('保存失败策略', () => {
   it('旧保存响应不再应用到新编辑会话', () => {
     expect(isStaleStoryBibleSaveResponse(2, 3)).toBe(true);
     expect(isStaleStoryBibleSaveResponse(3, 3)).toBe(false);
+  });
+});
+
+describe('保存中编辑锁', () => {
+  it('saving=false 时锁关闭，saving=true 时编辑与上下文全部禁止', () => {
+    expect(isStoryBibleEditorLocked(false)).toBe(false);
+    expect(isStoryBibleEditorLocked(true)).toBe(true);
+    expect(canMutateStoryBibleDraft(false)).toBe(true);
+    expect(canMutateStoryBibleDraft(true)).toBe(false);
+    expect(canChangeStoryBibleViewContext(false)).toBe(true);
+    expect(canChangeStoryBibleViewContext(true)).toBe(false);
+  });
+
+  it('start / save / cancel / draft / select / refresh / 返回 / 退出共用同一把锁', () => {
+    for (const action of STORY_BIBLE_EDITOR_ACTIONS) {
+      expect(canRunStoryBibleEditorAction(action, false)).toBe(true);
+      expect(canRunStoryBibleEditorAction(action, true)).toBe(false);
+    }
+  });
+
+  it('旧保存序号或旧编辑会话都判定 stale', () => {
+    expect(isStaleStoryBibleSaveResponse(2, 3)).toBe(true);
+    expect(isStaleStoryBibleSaveResponse(3, 3)).toBe(false);
+    expect(isStaleStoryBibleSaveSession(4, 5)).toBe(true);
+    expect(isStaleStoryBibleSaveSession(5, 5)).toBe(false);
+  });
+
+  it('保存成功只清理提交时的草稿引用，新草稿保留', () => {
+    const submitted = buildStoryBibleTextDraft(nodes);
+    expect(shouldClearSubmittedStoryBibleDraft(submitted, submitted)).toBe(true);
+    const newer = updateStoryBibleTextDraftNode(submitted, 'hero', { body: '新设定' });
+    expect(shouldClearSubmittedStoryBibleDraft(newer, submitted)).toBe(false);
   });
 });

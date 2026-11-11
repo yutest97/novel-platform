@@ -220,3 +220,75 @@ export function shouldOfferStoryBibleReload(kind: StoryBibleSaveFailureKind): bo
 export function isStaleStoryBibleSaveResponse(saveSeq: number, currentSeq: number): boolean {
   return saveSeq !== currentSeq;
 }
+
+/** 旧编辑会话的保存响应不得应用到当前会话。 */
+export function isStaleStoryBibleSaveSession(
+  savedSession: number,
+  currentSession: number,
+): boolean {
+  return savedSession !== currentSession;
+}
+
+/**
+ * 保存请求在途时的唯一编辑锁。
+ *
+ * 页面所有输入、版本切换、刷新、返回与退出入口都只依赖这一个判断，不按控件
+ * 类型复制多套条件。
+ */
+export function isStoryBibleEditorLocked(saving: boolean): boolean {
+  return saving;
+}
+
+/** 保存请求在途时禁止修改草稿。 */
+export function canMutateStoryBibleDraft(saving: boolean): boolean {
+  return !isStoryBibleEditorLocked(saving);
+}
+
+/** 保存请求在途时禁止切换查看上下文（版本 / 刷新 / 返回 / 退出）。 */
+export function canChangeStoryBibleViewContext(saving: boolean): boolean {
+  return !isStoryBibleEditorLocked(saving);
+}
+
+/** 受保存锁统一保护的操作。 */
+export type StoryBibleEditorAction =
+  | 'start-edit'
+  | 'save'
+  | 'cancel-edit'
+  | 'draft-change'
+  | 'select-version'
+  | 'refresh'
+  | 'return'
+  | 'logout';
+
+export const STORY_BIBLE_EDITOR_ACTIONS: readonly StoryBibleEditorAction[] = [
+  'start-edit',
+  'save',
+  'cancel-edit',
+  'draft-change',
+  'select-version',
+  'refresh',
+  'return',
+  'logout',
+];
+
+/** 所有编辑与上下文切换 handler 共用的准入判断。 */
+export function canRunStoryBibleEditorAction(
+  action: StoryBibleEditorAction,
+  saving: boolean,
+): boolean {
+  void action;
+  return !isStoryBibleEditorLocked(saving);
+}
+
+/**
+ * 保存成功后是否清理草稿：只清理本次提交的同一份草稿引用。
+ *
+ * 当前卡采用全锁，请求期间不可能产生新草稿；保留引用比较是为了未来放开并行
+ * 编辑时不静默丢弃新输入。
+ */
+export function shouldClearSubmittedStoryBibleDraft(
+  current: StoryBibleTextDraft,
+  submitted: StoryBibleTextDraft,
+): boolean {
+  return current === submitted;
+}
