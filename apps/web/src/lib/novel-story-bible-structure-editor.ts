@@ -1,0 +1,249 @@
+/**
+ * C1-B-D-C-H-A：Story Bible nodeType / metadata 编辑 UI 的纯策略。
+ *
+ * 只做 16 类类型选项、metadata 的 JSON 文本格式化与解析、页面草稿更新和
+ * 固定错误文案；不 fetch、不读写 DOM，也不复制 G 的树、敏感键、4096 bytes
+ * 或主动内容规则——所有语义校验都交给 `novel-story-bible-structure`。
+ */
+
+import type { StoryBibleNodeType } from './api';
+import {
+  STORY_BIBLE_STRUCTURE_LIMITS,
+  changeStoryBibleStructureNodeType,
+  updateStoryBibleStructureNodeMetadata,
+  type StoryBibleStructureDraft,
+  type StoryBibleStructureError,
+  type StoryBibleStructureErrorCode,
+  type StoryBibleStructureField,
+} from './novel-story-bible-structure';
+import { storyBibleNodeTypeLabel } from './novel-story-bible-view';
+
+/** 16 类节点类型的稳定展示顺序；与 G 的白名单顺序一致。 */
+const STORY_BIBLE_NODE_TYPE_ORDER = [
+  'concept',
+  'world_overview',
+  'world_rule',
+  'location',
+  'faction',
+  'world_history',
+  'constraint',
+  'character',
+  'relationship',
+  'plot',
+  'master_act',
+  'volume',
+  'chapter',
+  'scene',
+  'foreshadowing',
+  'question',
+] as const satisfies readonly StoryBibleNodeType[];
+
+export interface StoryBibleNodeTypeOption {
+  readonly value: StoryBibleNodeType;
+  readonly label: string;
+}
+
+/** 页面选择器直接消费的稳定选项；label 复用只读 UI 的同一套中文标签。 */
+export const STORY_BIBLE_NODE_TYPE_OPTIONS: readonly StoryBibleNodeTypeOption[] =
+  STORY_BIBLE_NODE_TYPE_ORDER.map((value) => ({
+    value,
+    label: storyBibleNodeTypeLabel(value),
+  }));
+
+/** metadata 文本自身的解析失败原因；与 G 的结构化错误码区分。 */
+export type StoryBibleMetadataTextErrorCode =
+  'METADATA_TEXT_EMPTY' | 'METADATA_TEXT_SYNTAX' | 'METADATA_TEXT_NOT_OBJECT';
+
+export type StoryBibleStructureEditorErrorCode =
+  StoryBibleStructureErrorCode | StoryBibleMetadataTextErrorCode;
+
+/** 固定中文文案：只按错误码映射，不拼接 title / body / metadata 原文。 */
+const STORY_BIBLE_STRUCTURE_EDITOR_MESSAGES = {
+  DRAFT_NODE_COUNT: '节点数量超出允许范围。',
+  NODE_SHAPE: '节点字段不完整或包含未知字段。',
+  NODE_TYPE: '节点类型无效。',
+  NODE_KEY: '节点 Key 无效。',
+  NODE_KEY_DUPLICATE: '节点 Key 重复。',
+  PARENT_KEY: '父节点无效。',
+  PARENT_CYCLE: '节点层级存在循环。',
+  ORDINAL: '节点排序值无效。',
+  TITLE: '标题长度不符合要求。',
+  BODY: '正文长度不符合要求。',
+  ACTIVE_CONTENT: '内容包含不允许的主动内容。',
+  METADATA: 'Metadata 必须是 JSON 对象。',
+  METADATA_KEY: 'Metadata 包含不允许的字段。',
+  METADATA_BYTES: `Metadata 超过 ${STORY_BIBLE_STRUCTURE_LIMITS.metadataBytes} bytes。`,
+  METADATA_DEPTH: 'Metadata 嵌套层级过深。',
+  NODE_NOT_FOUND: '节点不存在。',
+  NODE_HAS_CHILDREN: '节点存在子节点，无法删除。',
+  PARENT_IS_SELF: '节点不能以自身为父节点。',
+  PARENT_WOULD_CYCLE: '该父节点会形成循环。',
+  METADATA_TEXT_EMPTY: 'Metadata 不能为空，请填写 JSON 对象。',
+  METADATA_TEXT_SYNTAX: 'Metadata 不是合法 JSON。',
+  METADATA_TEXT_NOT_OBJECT: 'Metadata 必须是 JSON 对象。',
+} as const satisfies Record<StoryBibleStructureEditorErrorCode, string>;
+
+/** 错误码 → 固定中文提示；同码同文案，不含任何原文。 */
+export function storyBibleStructureErrorMessage(code: StoryBibleStructureEditorErrorCode): string {
+  return STORY_BIBLE_STRUCTURE_EDITOR_MESSAGES[code];
+}
+
+/** metadata object → 可编辑的 2 空格缩进 JSON 文本。 */
+export function formatStoryBibleMetadataText(metadata: Record<string, unknown>): string {
+  return JSON.stringify(metadata, null, 2);
+}
+
+export type StoryBibleMetadataParseResult =
+  | { readonly ok: true; readonly value: Record<string, unknown> }
+  | {
+      readonly ok: false;
+      readonly code: StoryBibleMetadataTextErrorCode;
+      readonly message: string;
+    };
+
+function metadataParseFailure(
+  code: StoryBibleMetadataTextErrorCode,
+): StoryBibleMetadataParseResult {
+  return { ok: false, code, message: storyBibleStructureErrorMessage(code) };
+}
+
+/**
+ * metadata 文本只接受单个 JSON object。
+ *
+ * 空文本 / 纯空白必须显式失败，不能静默当作 `{}`；数组、null、数字、字符串
+ * 与语法错误各自返回稳定原因。成功值仍须交给 G 的 metadata 更新再校验。
+ */
+export function parseStoryBibleMetadataText(text: string): StoryBibleMetadataParseResult {
+  if (text.trim() === '') {
+    return metadataParseFailure('METADATA_TEXT_EMPTY');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return metadataParseFailure('METADATA_TEXT_SYNTAX');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return metadataParseFailure('METADATA_TEXT_NOT_OBJECT');
+  }
+  return { ok: true, value: parsed as Record<string, unknown> };
+}
+
+/** 页面展示所需的 nodeKey → metadata 文本映射。 */
+export function buildStoryBibleMetadataTexts(
+  draft: StoryBibleStructureDraft,
+): Record<string, string> {
+  const texts: Record<string, string> = {};
+  for (const node of draft) {
+    texts[node.nodeKey] = formatStoryBibleMetadataText(node.metadata);
+  }
+  return texts;
+}
+
+export interface StoryBibleStructureEditorError {
+  readonly code: StoryBibleStructureEditorErrorCode;
+  readonly nodeKey: string;
+  readonly field?: StoryBibleStructureField | 'metadataText';
+  readonly message: string;
+}
+
+/** 成功返回新草稿；失败返回原草稿引用与稳定原因。 */
+export type StoryBibleStructureEditorResult =
+  | { readonly ok: true; readonly draft: StoryBibleStructureDraft }
+  | {
+      readonly ok: false;
+      readonly draft: StoryBibleStructureDraft;
+      readonly errors: readonly StoryBibleStructureEditorError[];
+    };
+
+function toEditorErrors(
+  errors: readonly StoryBibleStructureError[],
+  fallbackNodeKey: string,
+): readonly StoryBibleStructureEditorError[] {
+  return errors.map((error) => ({
+    code: error.code,
+    nodeKey: error.nodeKey ?? fallbackNodeKey,
+    ...(error.field === undefined ? {} : { field: error.field }),
+    message: storyBibleStructureErrorMessage(error.code),
+  }));
+}
+
+/** nodeType 选择器入口：只把类型交给 G，失败保留原草稿引用。 */
+export function applyStoryBibleNodeTypeChange(
+  draft: StoryBibleStructureDraft,
+  nodeKey: string,
+  nodeType: string,
+): StoryBibleStructureEditorResult {
+  const result = changeStoryBibleStructureNodeType(draft, nodeKey, nodeType);
+  if (result.ok) {
+    return result;
+  }
+  return { ok: false, draft, errors: toEditorErrors(result.errors, nodeKey) };
+}
+
+/**
+ * metadata 文本入口：先解析为单个 JSON object，再交给 G 校验敏感键 / 大小 /
+ * 主动内容；任一步失败都返回原草稿引用，作者输入由页面保留。
+ */
+export function applyStoryBibleNodeMetadataTextChange(
+  draft: StoryBibleStructureDraft,
+  nodeKey: string,
+  text: string,
+): StoryBibleStructureEditorResult {
+  const parsed = parseStoryBibleMetadataText(text);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      draft,
+      errors: [
+        {
+          code: parsed.code,
+          nodeKey,
+          field: 'metadataText',
+          message: parsed.message,
+        },
+      ],
+    };
+  }
+  const result = updateStoryBibleStructureNodeMetadata(draft, nodeKey, parsed.value);
+  if (result.ok) {
+    return result;
+  }
+  return { ok: false, draft, errors: toEditorErrors(result.errors, nodeKey) };
+}
+
+/**
+ * 保存前统一复检所有 metadata 文本；空返回表示可提交。
+ *
+ * 页面在输入时用它展示逐节点错误，保存前再跑一次，避免状态不同步时提交非法值。
+ */
+export function validateStoryBibleMetadataTexts(
+  draft: StoryBibleStructureDraft,
+  texts: Readonly<Record<string, string>>,
+): readonly StoryBibleStructureEditorError[] {
+  const errors: StoryBibleStructureEditorError[] = [];
+  for (const node of draft) {
+    if (!Object.hasOwn(texts, node.nodeKey)) {
+      continue;
+    }
+    const text = texts[node.nodeKey];
+    if (text === undefined) {
+      continue;
+    }
+    const parsed = parseStoryBibleMetadataText(text);
+    if (!parsed.ok) {
+      errors.push({
+        code: parsed.code,
+        nodeKey: node.nodeKey,
+        field: 'metadataText',
+        message: parsed.message,
+      });
+      continue;
+    }
+    const result = updateStoryBibleStructureNodeMetadata(draft, node.nodeKey, parsed.value);
+    if (!result.ok) {
+      errors.push(...toEditorErrors(result.errors, node.nodeKey));
+    }
+  }
+  return errors;
+}

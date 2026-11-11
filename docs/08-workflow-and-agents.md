@@ -4462,14 +4462,31 @@ scene / foreshadowing / question`。
   无 migration。实现方全量 / E2E 报告为 web **759**、全量 **1945**、
   六段 E2E **227**。
 
-**C1-B-D-C-H-A nodeType 与 metadata 编辑 UI（待实现）**
+**C1-B-D-C-H-A nodeType 与 metadata 编辑 UI（2026-11-11，本地实现待复审）**
 
-- H-A 只把每节点 nodeType 选择器与 metadata JSON 编辑接入当前版本编辑态；
-- 页面必须调用 G 的 `changeStoryBibleStructureNodeType` /
-  `updateStoryBibleStructureNodeMetadata` 和统一 dirty，不能复制敏感键、
-  4096 bytes、主动内容或树规则；
-- metadata 文本必须解析为单个 JSON object；空文本、数组、null、标量或语法错误
-  保留作者输入并阻止保存，固定错误不回显正文；
-- 保存仍走 F 的完整 7 字段、expected version、全局保存锁和 400 / 409 / 404；
-  nodeType / metadata 输入也必须受 `savingRef` 同步守卫；
-- 新增 / 删除 / 同级移动 / 改父与拖拽留给 H-B，浏览器结构编辑 E2E 留给独立卡。
+- 新增 `apps/web/src/lib/novel-story-bible-structure-editor.ts`，全部为纯函数：
+  16 类 nodeType 的固定展示顺序（label 复用只读 UI 同一套中文标签）、
+  metadata object ↔ 缩进 JSON 文本、页面草稿更新、保存前复检与固定错误映射；
+- **metadata 解析**：只接受单个 JSON object；空文本 / 纯空白显式失败，不静默
+  当作 `{}`；数组、null、数字、字符串与 JSON 语法错误各自返回稳定错误码；
+  解析成功后仍交给 G 的 `updateStoryBibleStructureNodeMetadata` 复核敏感键、
+  4096 bytes 与主动内容；
+- 页面不复制 G 的树、metadata 敏感键、4096 bytes 或主动内容规则；nodeType
+  走 G 的 `changeStoryBibleStructureNodeType`，metadata 走 G 的 update；
+- 页面只在**当前版本 + nodes ready** 的编辑态显示类型选择器与 metadata 编辑器；
+  非法 metadata 文本保留作者输入、显示逐节点固定错误并禁用保存，保存前再跑
+  一次 `validateStoryBibleMetadataTexts`；
+- dirty 改用 `isStoryBibleStructureDraftDirty`：仅 JSON 空白差异不产生伪 dirty；
+  取消确认与 `beforeunload` 复用同一 dirty；
+- nodeType / metadata 两个 handler 复用 `savingRef.current` +
+  `canRunStoryBibleEditorAction('draft-change')`，没有新增锁；保存仍提交
+  `expectedCurrentVersion` + 完整 7 字段，成功重载 manifest / nodes，
+  400 / 409 / 404 与编辑态退出策略不变；
+- 测试 `apps/web/test/novel-story-bible-structure-editor.test.ts` **18** 条纯单测；
+- 两项灵敏度：① 空 metadata 文本静默当 `{}` → 3 条用例失败；② 移除两个新
+  handler 的保存锁守卫 → 页面静态断言失败；两处均已还原，18/18 恢复全绿；
+- **未做**：新增 / 删除 / 同级移动 / 改父 / 拖拽、结构编辑浏览器 E2E、
+  撤销 / 恢复 / diff、自动 revision、API / service / DB 改动、新 migration、
+  Coordinator / Runtime、Entity / WorkSetting / Chapter / 正文。
+- H-B 边界：新增 / 删除 / 同级移动 / 改父与拖拽留给 `C1-B-D-C-H-B`，浏览器结构
+  编辑 E2E 留给独立卡。

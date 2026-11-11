@@ -1298,3 +1298,18 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-458 | dirty | nodeType / parentKey / ordinal / metadata / title / body / 增删节点任一变化都 dirty；按 nodeKey 对齐，仅数组乱序、或仅 CRLF / 首尾空白差异不产生伪 dirty；草稿与 current nodes 数量、key 集合不一致时 dirty | 同上 |
 | AT-WF-459 | 回归与灵敏度 | web **759**（新增 28 条结构草稿纯单测）→ 全量 **1945**（15 / 10 / 95 / 132 / 868 / 759 / 66）；六段生产模式 E2E **227**（160 / 10 / 12 / 14 / 14 / 17，均 exit=0）；空库 24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK；`typecheck` / `lint` / `format:check` / `build` / whitespace check 通过；无 migration。灵敏度：① 去掉 reparent 后代 / 环检测 → 1 failed / 28；② 清空 metadata 敏感键子串 / 后缀族 → 2 failed / 28；两处均已还原，28/28 恢复全绿 | 同上 + 全量 / E2E 日志 |
 | AT-WF-460 | 结构编辑草稿模型复审 | 7 字段完整草稿只来自服务端 current nodes；add / delete / move / reparent / nodeType / metadata 均为不可变操作；有子节点删除、自指 / 后代 / 环、重复 / 悬空 key、超量节点、非法 ordinal、主动内容、敏感 metadata 与超 4096 bytes 均由 G 拒绝；错误只含 `{ code, nodeKey?, field? }`，不含原文；dirty 按 nodeKey 对齐并对结构 / 类型 / parent / ordinal / metadata / canonical 文本变化敏感，仅数组乱序或 canonical 等值不 dirty。**Codex 独立复跑 28 条定点与四文件 98 条回归，web typecheck / lint / format / production build 通过，代码复审未发现服务端规则放宽**；实现方报告全量 1945 / 六段 E2E 227、空库 24 / 33 / 35 / 101；无 migration | `apps/web/test/novel-story-bible-structure.test.ts` + `novel-story-bible-editor/client/view` 回归 |
+
+## 48. C1-B-D-C-H-A nodeType 与 metadata 编辑 UI
+
+> 对应 `docs/07` C1-B-D-C-H-A、`docs/08`「C1-B-D-C-H-A nodeType 与 metadata 编辑 UI」与任务卡
+> `docs/tasks/C1-B-D-C-H-A-node-type-metadata-ui.md`。
+> 本卡只把每节点 nodeType 选择器与 metadata JSON 文本接入当前版本编辑态；
+> **不做新增 / 删除 / 移动 / 改父 / 拖拽，不新增 E2E / API / service / DB / migration。**
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-461 | nodeType 选项与草稿更新 | 16 类 value / label 一一对应且顺序稳定，label 与只读 UI 同一套；合法类型只更新目标节点并返回新草稿，越界值由 G 返回 `NODE_TYPE { nodeKey, field: 'nodeType' }`、原草稿引用不变；同值变更返回原引用 | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-462 | metadata JSON 文本 | metadata object → 2 空格缩进 JSON，空 / 嵌套 object / array 值可 round-trip；空文本与纯空白显式 `METADATA_TEXT_EMPTY`，不静默当 `{}`；JSON 语法错误 `METADATA_TEXT_SYNTAX`；数组 / null / 数字 / 字符串 / boolean `METADATA_TEXT_NOT_OBJECT`；解析成功后交 G 复核敏感键、4096 bytes 与主动内容，失败返回原草稿引用 | 同上 |
+| AT-WF-463 | 页面接线与保存锁 | 仅当前版本 + nodes ready 的编辑态显示类型选择器与 metadata 编辑器；非法文本保留作者输入、逐节点固定错误并禁用保存；dirty 使用 `isStoryBibleStructureDraftDirty`，仅 JSON 空白差异不产生伪 dirty；nodeType / metadata handler 复用 `savingRef.current` + `canRunStoryBibleEditorAction('draft-change')`，不另造锁；保存仍提交 `expectedCurrentVersion` + 完整 7 字段，400 / 409 / 404、成功重载与 `beforeunload` 不变；纯文本渲染，不使用 `dangerouslySetInnerHTML` | 页面代码复审 |
+| AT-WF-464 | 错误文案 | 结构错误码与文本解析错误码各自映射固定中文；同一错误码不因原文变化，错误对象只含 `{ code, nodeKey, field?, message }`，不回显 title / body / metadata 原文 | 同上 |
+| AT-WF-465 | 回归与灵敏度 | 新增 **18** 条纯单测；web **777**（759 + 18）→ 全量 **1963**（15 / 10 / 95 / 132 / 868 / 777 / 66）；六段生产模式 E2E **227** 回归、空库 24 migrations / 33 表 / 35 distinct 触发器 / 101 CHECK；`typecheck` / `lint` / `format:check` / `build` / whitespace check 通过；无 migration。灵敏度：① 空 metadata 文本静默当 `{}` → 3 failed / 18；② 移除两个新 handler 的保存锁守卫 → 页面静态断言失败；两处均已还原，18/18 恢复全绿 | 同上 + 全量 / E2E 日志 |

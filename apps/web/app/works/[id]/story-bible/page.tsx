@@ -37,10 +37,8 @@ import {
   canRunStoryBibleEditorAction,
   isStaleStoryBibleSaveResponse,
   isStaleStoryBibleSaveSession,
-  isStoryBibleDraftDirty,
   isStoryBibleEditorLocked,
   shouldClearSubmittedStoryBibleDraft,
-  shouldConfirmStoryBibleCancel,
   shouldOfferStoryBibleReload,
   shouldResetStoryBibleEditing,
   storyBibleSaveFailureKind,
@@ -51,6 +49,16 @@ import {
   type StoryBibleTextDraft,
   type StoryBibleTextFieldError,
 } from '@/lib/novel-story-bible-editor';
+import { isStoryBibleStructureDraftDirty } from '@/lib/novel-story-bible-structure';
+import {
+  STORY_BIBLE_NODE_TYPE_OPTIONS,
+  applyStoryBibleNodeMetadataTextChange,
+  applyStoryBibleNodeTypeChange,
+  buildStoryBibleMetadataTexts,
+  formatStoryBibleMetadataText,
+  validateStoryBibleMetadataTexts,
+  type StoryBibleStructureEditorError,
+} from '@/lib/novel-story-bible-structure-editor';
 import {
   STORY_BIBLE_READ_ONLY_NOTICE,
   formatStoryBibleMetadata,
@@ -96,6 +104,10 @@ export default function StoryBiblePage(): React.ReactElement {
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<StoryBibleTextDraft>([]);
+  const [metadataTexts, setMetadataTexts] = useState<Readonly<Record<string, string>>>({});
+  const [metadataErrors, setMetadataErrors] = useState<readonly StoryBibleStructureEditorError[]>(
+    [],
+  );
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<StoryBibleSaveFailureKind | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly StoryBibleTextFieldError[]>([]);
@@ -136,6 +148,8 @@ export default function StoryBiblePage(): React.ReactElement {
     savingRef.current = false;
     setEditing(false);
     setDraft([]);
+    setMetadataTexts({});
+    setMetadataErrors([]);
     setSaving(false);
     setSaveFailure(null);
     setValidationErrors([]);
@@ -399,7 +413,7 @@ export default function StoryBiblePage(): React.ReactElement {
     manifest !== null &&
     nodesState === 'ready' &&
     canEditStoryBibleCurrentVersion(selectedVersion, manifest.currentVersion);
-  const draftDirty = editing && isStoryBibleDraftDirty(draft, nodes);
+  const draftDirty = editing && isStoryBibleStructureDraftDirty(draft, nodes);
   // 保存请求在途时，所有编辑与上下文切换入口共用同一把锁。
   const editLocked = isStoryBibleEditorLocked(saving);
 
@@ -423,7 +437,10 @@ export default function StoryBiblePage(): React.ReactElement {
     }
     editSessionRef.current += 1;
     saveSeqRef.current += 1;
-    setDraft(buildStoryBibleTextDraft(nodes));
+    const nextDraft = buildStoryBibleTextDraft(nodes);
+    setDraft(nextDraft);
+    setMetadataTexts(buildStoryBibleMetadataTexts(nextDraft));
+    setMetadataErrors([]);
     setEditing(true);
     setSaveFailure(null);
     setValidationErrors([]);
@@ -433,10 +450,7 @@ export default function StoryBiblePage(): React.ReactElement {
     if (!canRunStoryBibleEditorAction('cancel-edit', savingRef.current)) {
       return;
     }
-    if (
-      shouldConfirmStoryBibleCancel(draft, nodes) &&
-      !window.confirm('有未保存的修改，确定放弃？')
-    ) {
+    if (draftDirty && !window.confirm('有未保存的修改，确定放弃？')) {
       return;
     }
     resetEditing();
@@ -449,8 +463,39 @@ export default function StoryBiblePage(): React.ReactElement {
     setDraft((previous) => updateStoryBibleTextDraftNode(previous, nodeKey, patch));
   };
 
+  const handleNodeTypeChange = (nodeKey: string, nodeType: string): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const result = applyStoryBibleNodeTypeChange(draft, nodeKey, nodeType);
+    if (result.ok) {
+      setDraft(result.draft);
+    }
+  };
+
+  const handleMetadataTextChange = (nodeKey: string, text: string): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const result = applyStoryBibleNodeMetadataTextChange(draft, nodeKey, text);
+    setMetadataTexts((previous) => ({ ...previous, [nodeKey]: text }));
+    setMetadataErrors((previous) => [
+      ...previous.filter((error) => error.nodeKey !== nodeKey),
+      ...(result.ok ? [] : result.errors),
+    ]);
+    if (result.ok) {
+      setDraft(result.draft);
+    }
+  };
+
   const handleSave = async (): Promise<void> => {
     if (!editing || manifest === null || !canRunStoryBibleEditorAction('save', savingRef.current)) {
+      return;
+    }
+    const metadataIssues = validateStoryBibleMetadataTexts(draft, metadataTexts);
+    if (metadataIssues.length > 0) {
+      setSaveFailure('validation');
+      setMetadataErrors(metadataIssues);
       return;
     }
     const errors = validateStoryBibleTextDraft(draft);
@@ -533,6 +578,9 @@ export default function StoryBiblePage(): React.ReactElement {
   const validationMessageFor = (nodeKey: string, field: 'title' | 'body'): string | undefined =>
     validationErrors.find((error) => error.nodeKey === nodeKey && error.field === field)?.message;
 
+  const metadataMessageFor = (nodeKey: string): string | undefined =>
+    metadataErrors.find((error) => error.nodeKey === nodeKey)?.message;
+
   if (state.status === 'loading') {
     return (
       <main className="page">
@@ -585,7 +633,7 @@ export default function StoryBiblePage(): React.ReactElement {
 
       <p className="hint" data-testid="story-bible-readonly">
         {editable || editing
-          ? '当前版本可编辑标题与正文；历史版本只读。结构编辑将在后续卡开放。'
+          ? '当前版本可编辑标题、正文、类型与 Metadata；历史版本只读。增删与移动将在后续卡开放。'
           : STORY_BIBLE_READ_ONLY_NOTICE}
       </p>
 
@@ -743,7 +791,7 @@ export default function StoryBiblePage(): React.ReactElement {
                   <button
                     type="button"
                     onClick={() => void handleSave()}
-                    disabled={!draftDirty || editLocked}
+                    disabled={!draftDirty || editLocked || metadataErrors.length > 0}
                     data-testid="story-bible-save"
                   >
                     {saving ? '保存中…' : '保存'}
@@ -820,6 +868,9 @@ export default function StoryBiblePage(): React.ReactElement {
                 : undefined;
               const titleValue = draftNode?.title ?? item.title;
               const bodyValue = draftNode?.body ?? item.body;
+              const nodeTypeValue = draftNode?.nodeType ?? item.nodeType;
+              const metadataTextValue =
+                metadataTexts[item.nodeKey] ?? formatStoryBibleMetadataText(item.metadata);
               return (
                 <article
                   key={item.nodeId}
@@ -827,13 +878,32 @@ export default function StoryBiblePage(): React.ReactElement {
                   data-testid="story-bible-node"
                 >
                   <h3>
-                    {storyBibleNodeTypeLabel(item.nodeType)} · {titleValue}
+                    {storyBibleNodeTypeLabel(nodeTypeValue)} · {titleValue}
                   </h3>
                   <dl className="kv">
                     <dt>类型</dt>
                     <dd>
-                      {storyBibleNodeTypeLabel(item.nodeType)}
-                      <span className="hint">（{item.nodeType}）</span>
+                      {editing ? (
+                        <select
+                          value={nodeTypeValue}
+                          disabled={!canMutateStoryBibleDraft(saving)}
+                          onChange={(event) =>
+                            handleNodeTypeChange(item.nodeKey, event.target.value)
+                          }
+                          data-testid={`story-bible-node-type-${item.nodeKey}`}
+                        >
+                          {STORY_BIBLE_NODE_TYPE_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <>
+                          {storyBibleNodeTypeLabel(item.nodeType)}
+                          <span className="hint">（{item.nodeType}）</span>
+                        </>
+                      )}
                     </dd>
                     <dt>Key</dt>
                     <dd>
@@ -895,9 +965,34 @@ export default function StoryBiblePage(): React.ReactElement {
                     </dd>
                     <dt>Metadata</dt>
                     <dd>
-                      <pre style={{ ...BODY_STYLE, margin: 0 }}>
-                        {formatStoryBibleMetadata(item.metadata)}
-                      </pre>
+                      {editing ? (
+                        <>
+                          <textarea
+                            value={metadataTextValue}
+                            rows={6}
+                            spellCheck={false}
+                            disabled={!canMutateStoryBibleDraft(saving)}
+                            onChange={(event) =>
+                              handleMetadataTextChange(item.nodeKey, event.target.value)
+                            }
+                            style={{ width: '100%', fontFamily: 'monospace' }}
+                            data-testid={`story-bible-metadata-input-${item.nodeKey}`}
+                          />
+                          {metadataMessageFor(item.nodeKey) === undefined ? null : (
+                            <p
+                              className="alert alert--error"
+                              role="alert"
+                              data-testid={`story-bible-metadata-error-${item.nodeKey}`}
+                            >
+                              {metadataMessageFor(item.nodeKey)}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <pre style={{ ...BODY_STYLE, margin: 0 }}>
+                          {formatStoryBibleMetadata(item.metadata)}
+                        </pre>
+                      )}
                     </dd>
                     <dt>创建时间</dt>
                     <dd>{formatDateTime(item.createdAt)}</dd>

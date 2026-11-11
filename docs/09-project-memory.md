@@ -20,7 +20,8 @@
   C1-B-D-C-D-REV-01、C1-B-D-C-E-REV-02 本地复审通过；
   C1-B-D-C-F-REV-01 本地复审通过；
   C1-B-D-C-G 结构编辑草稿模型本地复审通过；
-  下一步 C1-B-D-C-H-A nodeType / metadata 编辑 UI
+  C1-B-D-C-H-A nodeType / metadata 编辑 UI 本地实现待复审；
+  下一步 C1-B-D-C-H-B 新增 / 删除 / 移动 / 改父；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
