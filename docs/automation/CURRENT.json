@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-H-B-A-REV-01",
   "card": "docs/tasks/C1-B-D-C-H-B-A-REV-01-new-form-dirty.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "afdcdd7",
   "traeCommit": "8579bf6",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-12T00:44:00.0000000+08:00"
+  "nextTask": "C1-B-D-C-H-B-B-A",
+  "updatedAt": "2026-11-12T00:44:55.1591741+08:00"
 }

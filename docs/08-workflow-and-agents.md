@@ -4623,7 +4623,7 @@ scene / foreshadowing / question`。
   `leaveDirty = draftDirty || newNodeFormDirty` 仅保护取消 / 离页；保存按钮
   继续只消费 submit gate，单独的表单输入不能启用保存。不进入 H-B-B。
 
-**C1-B-D-C-H-B-A-REV-01 新增表单离页保护（2026-11-12，本地实现待复审）**
+**C1-B-D-C-H-B-A-REV-01 新增表单离页保护（2026-11-12，本地复审通过）**
 
 - 复审失败原因：`newNodeForm` 是独立作者输入，未点「新增节点」前草稿不变，
   `draftDirty` 为 false；取消确认与 `beforeunload` 只消费 `draftDirty`，
@@ -4655,3 +4655,15 @@ scene / foreshadowing / question`。
 - **未做**：同级移动 / 改父 / 拖拽、浏览器结构编辑 E2E、历史版本结构编辑、
   API / service / DB / migration、保存请求或服务端契约、Coordinator /
   Runtime / ToolWorkflow、Entity / WorkSetting / Chapter、RAG / 图谱。
+- Codex 独立复核 48 条结构编辑器测试、web typecheck / lint / format /
+  production build 与 whitespace check 通过；表单 dirty 只参与
+  `leaveDirty`，保存按钮继续使用 submit gate。
+
+**C1-B-D-C-H-B-B-A 同级前移 / 后移（待实现）**
+
+- 只接当前版本编辑态的同级上移 / 下移按钮；必须复用 G 的
+  `moveStoryBibleStructureNode`，不得复制 sibling 排序规则；
+- 首尾边界按钮禁用，移动只改目标兄弟组 ordinal，不改数组顺序、parentKey、
+  metadata Map 或其它字段；
+- handler 复用 F 保存锁；submit gate 继续只由 `canSubmitStoryBibleStructureEditor`
+  判断；改父、拖拽与 E2E 留给后续卡。

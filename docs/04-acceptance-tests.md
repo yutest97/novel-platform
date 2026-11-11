@@ -1374,6 +1374,7 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-482 | 表单 dirty 基线 | `isStoryBibleNewNodeFormDirty(form)` 以 `concept / '' / null / '' / ''` 为基线：baseline → false；nodeType / nodeKey / parentKey / title / body 任一变化 → true；改值后恢复 baseline → false；纯空白 key / title / body 仍算输入 → true | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
 | AT-WF-483 | leaveDirty 与 submit gate 分离 | 页面计算 `newNodeFormDirty`、`leaveDirty = draftDirty || newNodeFormDirty`；取消确认与 `beforeunload` 只消费 `leaveDirty`；保存按钮继续只消费 `canSubmitStoryBibleStructureEditor(draftDirty, editLocked, metadataErrors)`——只有表单内容时不开启保存，避免保存尚未加入草稿的输入 | 页面代码复审 + 静态断言 |
 | AT-WF-484 | 回归 | 新增 7 条（48 条）；web **807**（800 + 7）→ 全量 **1993**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration。灵敏度：① helper 恒 false → 4 条 dirty 用例失败；② 取消 / beforeunload 退回只看 `draftDirty` → 页面静态断言 FAIL；均还原后 48/48 | 全量 / E2E 日志 |
+| AT-WF-485 | REV-01 独立复审 | 48 条结构编辑器测试、web typecheck / lint / format / production build 与 whitespace check 独立通过；`leaveDirty` 覆盖新增表单但 submit gate 不消费表单；实现方报告 web 807 / 全量 1993 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
 - **H-B-A 复审失败记录**：`newNodeForm` 输入尚未提交时，草稿 semantic dirty 仍可能为 false；
   但取消编辑与 `beforeunload` 必须覆盖未提交表单内容，不能无提示清空。REV-01 新增
   `isStoryBibleNewNodeFormDirty`，页面使用 `leaveDirty = draftDirty || newNodeFormDirty`；
