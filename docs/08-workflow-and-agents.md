@@ -4490,3 +4490,21 @@ scene / foreshadowing / question`。
   Coordinator / Runtime、Entity / WorkSetting / Chapter / 正文。
 - H-B 边界：新增 / 删除 / 同级移动 / 改父与拖拽留给 `C1-B-D-C-H-B`，浏览器结构
   编辑 E2E 留给独立卡。
+
+**C1-B-D-C-H-A 首次 Codex 复审不通过（2026-11-11）**
+
+- 18 条 helper 测试与 web typecheck / lint / format 通过；nodeType 选项、
+  metadata JSON object 解析、固定错误映射和 F 保存锁主路径成立；
+- 页面 dirty 仍只取 `isStoryBibleStructureDraftDirty(draft, nodes)`。把原本合法
+  metadata 改成空文本 / 语法错误 / G 拒绝内容时，`metadataTexts` 与
+  `metadataErrors` 更新，但 `draft` 仍是上一次成功解析的旧对象，因此 dirty
+  可能为 false；取消不确认、`beforeunload` 不启用，作者输入可被无提示丢弃；
+- metadata 文本集合使用普通 `Record<string, string>`。nodeKey 允许
+  `__proto__` / `constructor` / `toString` / `hasOwnProperty` 等合法值，普通
+  对象会读取原型、写入失败或让 `Object.hasOwn` 复检静默跳过；
+- `validateStoryBibleMetadataTexts` 对 text map 缺项直接 `continue`，没有稳定
+  错误，放大上述状态不同步问题；
+- 发 `C1-B-D-C-H-A-REV-01`：新增 merged dirty
+  `structureDirty || metadataErrors.length > 0`，使非法输入参与取消 / 离页
+  确认；metadata 文本集合改为 `ReadonlyMap<string, string>`，缺失节点返回
+  `METADATA_TEXT_MISSING`。不进入 H-B。

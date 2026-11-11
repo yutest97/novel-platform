@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-A",
-  "card": "docs/tasks/C1-B-D-C-H-A-node-type-metadata-ui.md",
-  "status": "ready_for_review",
-  "baseCommit": "09d15db",
-  "traeCommit": "93f6b85",
+  "taskId": "C1-B-D-C-H-A-REV-01",
+  "card": "docs/tasks/C1-B-D-C-H-A-REV-01-metadata-dirty-and-key-safety.md",
+  "status": "ready_for_trae",
+  "baseCommit": "93f6b85",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
-  "nextTask": "C1-B-D-C-H-B",
-  "updatedAt": "2026-11-11T20:34:34.2923220+08:00"
+  "attempt": 2,
+  "nextTask": null,
+  "updatedAt": "2026-11-11T20:44:22.0361923+08:00"
 }
