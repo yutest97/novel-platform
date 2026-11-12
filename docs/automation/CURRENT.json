@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-D-B",
-  "card": "docs/tasks/C1-B-D-D-B-binding-projection-api.md",
-  "status": "passed",
-  "baseCommit": "2473c28",
-  "traeCommit": "58c98f0",
+  "taskId": "C1-B-D-D-C",
+  "card": "docs/tasks/C1-B-D-D-C-bind-work-client.md",
+  "status": "ready_for_review",
+  "baseCommit": "58c98f0",
+  "traeCommit": "ae7a774",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-B-D-D-C",
-  "updatedAt": "2026-11-13T00:14:37.8392509+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-13T00:38:37.5688014+08:00"
 }
