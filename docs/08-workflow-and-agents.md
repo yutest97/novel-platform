@@ -4863,7 +4863,7 @@ scene / foreshadowing / question`。
   workflow 882 / 全量 2038、七段 E2E 241、空库 24 / 33 / 35 / 101、
   typecheck / lint / format / build 均 exit 0。
 
-**C1-B-D-D-B Work 绑定与 Story Bible 初始化 API（本地实现，待复审）**
+**C1-B-D-D-B Work 绑定与 Story Bible 初始化 API（本地复审通过）**
 
 - 新增 `POST /api/novel-runs/:runId/bind-work`，请求体严格只接受 `{workId}`，
   作者身份只取 Author Session；`authorId` / `artifactType` / provider / model
@@ -4884,3 +4884,7 @@ scene / foreshadowing / question`。
 - 测试：`apps/web/test/novel-bind-work-api.test.ts`（14 条 route handler，含
   201 / 200 / binding 复用 / 401 / 403 / Origin / 400 形态 / 统一 404 / 409 /
   依赖损坏保留 binding / 失败零半成品 / 敏感字段白名单）。
+- Codex 独立重跑 14 条 route handler、全量 **2052**、七段 E2E **241**、空库
+  **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
+  全部 exit 0；未发现实现缺陷。把“任一 dedup → 200”临时改为“双 dedup → 200”
+  后，binding 复用与依赖修复重试 2 条用例真实失败，恢复后 14/14。
