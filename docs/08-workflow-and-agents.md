@@ -4888,3 +4888,31 @@ scene / foreshadowing / question`。
   **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
   全部 exit 0；未发现实现缺陷。把“任一 dedup → 200”临时改为“双 dedup → 200”
   后，binding 复用与依赖修复重试 2 条用例真实失败，恢复后 14/14。
+
+**C1-B-D-D-C 绑定初始化严格客户端（本地实现，待复审）**
+
+- `apps/web/src/lib/api.ts` 新增并导出 `NovelRunWorkInitializationResult`、
+  `parseNovelRunWorkInitializationResult`、`initializeNovelRunWork`；
+- `initializeNovelRunWork` 只 POST `/api/novel-runs/:runId/bind-work`，同源
+  Cookie，body 恰好 `{ workId }`，不发送 `authorId` / `runId` / `artifactType` /
+  provider / model / prompt；可选 `AbortSignal` 原样透传；
+- 请求前本地校验：runId / workId 必须是 UUID，缺失、非字符串、畸形一律
+  `ApiError('VALIDATION_FAILED', 400)`，不调用 `fetch`；
+- 响应严格 parser：恰好 6 字段（`bindingId` / `bindingDeduplicated` /
+  `storyBibleId` / `versionNo` / `versionDeduplicated` / `nodeCount`），未知 /
+  缺失 / 数组 / null / 非 object 全拒绝；两个 ID 必须 UUID，两个 dedup 必须
+  boolean，`versionNo` 必须整数 1，`nodeCount` 必须正整数；只返回白名单字段；
+- 成功只接受 HTTP **200 / 201**，其余 2xx 不按成功解析；任何畸形成功响应收敛
+  为 `ApiError('INTERNAL_ERROR', status)`，不回显正文、prompt、provider 或
+  Prisma 信息；
+- 错误映射：`VALIDATION_FAILED` / `UNAUTHENTICATED` / `FORBIDDEN` /
+  `NOVEL_RUN_NOT_FOUND` / `WORK_NOT_FOUND` / `NOVEL_RUN_NOT_COMPLETED` /
+  `NOVEL_ARTIFACT_DEPENDENCY_REQUIRED` / `NOVEL_RUN_ALREADY_BOUND` /
+  `WORK_ALREADY_BOUND` / `NOVEL_RUN_WORK_BINDING_CONFLICT` /
+  `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID` 等稳定码原样保留，未知错误码收敛
+  `INTERNAL_ERROR`；
+- 不新增 UI / 页面 / 浏览器 E2E，不改 HTTP API / workflow 服务 / DB /
+  migration，不写正式 Entity / WorkSetting / Chapter / 正文；
+- 测试：`apps/web/test/novel-bind-work-client.test.ts`（16 条，覆盖 201 / 200、
+  请求构造、signal、本地 400 零请求、401 / 403 / 404 / 409 稳定码、畸形响应、
+  非 200/201 的 2xx 与正文不回显）。

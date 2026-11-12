@@ -111,6 +111,16 @@ export type ApiErrorCode =
   // Story Bible（C1-B-D-C-C / C1-B-D-C-D）：不存在 / 版本或来源冲突
   | 'NOVEL_STORY_BIBLE_NOT_FOUND'
   | 'NOVEL_STORY_BIBLE_CONFLICT'
+  // 绑定初始化（C1-B-D-D-B / C1-B-D-D-C）：缺少已批准前置候选 / 统一 404 /
+  // 未完成 / 改绑 / Work 复用 / 并发冲突 / 投影来源非法
+  | 'NOVEL_ARTIFACT_DEPENDENCY_REQUIRED'
+  | 'WORK_NOT_FOUND'
+  | 'NOVEL_RUN_NOT_COMPLETED'
+  | 'NOVEL_RUN_ALREADY_BOUND'
+  | 'WORK_ALREADY_BOUND'
+  | 'NOVEL_RUN_WORK_BINDING_CONFLICT'
+  | 'NOVEL_RUN_WORK_BINDING_NOT_FOUND'
+  | 'NOVEL_STORY_BIBLE_DEPENDENCY_INVALID'
   // 并发修改冲突：同一作品的写操作串行化后仍发生写冲突/死锁（HTTP 409）
   | 'CONCURRENT_MODIFICATION'
   | 'NOT_FOUND'
@@ -171,6 +181,14 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   NOVEL_ARTIFACT_ALREADY_APPROVED: '故事候选已批准，不能继续生成新版本',
   NOVEL_STORY_BIBLE_NOT_FOUND: '故事圣经不存在',
   NOVEL_STORY_BIBLE_CONFLICT: '故事圣经已变化，请重新读取后再保存',
+  NOVEL_ARTIFACT_DEPENDENCY_REQUIRED: '缺少已批准的前置故事候选',
+  WORK_NOT_FOUND: '作品不存在',
+  NOVEL_RUN_NOT_COMPLETED: '规划尚未完成，不能绑定作品',
+  NOVEL_RUN_ALREADY_BOUND: '该规划已绑定作品，不能改绑',
+  WORK_ALREADY_BOUND: '该作品已由其它规划初始化',
+  NOVEL_RUN_WORK_BINDING_CONFLICT: '绑定发生并发冲突，请刷新后重试',
+  NOVEL_RUN_WORK_BINDING_NOT_FOUND: '作品绑定不存在',
+  NOVEL_STORY_BIBLE_DEPENDENCY_INVALID: '故事圣经的来源已变化或不完整，请重新读取',
   // 并发修改冲突：可重试提示，**不**触发登录跳转
   CONCURRENT_MODIFICATION: '数据已被其他操作修改，请重试',
   NOT_FOUND: '目标不存在',
@@ -4736,4 +4754,137 @@ export async function saveStoryBibleRevision(
     throw new ApiError('INTERNAL_ERROR', status);
   }
   return parseStoryBibleResponse(parseStoryBibleRevisionResult, body, status);
+}
+
+/** 绑定初始化成功结果：本接口只初始化 v1，恰好 6 个字段。 */
+export interface NovelRunWorkInitializationResult {
+  readonly bindingId: string;
+  readonly bindingDeduplicated: boolean;
+  readonly storyBibleId: string;
+  readonly versionNo: number;
+  readonly versionDeduplicated: boolean;
+  readonly nodeCount: number;
+}
+
+/** 绑定初始化响应字段白名单（顺序与契约一致）。 */
+const NOVEL_RUN_WORK_RESULT_KEYS = [
+  'bindingId',
+  'bindingDeduplicated',
+  'storyBibleId',
+  'versionNo',
+  'versionDeduplicated',
+  'nodeCount',
+] as const;
+
+class NovelRunWorkPayloadError extends Error {
+  constructor() {
+    super('绑定初始化响应不合法');
+    this.name = 'NovelRunWorkPayloadError';
+  }
+}
+
+function novelRunWorkFail(): never {
+  throw new NovelRunWorkPayloadError();
+}
+
+function novelRunWorkObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    novelRunWorkFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!(NOVEL_RUN_WORK_RESULT_KEYS as readonly string[]).includes(key)) {
+      novelRunWorkFail();
+    }
+  }
+  return raw;
+}
+
+function novelRunWorkUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    novelRunWorkFail();
+  }
+  return value;
+}
+
+function novelRunWorkBoolean(value: unknown): boolean {
+  if (typeof value !== 'boolean') {
+    novelRunWorkFail();
+  }
+  return value;
+}
+
+function novelRunWorkInteger(value: unknown, min: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {
+    novelRunWorkFail();
+  }
+  return value;
+}
+
+/**
+ * 严格解析绑定初始化成功响应（C1-B-D-D-C）。
+ *
+ * - 只接受恰好 6 个字段，未知 / 缺失 / 数组 / null / 非 object 一律拒绝；
+ * - `versionNo` 必须是整数 1（本接口不产生 v2+）；
+ * - `nodeCount` 必须是正整数；
+ * - 只返回 6 字段白名单，不扩散调用方无关属性。
+ */
+export function parseNovelRunWorkInitializationResult(
+  value: unknown,
+): NovelRunWorkInitializationResult {
+  const raw = novelRunWorkObject(value);
+  const versionNo = novelRunWorkInteger(raw['versionNo'], 1);
+  if (versionNo !== 1) {
+    novelRunWorkFail();
+  }
+  return {
+    bindingId: novelRunWorkUuid(raw['bindingId']),
+    bindingDeduplicated: novelRunWorkBoolean(raw['bindingDeduplicated']),
+    storyBibleId: novelRunWorkUuid(raw['storyBibleId']),
+    versionNo,
+    versionDeduplicated: novelRunWorkBoolean(raw['versionDeduplicated']),
+    nodeCount: novelRunWorkInteger(raw['nodeCount'], 1),
+  };
+}
+
+/** 本地参数错误：UUID 形态不合法时不发请求，直接按稳定错误码拒绝。 */
+function assertNovelRunWorkUuid(value: unknown): void {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    throw new ApiError('VALIDATION_FAILED', 400);
+  }
+}
+
+/**
+ * 绑定规划 run 到 Work 并初始化 Story Bible v1（C1-B-D-D-C）。
+ *
+ * 请求体只有 `workId`；作者身份由同源会话提供，runId 走路径。
+ * 首次建档 201，binding 或投影幂等复用 200；只接受 200 / 201。
+ */
+export async function initializeNovelRunWork(
+  runId: string,
+  workId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<NovelRunWorkInitializationResult> {
+  assertNovelRunWorkUuid(runId);
+  assertNovelRunWorkUuid(workId);
+
+  const { status, body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/bind-work`,
+    {
+      method: 'POST',
+      body: { workId },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+  if (status !== 200 && status !== 201) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  try {
+    return parseNovelRunWorkInitializationResult(body);
+  } catch (error) {
+    if (error instanceof NovelRunWorkPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
 }

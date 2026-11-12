@@ -1479,3 +1479,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-512 | 权限与错误映射 | 未登录 401；管理员 403；不可信 / 缺 Origin 403；runId / workId 非 UUID、缺失、非字符串、未知字段、非对象、非法 JSON、非 JSON Content-Type 均 400；run / Work 不存在或跨作者统一 404；run 未完成 / 缺 approved chapter_outline / 改绑 / Work 复用 409；所有失败零 Story Bible 半成品且不含 DTO | 同上 |
 | AT-WF-513 | 回归与灵敏度 | web 838 → **852**、全量 2038 → **2052**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**；format / lint / typecheck / build / whitespace check 通过。灵敏度：① 忽略会话改用请求体 authorId → 10 条失败；② 仅在 binding + version 同时 dedup 时返回 200 → binding 复用与修复重试 2 条失败；均还原后 14/14 | 全量 / E2E 日志 |
 | AT-WF-514 | D-D-B 本地复审通过 | Codex 独立重跑定点 14/14、全量 **2052**（15 / 10 / 95 / 132 / 882 / 852 / 66）、七段 E2E **241**（160 / 10 / 12 / 14 / 14 / 17 / 14）、空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build / whitespace check 全部 exit 0。状态码灵敏度：把“任一 dedup → 200”改为“双 dedup → 200”后，binding 复用与依赖修复重试 2 条用例真实失败；恢复后 14/14。未发现实现缺陷 | 同上 |
+
+## 60. C1-B-D-D-C 绑定初始化严格客户端
+
+> 对应 `docs/07` C1-B-D-D-C 与任务卡
+> `docs/tasks/C1-B-D-D-C-bind-work-client.md`。
+> 只新增 web client 的类型、严格 parser 与 fetch 函数；**不改** API、workflow
+> 服务、数据库或正式设定写回，不新增 UI / 页面 / 浏览器 E2E。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-515 | 请求构造与本地校验 | `initializeNovelRunWork` 只 POST `/api/novel-runs/:runId/bind-work`，同源凭据、`Content-Type: application/json`、body 恰好 `{workId}`，可选 `AbortSignal` 原样透传；runId / workId 缺失、非字符串、非 UUID 时本地 `VALIDATION_FAILED` 400 且 fetch 0 次 | `apps/web/test/novel-bind-work-client.test.ts` |
+| AT-WF-516 | 成功解析与幂等 | 201 与 200 都返回恰好 6 字段 DTO；未知 / 缺失字段、数组 / null / 非 object、非 UUID、非 boolean、`versionNo≠1`、`nodeCount` 非正整数一律 `INTERNAL_ERROR` 且保留 HTTP 状态；200 / 201 之外的 2xx 不按成功解析；畸形成功响应不回显正文 | 同上 |
+| AT-WF-517 | 错误映射与回归 | 401 / 403 / 404（run / Work）/ 409（未完成、缺依赖、改绑、Work 复用、并发、投影来源非法）稳定码原样保留；未知错误码与畸形错误体收敛 `INTERNAL_ERROR`；web 852 → **868**、全量 2052 → **2068**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① parser 忽略未知字段 → 2 条失败；② 临时只接受 201 → 幂等 200 1 条失败；均还原后 16/16 | 全量 / E2E 日志 |
