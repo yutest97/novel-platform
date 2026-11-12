@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-C-A-REV-01",
-  "card": "docs/tasks/C1-B-D-C-H-C-A-REV-01-structure-persistence-e2e.md",
-  "status": "passed",
-  "baseCommit": "ca3d9ed",
-  "traeCommit": "a291bf1",
+  "taskId": "C1-B-D-D-A",
+  "card": "docs/tasks/C1-B-D-D-A-binding-projection-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "a291bf1",
+  "traeCommit": "2473c28",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-B-D-D-A",
-  "updatedAt": "2026-11-12T21:44:33.7792128+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-12T22:28:27.0781261+08:00"
 }
