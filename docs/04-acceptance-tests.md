@@ -1464,3 +1464,17 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-507 | 失败与重试 | run / Work 不存在、跨作者、畸形 UUID 沿用 404；run 未完成、缺 approved chapter_outline、改绑、Work 复用沿用 409，均零写入；投影依赖损坏时错误原样传播、binding 保留、Story Bible 三表零行；修复依赖后同 binding retry 成功（`bindingDeduplicated=true`、`versionDeduplicated=false`）；不写 Entity / WorkSetting / Chapter / 正文 | 同上 |
 | AT-WF-508 | 回归与灵敏度 | workflow 868 → **882**、全量 2024 → **2038**、七段 E2E **241**、空库 **24 / 33 / 35 / 101**；typecheck / lint / format / build / whitespace check 通过。灵敏度：① 跳过正式 binding 直接投影 → 14 条全部失败（`NOVEL_RUN_WORK_BINDING_NOT_FOUND`）；② 吞掉投影异常并返回伪成功 → 依赖损坏 / 修复重试用例失败 2 条；均还原后 14/14 | 全量 / E2E 日志 |
 | AT-WF-509 | D-D-A 本地复审通过 | `initializeStoryBibleForRun` 只串联正式 binding / projection 服务，返回 6 字段 DTO；首次双 false、重试 binding + version dedup、binding 复用、404 / 409、投影失败保留 binding、修复后 retry 均成立；14 条真实 PostgreSQL 测试、workflow 882 / 全量 2038、七段 E2E 241、空库 24-33-35-101 与静态检查 / build exit 0 | `packages/workflow/test/novel-binding-projection-service.test.ts` |
+
+## 59. C1-B-D-D-B Work 绑定与 Story Bible 初始化 API
+
+> 对应 `docs/07` C1-B-D-D-B 与任务卡
+> `docs/tasks/C1-B-D-D-B-binding-projection-api.md`。
+> 只新增 `POST /api/novel-runs/:runId/bind-work`；**不改**编排服务、binding /
+> projection 核心、数据库或正式设定写回，不新增 UI / client / E2E。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-510 | 首次 201 与 DTO | completed run + approved Chapter Outline + 同作者 Work：首次初始化 **201**、`Cache-Control: no-store`，响应仅 6 字段且双 dedup=false、`versionNo=1`、`nodeCount>20`；binding 1 行，Story Bible / v1 / 节点行数与 `nodeCount` 一致；run.workId 仍为 null，不写 Chapter / ChapterVersion / Entity / WorkSetting | `apps/web/test/novel-bind-work-api.test.ts` |
+| AT-WF-511 | 幂等 200 | 完全相同重试 **200** 且 `bindingDeduplicated=true` / `versionDeduplicated=true`，行数不变；binding 已存在但未投影 → **200**、binding dedup=true / version dedup=false 并完成 v1；投影依赖损坏 → **409**、binding 保留、响应只有 `error`、零 Story Bible 行，修复依赖后同 binding retry → **200** | 同上 |
+| AT-WF-512 | 权限与错误映射 | 未登录 401；管理员 403；不可信 / 缺 Origin 403；runId / workId 非 UUID、缺失、非字符串、未知字段、非对象、非法 JSON、非 JSON Content-Type 均 400；run / Work 不存在或跨作者统一 404；run 未完成 / 缺 approved chapter_outline / 改绑 / Work 复用 409；所有失败零 Story Bible 半成品且不含 DTO | 同上 |
+| AT-WF-513 | 回归与灵敏度 | web 838 → **852**、全量 2038 → **2052**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**；format / lint / typecheck / build / whitespace check 通过。灵敏度：① 忽略会话改用请求体 authorId → 10 条失败；② 仅在 binding + version 同时 dedup 时返回 200 → binding 复用与修复重试 2 条失败；均还原后 14/14 | 全量 / E2E 日志 |

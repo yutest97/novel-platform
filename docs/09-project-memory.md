@@ -26,8 +26,9 @@
   C1-B-D-C-H-B-B-B 改父 UI 本地复审通过；
   C1-B-D-C-H-B-B-C-A 同级拖拽重排 UI 本地复审通过；
   C1-B-D-C-H-C-A-REV-01 结构持久化 E2E 本地复审通过（七段总 E2E 241）；
-  C1-B-D-D-A binding + projection 编排服务本地复审通过；
-  下一步 C1-B-D-D-B HTTP API；
+  C1-B-D-D-A binding + projection 编排服务本地复审通过（workflow 882 / 全量 2038）；
+  C1-B-D-D-B binding / projection 初始化 API 本地实现，待复审；
+  下一步等待 C1-B-D-D-B 复审；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1395,7 +1396,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-C-H-C-A | Story Bible 结构编辑 E2E | REV-01 本地复审通过；14 条 `@story-bible-structure` |
 | C1-B-D-C-H-C-A-REV-01 | 结构持久化 E2E | 本地复审通过：v3→v4 结构保存重读、dialog 硬断言；七段总 E2E 241 |
 | C1-B-D-D-A | Work 绑定与 Story Bible 投影编排 | 本地复审通过：14 条真实 PostgreSQL；workflow 882 / 全量 2038 |
-| C1-B-D-D-B | 绑定与初始化 HTTP API | 待 Trae：POST bind-work、6 字段 DTO、201/200 与稳定错误映射；不含 UI/client |
+| C1-B-D-D-B | 绑定与初始化 HTTP API | 本地实现待复审：`POST /api/novel-runs/:runId/bind-work`，会话身份 + 仅 `{workId}`、6 字段 DTO、201/200、401/403/400/404/409；14 条 route handler，web 852 / 全量 2052 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1714,7 +1715,15 @@ C1-B-D-D-B 卡：
   Story Bible 三表整体回滚、错误原样传播，修复依赖后可复用同一 binding retry；
   新增 `packages/workflow/test/novel-binding-projection-service.test.ts` 14 条
   真实 PostgreSQL；无 migration，空库 24 / 33 / 35 / 101；
-- 下一阶段：`C1-B-D-D-B` binding + projection HTTP API；跨父拖拽 / 触摸手势暂不立项；
+- `C1-B-D-D-B` 本地实现待复审：新增 `POST /api/novel-runs/:runId/bind-work`，
+  顺序为可信 Origin → 作者会话 → runId UUID 形态 → JSON 请求体 → 顶层白名单 →
+  workId UUID 形态 → `initializeStoryBibleForRun`；身份只取会话，请求体严格仅
+  `{ workId }`；成功只回 6 字段 DTO，首次双非 dedup 201，任一 dedup 200 且
+  `no-store`；错误映射 401 / 403 / 400（畸形 runId / workId / body）/ 统一 404 /
+  稳定 409；投影失败保留 binding 且响应只有 `error`；新增
+  `apps/web/test/novel-bind-work-api.test.ts` 14 条 route handler；web 838 → 852、
+  全量 2038 → 2052；无 migration，空库 24 / 33 / 35 / 101；
+- 下一阶段：等待 `C1-B-D-D-B` 复审；跨父拖拽 / 触摸手势暂不立项；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2576,9 +2585,10 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     了回滚删除 append-only binding。binding 成功后 projection 失败时保留
     binding；修复依赖后允许用同 binding retry。任何失败不得返回半成功 DTO。
     已实现（14 条测试，workflow 882 / 全量 2038），待复审。~~
-93. （C1-B-D-D-B）HTTP 初始化接口必须只从作者会话取身份，请求体严格仅
+93. ~~（C1-B-D-D-B）HTTP 初始化接口必须只从作者会话取身份，请求体严格仅
     `{workId}`；首次双非 dedup 为 201，任一 dedup 为 200。错误沿用底层
     401/403/400/404/409，不返回 Prisma / prompt / 正文；不新增 UI/client/E2E。
+    已实现（14 条 route handler，web 852 / 全量 2052），待复审。~~
 
 ---
 

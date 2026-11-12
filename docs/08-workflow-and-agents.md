@@ -4863,11 +4863,24 @@ scene / foreshadowing / question`。
   workflow 882 / 全量 2038、七段 E2E 241、空库 24 / 33 / 35 / 101、
   typecheck / lint / format / build 均 exit 0。
 
-**C1-B-D-D-B Work 绑定与 Story Bible 初始化 API（待实现）**
+**C1-B-D-D-B Work 绑定与 Story Bible 初始化 API（本地实现，待复审）**
 
 - 新增 `POST /api/novel-runs/:runId/bind-work`，请求体严格只接受 `{workId}`，
-  author 只取会话 Author Session；
-- 调用 `initializeStoryBibleForRun`，仅返回 6 字段 DTO；首次双非 dedup 为 201，
-  任一 dedup 为 200；
-- 固定 Origin / 401 / 403 / 400 / 404 / 409 映射，no-store，不返回 Prisma / prompt /
-  正文等内部信息；不做 UI / client / E2E。
+  作者身份只取 Author Session；`authorId` / `artifactType` / provider / model
+  等字段一律 400；
+- 顺序：可信 Origin → 作者会话 → runId UUID 形态 → JSON 请求体 → 顶层白名单 →
+  workId UUID 形态 → `initializeStoryBibleForRun`；路径与请求体 UUID 形态错误在
+  路由层统一 **400**，不下降到服务层 404；
+- 响应只回 6 字段 DTO：首次 binding + 首次 version **201**；binding 已存在或
+  投影同 digest **200**；dedup 信息在 body 显式返回，不藏在 header；
+  `Cache-Control: no-store`；
+- 错误映射：未登录 401；管理员 / 非作者 403；不可信 / 缺 Origin 403；畸形
+  runId / workId / body **400**；run / Work 不存在或跨作者统一 **404**；
+  run 未完成 / 缺 approved chapter_outline / 改绑 / Work 复用 / projection
+  dependency invalid 稳定 **409**；任何失败不返回部分 DTO，也不回显 Prisma、
+  prompt 或正文；
+- 不新增 migration / UI / client / E2E，不创建 Work、不写正式 Entity /
+  WorkSetting / Chapter / 正文；
+- 测试：`apps/web/test/novel-bind-work-api.test.ts`（14 条 route handler，含
+  201 / 200 / binding 复用 / 401 / 403 / Origin / 400 形态 / 统一 404 / 409 /
+  依赖损坏保留 binding / 失败零半成品 / 敏感字段白名单）。
