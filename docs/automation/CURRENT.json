@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-B-B-A",
-  "card": "docs/tasks/C1-B-D-C-H-B-B-A-sibling-move-ui.md",
-  "status": "passed",
-  "baseCommit": "8579bf6",
-  "traeCommit": "3dbffa8",
+  "taskId": "C1-B-D-C-H-B-B-B",
+  "card": "docs/tasks/C1-B-D-C-H-B-B-B-reparent-ui.md",
+  "status": "ready_for_review",
+  "baseCommit": "3dbffa8",
+  "traeCommit": "cb7ca9d",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-B-D-C-H-B-B-B",
-  "updatedAt": "2026-11-12T01:19:29.0992587+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-12T01:52:00.0000000+08:00"
 }
