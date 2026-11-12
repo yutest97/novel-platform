@@ -4770,11 +4770,39 @@ scene / foreshadowing / question`。
 - Codex 独立复核 79 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；拖拽只通过 G move 调整 ordinal。
 
-**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（待实现）**
+**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（2026-11-12，待复审）**
 
-- 新增独立 `@story-bible-structure` 浏览器闭环，覆盖 metadata / nodeType、
-  新增 / 删除、上下移动、改父、同父拖拽、跨组拒绝、leave-dirty、submit gate、
-  保存后版本递增、历史版本只读、XSS 与窄屏；
-- 使用真实 Work / Story Bible / 权限链和独立 E2E 数据库，不加生产测试后门；
-- 不改服务端契约、不做跨父拖拽 / 触摸手势；完成后再评估 C1-B-D 剩余 Work
-  绑定与正式设定投影边界。
+- 新增独立浏览器闭环 `apps/web/e2e/novel-story-bible-structure.spec.ts`，标签
+  `@story-bible-structure`，作为第七段（A–F 之后、Worker 停止）运行：
+  1. 当前版本编辑 title / body / nodeType / metadata 并保存；
+  2. 新增根节点与子节点出现在草稿；
+  3. 删除叶节点成功，有子节点 / 最后一个节点被拒绝；
+  4. 同级上移 / 下移与边界按钮禁用；
+  5. 改父成功，环 / 后代拒绝显示固定文案；
+  6. 同 parent 拖拽改 ordinal 且 metadata 不变；
+  7. 跨 parent 拖拽只显示固定错误且草稿不变；
+  8. metadata 非法 JSON 禁用保存，取消确认可拒绝 / 接受；
+  9. 只填新增表单时取消确认，且 `beforeunload` 被取消；
+  10. 保存后版本递增（v2 → v3）并重新读取与草稿一致；
+  11. 历史版本只读，不出现编辑 / 新增 / 拖拽 / 移动 / 父选择器；
+  12. XSS fixture 只按纯文本显示，`window.__xss` 未赋值；
+  13. 390×844 下拖拽 / 上下移动 / 父选择器不横向撑破。
+- 夹具 `apps/web/e2e/story-bible-fixture.ts`：
+  - 复用 `admin-flow` 已创建并改密的共享作者，不新增账号，避免管理员名额上限；
+  - 作品走正式 `POST /api/works`；七类 approved 链 → `bindNovelRunToWorkCore`
+    → `projectStoryBibleV1` 全部调用 `@novel/workflow` 正式服务，并在夹具内
+    抢锁持有种子 run；
+  - 投影后在同一事务内为 v1 追加 XSS 节点、写入固定 5 节点 v2 并推进
+    `current_version`，满足 `current_version = MAX(version_no)` 延迟约束；
+  - 只 INSERT，不 UPDATE / DELETE 投影节点；不写正文 / Entity / WorkSetting。
+- 请求隔离与安全边界：spec 只经页面与 `page.request` 访问同源 API，带
+  `origin` 头；口令只走 Playwright 登录表单，不写 URL / storage / 日志；
+  `.e2e-*` 清理在 Playwright 真实退出后执行；截图基线如需变化在结束后还原。
+- 回归：既有六段 **227** 保持通过，新增段 **13** → 合计 **240**；web 单测
+  **838** / 全量 **2024** 不变；空库 24 / 33 / 35 / 101；无 migration。
+- 灵敏度：① 去掉 `moveStoryBibleNodeToSiblingIndex` 的 parent 组一致检查 →
+  跨组拖拽用例失败 1 条；② `canSubmitStoryBibleStructureEditor` 忽略 metadata
+  错误 → metadata 非法 JSON 用例失败 1 条；均还原后 13/13。
+- **未做**：跨父拖拽、触摸手势、历史版本结构编辑、版本 diff、撤销 / 恢复、
+  自动 revision、API / service / DB / migration、正式设定写回、
+  Coordinator / Runtime / ToolWorkflow、RAG / 图谱、推送远端。

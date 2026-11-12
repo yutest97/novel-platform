@@ -1422,3 +1422,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-495 | 页面接线 | 编辑态每个节点显示拖拽把手，受 `canMutateStoryBibleDraft(saving)` 控制；native drag 只允许同父组释放，`onDragOver` / `onDragLeave` / `onDrop` 只做手势与提示；`handleDragStartNode` / `handleDropNode` 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`，拖拽中与保存中不产生并发移动；跨父组释放只显示固定提示、不修改草稿；成功 `setDraft` 立即 dirty，metadata Map 保持原引用；保存仍提交 `expectedCurrentVersion + 7 字段 nodes`，保存按钮继续只消费 `canSubmitStoryBibleStructureEditor`；不使用 `dangerouslySetInnerHTML` | 页面代码复审 + 静态断言 |
 | AT-WF-496 | 回归 | 新增 11 条（79 条）；web **838**（827 + 11）→ 全量 **2024**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration；不使用 `dangerouslySetInnerHTML`。灵敏度：① 去掉 parent 组一致检查 → 2 条跨组 / 原文用例失败；② helper 用数组 splice 直接重排、绕过 G 的 `ordinal` → 6 条用例失败；均还原后 79/79 | 全量 / E2E 日志 |
 | AT-WF-497 | H-B-B-C-A 本地复审通过 | 拖拽 helper 只放行同父组且非自身，按 G ordinal 逐步 move；跨组 / 不存在 / 原文不回显、其它组 ordinal、字段 / metadata Map、dirty 与原型同名 key 均成立；79 条结构编辑器测试、web typecheck / lint / format / production build 独立通过；实现方报告 web 838 / 全量 2024 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+
+## 56. C1-B-D-C-H-C-A 结构编辑 E2E
+
+> 对应 `docs/07` C1-B-D-C-H-C-A 与任务卡
+> `docs/tasks/C1-B-D-C-H-C-A-structure-e2e.md`。
+> 只新增浏览器 E2E 与测试夹具；**不改**页面交互、helper 语义、API / service /
+> DB / migration，不新增生产测试后门，不写正文 / Entity / WorkSetting。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-498 | 故事圣经 E2E 夹具 | 复用 `admin-flow` 已创建并改密的共享作者（不新增账号、不触碰管理员名额）；作品走正式 `POST /api/works`；七类 approved 链、一次性绑定与 v1 投影全部调用 `@novel/workflow` 正式服务，不直接伪造约束；投影后在同一事务内为 v1 追加 XSS fixture 节点、写入固定 5 节点 v2 并推进 `current_version`，满足延迟约束；`@story-bible-structure` 段在 Worker 停止后运行，避免后台抢占种子 run | `apps/web/e2e/story-bible-fixture.ts` |
+| AT-WF-499 | 结构编辑 UI 场景 | 13 条：编辑 title / body / nodeType / metadata 并保存；新增根 / 子节点；删除叶节点成功、有子节点与最后一个节点被拒绝；同级上移 / 下移与边界禁用；改父成功与环拒绝；同 parent 拖拽改 ordinal 且 metadata 不变；跨 parent 拖拽只显示固定错误且草稿不变；metadata 非法 JSON 禁用保存并可拒绝 / 接受取消确认；只填新增表单的 leave-dirty 确认；保存后重新读取与草稿一致；历史版本只读且无结构控件；XSS fixture 纯文本渲染且 `window.__xss` 未赋值；390×844 无横向溢出 | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
+| AT-WF-500 | 回归与灵敏度 | 六段既有 E2E **227** 保持通过，新增 `@story-bible-structure` 段 **13** 条 → 合计 **240**；web 单测 **838** / 全量 **2024** 不变；空库 24 migrations / 33 表 / 35 触发器 / 101 CHECK；typecheck / lint / format / build / whitespace check 通过。灵敏度：① `moveStoryBibleNodeToSiblingIndex` 去掉 parent 组一致检查 → 跨组拖拽用例失败 1 条；② `canSubmitStoryBibleStructureEditor` 忽略 metadata 错误 → metadata 非法 JSON 用例失败 1 条；均还原后 13/13 | 全量 / E2E 日志 |
