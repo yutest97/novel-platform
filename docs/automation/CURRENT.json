@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-D-A",
   "card": "docs/tasks/C1-B-D-D-A-binding-projection-service.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "a291bf1",
   "traeCommit": "2473c28",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-12T22:28:27.0781261+08:00"
+  "nextTask": "C1-B-D-D-B",
+  "updatedAt": "2026-11-12T22:58:33.6846688+08:00"
 }

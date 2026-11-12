@@ -4839,7 +4839,7 @@ scene / foreshadowing / question`。
   format 与现有七段真实 E2E 日志：A 160 + B 10 + C 12 + D 14 + E 14 + F 17 +
   G 14 = **241**，各段及总脚本 exit 0；结构 v3→v4 持久化和严格 dialog 均成立。
 
-**C1-B-D-D-A Work 绑定与 Story Bible 投影编排（本地实现，待复审）**
+**C1-B-D-D-A Work 绑定与 Story Bible 投影编排（本地复审通过）**
 
 - 新增 `initializeStoryBibleForRun(db, { authorId, runId, workId })`：只串联现有
   `bindNovelRunToWorkCore` → `projectStoryBibleV1`，不复制底层锁序、数据库约束、
@@ -4859,3 +4859,15 @@ scene / foreshadowing / question`。
 - 测试：`packages/workflow/test/novel-binding-projection-service.test.ts`（14 条
   真实 PostgreSQL，含首次 / DTO 白名单 / 双 dedup / binding 复用 / 404 / 409 /
   依赖损坏保留 binding / 修复后 retry / 零副作用）。
+- Codex 独立复核编排只调用正式底层服务、DTO 白名单、失败传播与 retry 语义；
+  workflow 882 / 全量 2038、七段 E2E 241、空库 24 / 33 / 35 / 101、
+  typecheck / lint / format / build 均 exit 0。
+
+**C1-B-D-D-B Work 绑定与 Story Bible 初始化 API（待实现）**
+
+- 新增 `POST /api/novel-runs/:runId/bind-work`，请求体严格只接受 `{workId}`，
+  author 只取会话 Author Session；
+- 调用 `initializeStoryBibleForRun`，仅返回 6 字段 DTO；首次双非 dedup 为 201，
+  任一 dedup 为 200；
+- 固定 Origin / 401 / 403 / 400 / 404 / 409 映射，no-store，不返回 Prisma / prompt /
+  正文等内部信息；不做 UI / client / E2E。

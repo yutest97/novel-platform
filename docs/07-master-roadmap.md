@@ -79,7 +79,7 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 本地复审通过；下一步 D-D-A |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A 本地复审通过；下一步 D-D-B |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
 | **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E | A–H-C-A REV-01 本地复审通过；结构编辑链完成 |
@@ -105,7 +105,8 @@
 | **C1-B-D-C-H-B-B-C-A** | 同级拖拽重排 | 编辑态拖拽把手、同 parent 组 drop 与 G move 接线；不含跨父拖拽 / E2E | 本地复审通过：11 条新增测试（79 条），web 838 / 全量 2024 |
 | **C1-B-D-C-H-C-A** | Story Bible 结构编辑 E2E | 新增、删除、移动、改父、拖拽、metadata、取消保护与保存闭环；不含跨父拖拽 | REV-01 本地复审通过；14 条结构 E2E |
 | **C1-B-D-C-H-C-A-REV-01** | 结构持久化 E2E | 新增 v3 结构变更保存到 v4 并重读；严格断言 leave-dirty dialog | 本地复审通过：14 条 / 七段总 E2E 241 |
-| **C1-B-D-D-A** | Work 绑定与 Story Bible 投影编排 | 串联现有 bind + project 服务、幂等 DTO 与失败重试；不含 HTTP/UI | 待 Trae |
+| **C1-B-D-D-A** | Work 绑定与 Story Bible 投影编排 | 串联现有 bind + project 服务、幂等 DTO 与失败重试；不含 HTTP/UI | 本地复审通过：14 条真实 PostgreSQL |
+| **C1-B-D-D-B** | 绑定与初始化 HTTP API | 作者会话下 POST bind-work，调用 D-D-A 编排并映射 201/200/400/401/403/404/409 | 待 Trae |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -298,4 +299,5 @@
 | 2026-11-12 | C1-B-D-C-H-C-A-REV-01 本地实现：新增第 10 条结构持久化用例（v3 新增 / 删除 / move / reparent → 保存 v4 → 页面重读断言节点集合、parentKey、ordinal、字段与 metadata，并断言 v3 历史不被覆盖）；`expectNextDialog` 改为 `waitForEvent('dialog')` 硬等待 + 固定文案，dismiss 保持编辑态与输入、二次 accept 才退出；`@story-bible-structure` 13 → 14、总 E2E 240 → 241，web 838 / 全量 2024、空库 24 / 33 / 35 / 101 不变；灵敏度：保存丢新增节点与取消跳过 confirm 各失败 1 条，还原后 14/14 |
 | 2026-11-12 | C1-B-D-C-H-C-A 首次本地复审不通过：13 条 spec 可加载、typecheck / lint / format 通过；主要场景存在，但唯一保存闭环只保存文本 / 类型 / metadata，新增 / 删除 / move / reparent / drag 均在保存前取消，无法证明结构编辑端到端落库；leave-dirty 使用一次性 dialog listener 但未硬等待，取消确认未出现时测试仍可能通过。发 REV-01 补结构持久化与 dialog 强断言 |
 | 2026-11-12 | C1-B-D-C-H-C-A-REV-01 本地复审通过：14 条 `@story-bible-structure` 全绿；v3 新增 / 删除 / move / reparent 后保存 v4 并重读字段与 v3 历史，leave-dirty dialog 硬断言成立；七段 E2E 总 241，单测 2024、空库 24 / 33 / 35 / 101、静态检查与 build 通过。结构编辑链完成，下一步 D-D-A |
+| 2026-11-12 | C1-B-D-D-A 本地复审通过：`initializeStoryBibleForRun` 只串联正式 binding / projection，6 字段 DTO、首次 / 重试双 dedup、binding 复用、404 / 409、投影失败保留 binding 与修复后 retry 均成立；14 条真实 PostgreSQL、workflow 882 / 全量 2038、七段 E2E 241、空库 24 / 33 / 35 / 101、静态检查与 build 通过。下一步 D-D-B HTTP API |
 | 2026-11-12 | C1-B-D-D-A 本地实现：新增 `initializeStoryBibleForRun` 串联 `bindNovelRunToWorkCore` → `projectStoryBibleV1`；6 字段 DTO、首次双 false、重试 binding dedup + 同 digest 投影 dedup、binding 复用、404 / 409 沿用底层、投影失败保留 append-only binding 且无 Story Bible 半成品、修复依赖后同 binding retry；新增 14 条真实 PostgreSQL；workflow 868 → **882**、全量 2024 → **2038**、七段 E2E **241**、空库 24 / 33 / 35 / 101；灵敏度：跳过正式 binding → 14 条全失败，吞掉投影异常 → 2 条失败，还原后 14/14；无 migration / HTTP / UI |
