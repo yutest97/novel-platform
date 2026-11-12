@@ -4729,7 +4729,7 @@ scene / foreshadowing / question`。
 - Codex 独立复核 68 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；改父完全复用 G reparent。
 
-**C1-B-D-C-H-B-B-C-A 同级拖拽重排（2026-11-12，待复审）**
+**C1-B-D-C-H-B-B-C-A 同级拖拽重排（2026-11-12，本地复审通过）**
 
 - 边界：只允许同一 `parentKey` 兄弟组内 native drag 重排；G 的
   `moveStoryBibleStructureNode` 独占 ordinal 交换与边界语义，H-B-B-C-A 不重写
@@ -4767,3 +4767,14 @@ scene / foreshadowing / question`。
   API / service / DB / migration、版本 diff、撤销 / 恢复、自动 revision、
   Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter、
   RAG / 图谱。
+- Codex 独立复核 79 条结构编辑器测试、web typecheck / lint / format /
+  production build 与 whitespace check 通过；拖拽只通过 G move 调整 ordinal。
+
+**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（待实现）**
+
+- 新增独立 `@story-bible-structure` 浏览器闭环，覆盖 metadata / nodeType、
+  新增 / 删除、上下移动、改父、同父拖拽、跨组拒绝、leave-dirty、submit gate、
+  保存后版本递增、历史版本只读、XSS 与窄屏；
+- 使用真实 Work / Story Bible / 权限链和独立 E2E 数据库，不加生产测试后门；
+- 不改服务端契约、不做跨父拖拽 / 触摸手势；完成后再评估 C1-B-D 剩余 Work
+  绑定与正式设定投影边界。
