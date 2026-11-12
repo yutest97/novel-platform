@@ -1407,3 +1407,17 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-491 | 页面接线 | 编辑态「父节点」改为选择器（根节点 + 草稿内其它节点，仅过滤自身，最终合法性由 G 判断）；handler 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`，受 `canMutateStoryBibleDraft(saving)` 禁用；成功后 `setDraft` 立即 dirty，metadata Map 原引用；失败保留原草稿并显示固定文案；保存仍提交 `expectedCurrentVersion + 7 字段 nodes`，保存按钮仍只消费 `canSubmitStoryBibleStructureEditor`；无拖拽依赖 | 页面代码复审 + 静态断言 |
 | AT-WF-492 | 回归 | 新增 11 条（68 条）；web **827**（816 + 11）→ 全量 **2013**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration；不使用 `dangerouslySetInnerHTML`。灵敏度：① helper 绕过 G 的自身 / 后代 / 环 / 不存在父判断 → 6 条用例失败；② 改父 handler 去掉保存锁 → 页面静态断言 FAIL；均还原后 68/68 | 全量 / E2E 日志 |
 | AT-WF-493 | H-B-B-B 本地复审通过 | `reparentStoryBibleNode` 薄适配 G；父节点选择器仅过滤自身，后代 / 环 / parent 不存在由 G 拒绝；68 条结构编辑器测试、web typecheck / lint / format / production build 独立通过；实现方报告 web 827 / 全量 2013 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+
+## 55. C1-B-D-C-H-B-B-C-A 同级拖拽重排 UI
+
+> 对应 `docs/07` C1-B-D-C-H-B-B-C-A 与任务卡
+> `docs/tasks/C1-B-D-C-H-B-B-C-A-sibling-drag-ui.md`。
+> 只做当前版本编辑态同一 `parentKey` 兄弟组内的拖拽重排；**不做跨父拖拽、
+> 触摸手势、历史版本结构编辑、浏览器结构编辑 E2E、API / service / DB /
+> migration**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-494 | 拖拽 helper | `canDropStoryBibleNode` 只在源 / 目标都存在、属于同一父组且不是同一节点时返回 true；`moveStoryBibleNodeToSiblingIndex` 先按 G 维护的 `ordinal` 计算兄弟索引差，再逐步调用 `moveStoryBibleStructureNode` 前进 / 后退，不自行重排数组；中间拖前 / 拖后、拖到首 / 尾均得到目标顺序；同节点拖放返回 `ok=true` 与原草稿；跨父组返回原草稿与固定 `MOVE_CROSS_GROUP`（“只能在同级节点间拖拽。”）；源 / 目标不存在返回原草稿与 `NODE_NOT_FOUND`；其它组 `ordinal` 不变；`parentKey` / title / body / type / metadata 不变且 metadata 文本 Map 校验仍通过；成功后 `isStoryBibleStructureDraftDirty` 立即为 true；原型同名 nodeKey 安全；错误对象不含标题 / 正文 / metadata 原文 | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-495 | 页面接线 | 编辑态每个节点显示拖拽把手，受 `canMutateStoryBibleDraft(saving)` 控制；native drag 只允许同父组释放，`onDragOver` / `onDragLeave` / `onDrop` 只做手势与提示；`handleDragStartNode` / `handleDropNode` 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`，拖拽中与保存中不产生并发移动；跨父组释放只显示固定提示、不修改草稿；成功 `setDraft` 立即 dirty，metadata Map 保持原引用；保存仍提交 `expectedCurrentVersion + 7 字段 nodes`，保存按钮继续只消费 `canSubmitStoryBibleStructureEditor`；不使用 `dangerouslySetInnerHTML` | 页面代码复审 + 静态断言 |
+| AT-WF-496 | 回归 | 新增 11 条（79 条）；web **838**（827 + 11）→ 全量 **2024**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration；不使用 `dangerouslySetInnerHTML`。灵敏度：① 去掉 parent 组一致检查 → 2 条跨组 / 原文用例失败；② helper 用数组 splice 直接重排、绕过 G 的 `ordinal` → 6 条用例失败；均还原后 79/79 | 全量 / E2E 日志 |

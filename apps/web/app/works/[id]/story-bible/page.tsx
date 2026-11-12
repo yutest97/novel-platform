@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * C1-B-D-C-E / C1-B-D-C-F / C1-B-D-C-H-A / C1-B-D-C-H-B-A：Work 级 Story Bible
- * 查看、当前版本文本编辑、nodeType / metadata 编辑与新增 / 叶节点删除。
+ * C1-B-D-C-E / F / H-A / H-B-A / H-B-B：Work 级 Story Bible 查看、当前版本文本
+ * 编辑、nodeType / metadata 编辑、新增 / 删除、同级上下移动、改父与同级拖拽。
  *
  * - 只调用 `fetchStoryBible*` / `saveStoryBibleRevision`，不直接 fetch、不消费
  *   unknown JSON；
@@ -12,7 +12,8 @@
  *   `expectedCurrentVersion + 7 字段 nodes`；
  * - 新增表单的未提交输入独立判定 dirty，与草稿 dirty 一起参与取消确认与
  *   `beforeunload`；保存按钮仍只看草稿 / 保存锁 / metadata 错误；
- * - 不提供移动 / 同级重排 / 改父 / 拖拽 / 恢复 / 撤销 / diff / 自动 revision。
+ * - 结构变更（增删 / 上下移动 / 改父 / 同级拖拽）全部先走纯 helper，再进草稿；
+ * - 不提供跨父拖拽 / 触摸手势 / 恢复 / 撤销 / diff / 自动 revision。
  */
 
 import Link from 'next/link';
@@ -65,6 +66,7 @@ import {
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
+  canDropStoryBibleNode,
   canMoveStoryBibleNodeInDirection,
   canSubmitStoryBibleStructureEditor,
   createStoryBibleNodeInput,
@@ -72,6 +74,7 @@ import {
   formatStoryBibleMetadataText,
   isStoryBibleNewNodeFormDirty,
   isStoryBibleStructureEditorDirty,
+  moveStoryBibleNodeToSiblingIndex,
   moveStoryBibleNodeWithDirection,
   nextStoryBibleSiblingOrdinal,
   reparentStoryBibleNode,
@@ -160,6 +163,12 @@ export default function StoryBiblePage(): React.ReactElement {
     readonly nodeKey: string;
     readonly message: string;
   } | null>(null);
+  const [dragSourceKey, setDragSourceKey] = useState<string | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [dragNodeErrors, setDragNodeErrors] = useState<{
+    readonly nodeKey: string;
+    readonly message: string;
+  } | null>(null);
 
   const [downstream, setDownstream] = useState<StoryBibleDownstreamState>({
     versionsLoading: true,
@@ -207,6 +216,9 @@ export default function StoryBiblePage(): React.ReactElement {
     setDeleteNodeErrors(null);
     setMoveNodeErrors(null);
     setReparentNodeErrors(null);
+    setDragSourceKey(null);
+    setDragOverKey(null);
+    setDragNodeErrors(null);
   }, []);
 
   const loadNodes = useCallback(
@@ -534,6 +546,9 @@ export default function StoryBiblePage(): React.ReactElement {
     setDeleteNodeErrors(null);
     setMoveNodeErrors(null);
     setReparentNodeErrors(null);
+    setDragSourceKey(null);
+    setDragOverKey(null);
+    setDragNodeErrors(null);
   };
 
   const handleCancelEdit = (): void => {
@@ -666,6 +681,43 @@ export default function StoryBiblePage(): React.ReactElement {
     }
     setDraft(result.draft);
     setReparentNodeErrors(null);
+  };
+
+  /** 拖拽开始：保存中或已有拖拽源时不再接受新的拖拽。 */
+  const handleDragStartNode = (nodeKey: string): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    if (dragSourceKey !== null && dragSourceKey !== nodeKey) {
+      return;
+    }
+    setDragSourceKey(nodeKey);
+    setDragNodeErrors(null);
+  };
+
+  const handleDragEndNode = (): void => {
+    setDragSourceKey(null);
+    setDragOverKey(null);
+  };
+
+  /** 拖拽释放：跨父组由 helper 返回固定提示，草稿与 metadata Map 不变。 */
+  const handleDropNode = (targetKey: string): void => {
+    const sourceKey = dragSourceKey;
+    setDragSourceKey(null);
+    setDragOverKey(null);
+    if (sourceKey === null) {
+      return;
+    }
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const result = moveStoryBibleNodeToSiblingIndex(draft, sourceKey, targetKey);
+    if (!result.ok) {
+      setDragNodeErrors({ nodeKey: targetKey, message: result.errors[0]?.message ?? '' });
+      return;
+    }
+    setDraft(result.draft);
+    setDragNodeErrors(null);
   };
 
   const handleSave = async (): Promise<void> => {
@@ -1155,12 +1207,60 @@ export default function StoryBiblePage(): React.ReactElement {
                   key={row.rowKey}
                   className="card card--inner"
                   data-testid="story-bible-node"
+                  data-drop-allowed={
+                    editing &&
+                    dragSourceKey !== null &&
+                    canDropStoryBibleNode(draft, dragSourceKey, row.nodeKey)
+                      ? 'true'
+                      : 'false'
+                  }
+                  onDragOver={(event) => {
+                    if (!editing || dragSourceKey === null) {
+                      return;
+                    }
+                    event.preventDefault();
+                    if (dragOverKey !== row.nodeKey) {
+                      setDragOverKey(row.nodeKey);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverKey === row.nodeKey) {
+                      setDragOverKey(null);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    if (!editing || dragSourceKey === null) {
+                      return;
+                    }
+                    event.preventDefault();
+                    handleDropNode(row.nodeKey);
+                  }}
+                  style={
+                    dragSourceKey !== null &&
+                    dragOverKey === row.nodeKey &&
+                    canDropStoryBibleNode(draft, dragSourceKey, row.nodeKey)
+                      ? { outline: '2px dashed #8a8a8a' }
+                      : undefined
+                  }
                 >
                   <h3>
                     {storyBibleNodeTypeLabel(row.nodeType)} · {row.title}
                   </h3>
                   {editing ? (
                     <div>
+                      <span
+                        draggable={canMutateStoryBibleDraft(saving)}
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move';
+                          handleDragStartNode(row.nodeKey);
+                        }}
+                        onDragEnd={handleDragEndNode}
+                        className="hint"
+                        style={{ cursor: 'grab', userSelect: 'none' }}
+                        data-testid={`story-bible-drag-${row.nodeKey}`}
+                      >
+                        ⠿ 拖拽
+                      </span>{' '}
                       <button
                         type="button"
                         className="btn-secondary"
@@ -1210,6 +1310,15 @@ export default function StoryBiblePage(): React.ReactElement {
                           data-testid={`story-bible-delete-error-${row.nodeKey}`}
                         >
                           {deleteNodeErrors.message}
+                        </p>
+                      ) : null}
+                      {dragNodeErrors?.nodeKey === row.nodeKey ? (
+                        <p
+                          className="alert alert--error"
+                          role="alert"
+                          data-testid={`story-bible-drag-error-${row.nodeKey}`}
+                        >
+                          {dragNodeErrors.message}
                         </p>
                       ) : null}
                     </div>

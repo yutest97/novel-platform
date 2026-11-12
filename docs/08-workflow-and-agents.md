@@ -4729,10 +4729,41 @@ scene / foreshadowing / question`。
 - Codex 独立复核 68 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；改父完全复用 G reparent。
 
-**C1-B-D-C-H-B-B-C-A 同级拖拽重排（待实现）**
+**C1-B-D-C-H-B-B-C-A 同级拖拽重排（2026-11-12，待复审）**
 
-- 仅允许同一 parentKey 兄弟组内 native drag 重排，复用 G move 逐步调整；
-- source / target 不存在、跨 parent、自身拖放均稳定拒绝或无操作；
-- 成功不改 parentKey、title / body / type 或 metadata Map，并立即 dirty；
-- handler 复用保存锁，submit gate 继续只消费
-  `canSubmitStoryBibleStructureEditor`；跨父拖拽、触摸手势与 E2E 后续单独处理。
+- 边界：只允许同一 `parentKey` 兄弟组内 native drag 重排；G 的
+  `moveStoryBibleStructureNode` 独占 ordinal 交换与边界语义，H-B-B-C-A 不重写
+  任何 sibling 排序规则；
+- helper 契约（`novel-story-bible-structure-editor.ts`）：
+  - `canDropStoryBibleNode(draft, sourceKey, targetKey)`：源 / 目标都存在、
+    属同一父组且不是同一节点时才为 true，只用于拖拽手势与可放置提示；
+  - `moveStoryBibleNodeToSiblingIndex(draft, sourceKey, targetKey)`：按 G 维护的
+    `ordinal` 排序计算源 / 目标兄弟索引差，再逐步调用
+    `moveStoryBibleStructureNode` 前移 / 后移；不按数组下标直接重排，
+    不依赖数组相邻；
+  - 同节点拖放返回 `ok=true` 与原草稿引用；跨父组返回原草稿与固定
+    `MOVE_CROSS_GROUP`（“只能在同级节点间拖拽。”）；源 / 目标不存在返回
+    `NODE_NOT_FOUND`；
+- 页面接线（`page.tsx`）：
+  - 编辑态每个节点显示拖拽把手，`draggable` 受
+    `canMutateStoryBibleDraft(saving)` 控制；
+  - `onDragOver` / `onDragLeave` / `onDrop` 只做手势、悬停 outline 与提示；
+    `handleDragStartNode` / `handleDropNode` 复用 `savingRef.current` 与
+    `canRunStoryBibleEditorAction('draft-change')`，拖拽中与保存中不产生并发移动；
+  - 跨父组释放只 `setDragNodeErrors` 固定文案，草稿与 metadata Map 不变；
+    成功后 `setDraft` 立即 dirty，`parentKey` / title / body / type / metadata 不变；
+  - 保存仍提交 `expectedCurrentVersion + 完整 7 字段 nodes`，保存按钮继续只消费
+    `canSubmitStoryBibleStructureEditor`；
+- 测试：结构编辑器新增 11 条（合计 **79** 条）：中间拖前 / 拖后、拖到首 / 尾、
+  同节点无操作、跨父组拒绝、源 / 目标不存在、其它组 ordinal 不变、字段 /
+  metadata Map 不变、dirty、原型同名 key、错误不含原文；
+- 回归：web **838**（827 + 11）→ 全量 **2024**、六段 E2E **227**、空库
+  24 / 33 / 35 / 101；`typecheck` / `lint` / `format:check` / `build` /
+  whitespace check 通过；无 migration、未使用 `dangerouslySetInnerHTML`；
+- 灵敏度：① 去掉 parent 组一致检查 → 2 条跨组 / 原文用例失败；
+  ② helper 用数组 splice 直接重排、绕过 G 的 `ordinal` → 6 条用例失败；
+  两处均已还原，79/79 全绿；
+- **未做**：跨父拖拽、触摸手势、历史版本结构编辑、浏览器结构编辑 E2E、
+  API / service / DB / migration、版本 diff、撤销 / 恢复、自动 revision、
+  Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter、
+  RAG / 图谱。

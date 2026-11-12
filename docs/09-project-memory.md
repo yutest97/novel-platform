@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-11
+- 更新日期：2026-11-12
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -24,7 +24,8 @@
   C1-B-D-C-H-B-A 新增 / 删除节点 UI（REV-01）本地复审通过；
   C1-B-D-C-H-B-B-A 同级前移 / 后移 UI 本地复审通过；
   C1-B-D-C-H-B-B-B 改父 UI 本地复审通过；
-  下一步 C1-B-D-C-H-B-B-C-A 同级拖拽重排；
+  C1-B-D-C-H-B-B-C-A 同级拖拽重排 UI 已实现（79 条结构编辑器测试，待复审）；
+  下一步待定（跨父拖拽 / 结构编辑 E2E 尚未立项）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1369,10 +1370,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-G 本地复审通过；H-A REV-02 本地复审通过；H-B-A REV-01 / H-B-B-A / H-B-B-B 本地复审通过；下一步 H-B-B-C-A |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | C1-B-D-C-G 本地复审通过；H-A REV-02 本地复审通过；H-B-A REV-01 / H-B-B-A / H-B-B-B 本地复审通过；H-B-B-C-A 已实现待复审 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
-| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E；F-REV-01 / G / H-A REV-02 / H-B-A REV-01 / H-B-B-A / H-B-B-B 本地复审通过；下一步 H-B-B-C-A |
+| C1-B-D-C | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E；F-REV-01 / G / H-A REV-02 / H-B-A REV-01 / H-B-B-A / H-B-B-B 本地复审通过；H-B-B-C-A 已实现待复审 |
 | C1-B-D-C-A | Story Bible revision 服务 | REV-01 本地复审通过：完整节点集 → append-only v2+；敏感 metadata / 主动内容 / CRLF canonical digest；33 条真实 PostgreSQL 测试 |
 | C1-B-D-C-B | Story Bible 只读 HTTP API | 本地复审通过：4 个只读 GET + `readStoryBibleByWork`；9 条真实 PostgreSQL / route handler 测试；不含 revision POST / UI |
 | C1-B-D-C-C | Story Bible 写入 HTTP API | REV-01 本地复审通过：字符 / wire-byte 上限分离、严格 Content-Length、CJK 正例；201/200/409 与并发成立 |
@@ -1388,7 +1389,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-C-H-B-A-REV-01 | 新增表单离页保护 | 本地复审通过：`isStoryBibleNewNodeFormDirty` + `leaveDirty` 只保护取消 / 离页；48 条测试、web 807 / 全量 1993 |
 | C1-B-D-C-H-B-B-A | 同级前移 / 后移 UI | 本地复审通过：57 条结构编辑器测试、web 816 / 全量 2002；边界与 G move 成立 |
 | C1-B-D-C-H-B-B-B | 改父 UI | 本地复审通过：父节点选择器 + G reparent 校验；68 条结构编辑器测试、web 827 / 全量 2013 |
-| C1-B-D-C-H-B-B-C-A | 同级拖拽重排 | 待 Trae：拖拽把手、同 parent 组 drop 与 G move 接线；不含跨父拖拽 / E2E |
+| C1-B-D-C-H-B-B-C-A | 同级拖拽重排 | 已实现待复审：拖拽把手、同 parent 组 drop、G move 逐步调整 ordinal；79 条结构编辑器测试、web 838 / 全量 2024；不含跨父拖拽 / E2E |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1486,7 +1487,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
   三个 ToolWorkflow、七层 approved 依赖动态 allowedTools、stateSummary 三级
   大纲引用、七类通用审批 / decision 按数据库类型分派、三个只读 GET API、
   `mock-outlines` 确定性全链；全量 1738、五段 E2E 210、空库 22 / 29 / 27 / 87；
-- 当前下一步：`C1-B-D-C-H-B-B-C-A` 同级拖拽重排；跨父拖拽与 E2E 仍后置；
+- 当前下一步：`C1-B-D-C-H-B-B-C-A` 同级拖拽重排已实现待复审；跨父拖拽与结构编辑 E2E 仍未立项；
 - 后续 Agent 接入时必须只读各自前置的 approved revision；
 - C1-B 前置（已由 C1-B-D-A 处理）：`novel_runs.work_id` 在 C1-A migration 中不可变；
   一次性绑定改由 append-only `novel_run_work_bindings` 承载，绑定 approved
@@ -1606,7 +1607,7 @@ C1-B-D-C-H-B-B-A 卡：
 C1-B-D-C-H-B-B-B 卡：
 `docs/tasks/C1-B-D-C-H-B-B-B-reparent-ui.md`（本地复审通过）。
 C1-B-D-C-H-B-B-C-A 卡：
-`docs/tasks/C1-B-D-C-H-B-B-C-A-sibling-drag-ui.md`（待 Trae）。
+`docs/tasks/C1-B-D-C-H-B-B-C-A-sibling-drag-ui.md`（已实现，待复审）。
 
 当前下一步：
 
@@ -1670,7 +1671,13 @@ C1-B-D-C-H-B-B-C-A 卡：
 - `C1-B-D-C-H-B-B-B` 本地复审通过：`reparentStoryBibleNode` 薄适配 G 的
   `reparentStoryBibleStructureNode`，父节点选择器只过滤自身、后代 / 环由 G
   拒绝；新增 11 条（68 条），web 827 / 全量 2013、六段 E2E 227；
-- 下一阶段：`C1-B-D-C-H-B-B-C-A` 同级拖拽重排；跨父拖拽与 E2E 继续后置；
+- `C1-B-D-C-H-B-B-C-A` 已实现待复审：`canDropStoryBibleNode` 只放行同父组且
+  非自身的源 / 目标；`moveStoryBibleNodeToSiblingIndex` 按 G 维护的 ordinal
+  计算索引差并逐步调用 `moveStoryBibleStructureNode`，不按数组下标重排；
+  编辑态拖拽把手复用保存锁，跨组释放只显示固定提示、草稿与 metadata Map
+  不变，成功立即 dirty；新增 11 条（79 条），web 838 / 全量 2024、
+  六段 E2E 227、空库 24 / 33 / 35 / 101；
+- 下一阶段：跨父拖拽、触摸手势与结构编辑 E2E 尚未立项，单独成卡后再接；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2514,9 +2521,10 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     父存在与两组 ordinal；页面过滤仅供展示，不能替代 G。成功后 metadata Map、
     数组顺序与文本 / 类型字段不变，失败原草稿不变；拖拽和 E2E 后续单独处理。
     已实现（68 条测试，web 827 / 全量 2013），待复审。~~
-89. （C1-B-D-C-H-B-B-C-A）同级拖拽只能使用 G 的 move 逐步调整兄弟组 ordinal，
+89. ~~（C1-B-D-C-H-B-B-C-A）同级拖拽只能使用 G 的 move 逐步调整兄弟组 ordinal，
     不得按数组下标直接重排；跨 parent 或源 / 目标不存在必须稳定拒绝。成功
     不改 parentKey、文本 / 类型或 metadata Map，并立即 dirty；handler 复用保存锁。
+    已实现（79 条测试，web 838 / 全量 2024），待复审。~~
 
 ---
 

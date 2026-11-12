@@ -13,6 +13,7 @@ import {
   applyStoryBibleNodeMetadataTextChange,
   applyStoryBibleNodeTypeChange,
   buildStoryBibleMetadataTexts,
+  canDropStoryBibleNode,
   canMoveStoryBibleNodeInDirection,
   canSubmitStoryBibleStructureEditor,
   createStoryBibleNodeInput,
@@ -20,6 +21,7 @@ import {
   formatStoryBibleMetadataText,
   isStoryBibleNewNodeFormDirty,
   isStoryBibleStructureEditorDirty,
+  moveStoryBibleNodeToSiblingIndex,
   moveStoryBibleNodeWithDirection,
   nextStoryBibleSiblingOrdinal,
   parseStoryBibleMetadataText,
@@ -1189,5 +1191,197 @@ describe('改父', () => {
       throw new Error('预期失败');
     }
     expect(cycle.errors[0]?.code).toBe('PARENT_WOULD_CYCLE');
+  });
+});
+
+function siblingDraft(): StoryBibleStructureDraft {
+  return [
+    node({ nodeKey: 'a', ordinal: 0 }),
+    node({ nodeKey: 'b', ordinal: 1 }),
+    node({ nodeKey: 'c', ordinal: 2 }),
+    node({ nodeKey: 'd', ordinal: 3 }),
+  ];
+}
+
+describe('同级拖拽重排', () => {
+  it('中间节点拖到前面', () => {
+    const draft = siblingDraft();
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'c', 'a');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(result.draft.map((item) => item.nodeKey)).toEqual(['a', 'b', 'c', 'd']);
+    expect(result.draft.map((item) => item.ordinal)).toEqual([1, 2, 0, 3]);
+    expect(canDropStoryBibleNode(draft, 'c', 'a')).toBe(true);
+  });
+
+  it('中间节点拖到后面', () => {
+    const draft = siblingDraft();
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'b', 'd');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(result.draft.map((item) => item.ordinal)).toEqual([0, 3, 1, 2]);
+    expect(byKey(result.draft, 'b').ordinal).toBe(3);
+  });
+
+  it('拖到首 / 尾位置', () => {
+    const draft = siblingDraft();
+    const toHead = moveStoryBibleNodeToSiblingIndex(draft, 'd', 'a');
+    expect(toHead.ok).toBe(true);
+    if (!toHead.ok) {
+      throw new Error('预期成功');
+    }
+    expect(toHead.draft.map((item) => item.ordinal)).toEqual([1, 2, 3, 0]);
+
+    const toTail = moveStoryBibleNodeToSiblingIndex(draft, 'a', 'd');
+    expect(toTail.ok).toBe(true);
+    if (!toTail.ok) {
+      throw new Error('预期成功');
+    }
+    expect(toTail.draft.map((item) => item.ordinal)).toEqual([3, 0, 1, 2]);
+  });
+
+  it('同一节点拖到自身无操作', () => {
+    const draft = siblingDraft();
+    expect(moveStoryBibleNodeToSiblingIndex(draft, 'b', 'b')).toEqual({ ok: true, draft });
+    expect(canDropStoryBibleNode(draft, 'b', 'b')).toBe(false);
+  });
+
+  it('不同 parent 组拒绝且草稿不变', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'a', ordinal: 1 }),
+      node({ nodeKey: 'child', parentKey: 'root', ordinal: 0 }),
+    ];
+    for (const [source, target] of [
+      ['child', 'a'],
+      ['a', 'child'],
+    ] as const) {
+      const result = moveStoryBibleNodeToSiblingIndex(draft, source, target);
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        throw new Error('预期失败');
+      }
+      expect(result.draft).toBe(draft);
+      expect(result.errors[0]?.code).toBe('MOVE_CROSS_GROUP');
+      expect(result.errors[0]?.message).toBe('只能在同级节点间拖拽。');
+      expect(canDropStoryBibleNode(draft, source, target)).toBe(false);
+    }
+  });
+
+  it('source / target 不存在拒绝', () => {
+    const draft = siblingDraft();
+    for (const [source, target] of [
+      ['ghost', 'a'],
+      ['a', 'ghost'],
+    ] as const) {
+      const result = moveStoryBibleNodeToSiblingIndex(draft, source, target);
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        throw new Error('预期失败');
+      }
+      expect(result.draft).toBe(draft);
+      expect(result.errors[0]?.code).toBe('NODE_NOT_FOUND');
+      expect(result.errors[0]?.message).toBe('节点不存在。');
+      expect(canDropStoryBibleNode(draft, source, target)).toBe(false);
+    }
+  });
+
+  it('拖拽后其它组 ordinal 不变', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'a', ordinal: 1 }),
+      node({ nodeKey: 'childA', parentKey: 'a', ordinal: 0 }),
+      node({ nodeKey: 'childB', parentKey: 'a', ordinal: 1 }),
+      node({ nodeKey: 'childC', parentKey: 'a', ordinal: 2 }),
+    ];
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'childC', 'childA');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(byKey(result.draft, 'root').ordinal).toBe(0);
+    expect(byKey(result.draft, 'a').ordinal).toBe(1);
+    expect(byKey(result.draft, 'childA').ordinal).toBe(1);
+    expect(byKey(result.draft, 'childB').ordinal).toBe(2);
+    expect(byKey(result.draft, 'childC').ordinal).toBe(0);
+  });
+
+  it('parentKey / 文本 / 类型 / metadata Map 不变', () => {
+    const draft = [
+      node({ nodeKey: 'a', ordinal: 0, title: '甲', body: '甲正文', metadata: { rank: 1 } }),
+      node({ nodeKey: 'b', ordinal: 1, title: '乙', body: '乙正文' }),
+      node({ nodeKey: 'c', ordinal: 2, title: '丙', body: '丙正文' }),
+    ];
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'a', 'c');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    for (const key of ['a', 'b', 'c']) {
+      const before = byKey(draft, key);
+      const after = byKey(result.draft, key);
+      expect(after.parentKey).toBe(before.parentKey);
+      expect(after.title).toBe(before.title);
+      expect(after.body).toBe(before.body);
+      expect(after.nodeType).toBe(before.nodeType);
+      expect(after.metadata).toEqual(before.metadata);
+    }
+    expect(texts).toEqual(buildStoryBibleMetadataTexts(result.draft));
+    expect(validateStoryBibleMetadataTexts(result.draft, texts)).toEqual([]);
+  });
+
+  it('拖拽成功立即 dirty', () => {
+    const currentNodes = [
+      serverNode(node({ nodeKey: 'a', ordinal: 0 })),
+      serverNode(node({ nodeKey: 'b', ordinal: 1 })),
+      serverNode(node({ nodeKey: 'c', ordinal: 2 })),
+    ];
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    expect(isStoryBibleStructureDraftDirty(draft, currentNodes)).toBe(false);
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'a', 'c');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(isStoryBibleStructureDraftDirty(result.draft, currentNodes)).toBe(true);
+  });
+
+  it('原型同名 nodeKey 的拖拽安全', () => {
+    const draft = [
+      node({ nodeKey: '__proto__', ordinal: 0 }),
+      node({ nodeKey: 'constructor', ordinal: 1 }),
+      node({ nodeKey: 'toString', ordinal: 2 }),
+    ];
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'toString', '__proto__');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(byKey(result.draft, 'toString').ordinal).toBe(0);
+    expect(byKey(result.draft, '__proto__').ordinal).toBe(1);
+    expect(byKey(result.draft, 'constructor').ordinal).toBe(2);
+    expect(canDropStoryBibleNode(draft, 'toString', '__proto__')).toBe(true);
+    expect(canDropStoryBibleNode(draft, '__proto__', 'toString')).toBe(true);
+  });
+
+  it('错误对象不含标题 / 正文 / metadata 原文', () => {
+    const secret = '机密原文-拖拽';
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'secret-node', title: secret, body: secret, metadata: { note: secret } }),
+      node({ nodeKey: 'child', parentKey: 'root', ordinal: 0 }),
+    ];
+    const result = moveStoryBibleNodeToSiblingIndex(draft, 'child', 'secret-node');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(JSON.stringify(result.errors)).not.toContain(secret);
+    expect(result.errors[0]?.message).toBe('只能在同级节点间拖拽。');
   });
 });

@@ -63,8 +63,9 @@ export type StoryBibleMetadataTextErrorCode =
   | 'METADATA_TEXT_NOT_OBJECT'
   | 'METADATA_TEXT_MISSING';
 
-/** 只属于页面的增删前置门禁；树 / key / ordinal 语义仍由 G 判定。 */
-export type StoryBibleStructureEditorOnlyErrorCode = 'DRAFT_LAST_NODE' | 'ORDINAL_EXHAUSTED';
+/** 只属于页面的增删 / 拖拽前置门禁；树 / key / ordinal 语义仍由 G 判定。 */
+export type StoryBibleStructureEditorOnlyErrorCode =
+  'DRAFT_LAST_NODE' | 'ORDINAL_EXHAUSTED' | 'MOVE_CROSS_GROUP';
 
 export type StoryBibleStructureEditorErrorCode =
   | StoryBibleStructureErrorCode
@@ -92,6 +93,7 @@ const STORY_BIBLE_STRUCTURE_EDITOR_MESSAGES = {
   NODE_HAS_CHILDREN: '请先处理子节点后再删除。',
   DRAFT_LAST_NODE: '至少保留一个节点，无法删除。',
   ORDINAL_EXHAUSTED: '该父节点下的排序值已达上限，无法新增。',
+  MOVE_CROSS_GROUP: '只能在同级节点间拖拽。',
   PARENT_IS_SELF: '节点不能以自身为父节点。',
   PARENT_WOULD_CYCLE: '该父节点会形成循环。',
   METADATA_TEXT_EMPTY: 'Metadata 不能为空，请填写 JSON 对象。',
@@ -251,6 +253,123 @@ export function reparentStoryBibleNode(
     return result;
   }
   return { ok: false, draft, errors: toEditorErrors(result.errors, nodeKey.trim()) };
+}
+
+function findStoryBibleDraftNode(
+  draft: StoryBibleStructureDraft,
+  nodeKey: string,
+): StoryBibleStructureDraft[number] | undefined {
+  const target = nodeKey.trim();
+  return draft.find((node) => node.nodeKey.trim() === target);
+}
+
+function storyBibleParentGroup(node: StoryBibleStructureDraft[number]): string | null {
+  return node.parentKey === null ? null : node.parentKey.trim();
+}
+
+/**
+ * 拖拽释放是否可能生效：源 / 目标都存在、属同一父组、且不是同一节点。
+ *
+ * 只用于拖拽手势与可放置提示；最终改动仍由
+ * `moveStoryBibleNodeToSiblingIndex` 走 G 完成。
+ */
+export function canDropStoryBibleNode(
+  draft: StoryBibleStructureDraft,
+  sourceKey: string,
+  targetKey: string,
+): boolean {
+  const source = findStoryBibleDraftNode(draft, sourceKey);
+  const target = findStoryBibleDraftNode(draft, targetKey);
+  if (source === undefined || target === undefined) {
+    return false;
+  }
+  if (source.nodeKey === target.nodeKey) {
+    return false;
+  }
+  return storyBibleParentGroup(source) === storyBibleParentGroup(target);
+}
+
+/**
+ * 把源节点拖到目标节点所在的兄弟位置。
+ *
+ * 目标位置由 G 维护的 ordinal 排序解释（不依赖数组相邻），然后逐步调用
+ * `moveStoryBibleStructureNode` 前进 / 后退；不重写任何 sibling 排序规则。
+ * 自身拖放无操作返回原草稿；跨组 / 不存在返回原草稿与固定错误。
+ */
+export function moveStoryBibleNodeToSiblingIndex(
+  draft: StoryBibleStructureDraft,
+  sourceKey: string,
+  targetKey: string,
+): StoryBibleStructureEditorResult {
+  const source = findStoryBibleDraftNode(draft, sourceKey);
+  if (source === undefined) {
+    return {
+      ok: false,
+      draft,
+      errors: [
+        {
+          code: 'NODE_NOT_FOUND',
+          nodeKey: sourceKey.trim(),
+          message: storyBibleStructureErrorMessage('NODE_NOT_FOUND'),
+        },
+      ],
+    };
+  }
+  const target = findStoryBibleDraftNode(draft, targetKey);
+  if (target === undefined) {
+    return {
+      ok: false,
+      draft,
+      errors: [
+        {
+          code: 'NODE_NOT_FOUND',
+          nodeKey: targetKey.trim(),
+          message: storyBibleStructureErrorMessage('NODE_NOT_FOUND'),
+        },
+      ],
+    };
+  }
+  if (source.nodeKey === target.nodeKey) {
+    return { ok: true, draft };
+  }
+  const group = storyBibleParentGroup(source);
+  if (group !== storyBibleParentGroup(target)) {
+    return {
+      ok: false,
+      draft,
+      errors: [
+        {
+          code: 'MOVE_CROSS_GROUP',
+          nodeKey: source.nodeKey,
+          field: 'parentKey',
+          message: storyBibleStructureErrorMessage('MOVE_CROSS_GROUP'),
+        },
+      ],
+    };
+  }
+  const siblings = draft
+    .filter((node) => storyBibleParentGroup(node) === group)
+    .slice()
+    .sort((left, right) => left.ordinal - right.ordinal);
+  const sourceIndex = siblings.findIndex((node) => node.nodeKey === source.nodeKey);
+  const targetIndex = siblings.findIndex((node) => node.nodeKey === target.nodeKey);
+  const steps = targetIndex - sourceIndex;
+  if (steps === 0) {
+    return { ok: true, draft };
+  }
+  const direction: StoryBibleNodeMoveDirection = steps > 0 ? 'down' : 'up';
+  let current = draft;
+  for (let step = 0; step < Math.abs(steps); step += 1) {
+    const result = moveStoryBibleStructureNode(current, source.nodeKey, direction);
+    if (!result.ok) {
+      return { ok: false, draft, errors: toEditorErrors(result.errors, source.nodeKey) };
+    }
+    if (result.draft === current) {
+      break;
+    }
+    current = result.draft;
+  }
+  return { ok: true, draft: current };
 }
 
 /** 同级移动入口：只交换兄弟 ordinal，失败返回原草稿与固定错误。 */
