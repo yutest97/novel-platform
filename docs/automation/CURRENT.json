@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-H-B-B-B",
   "card": "docs/tasks/C1-B-D-C-H-B-B-B-reparent-ui.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "3dbffa8",
   "traeCommit": "cb7ca9d",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-12T01:52:00.0000000+08:00"
+  "nextTask": "C1-B-D-C-H-B-B-C-A",
+  "updatedAt": "2026-11-12T14:30:05.6307675+08:00"
 }

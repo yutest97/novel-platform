@@ -4692,7 +4692,7 @@ scene / foreshadowing / question`。
 - Codex 独立复核 57 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；移动只改兄弟组 ordinal。
 
-**C1-B-D-C-H-B-B-B 改父（2026-11-12，本地实现待复审）**
+**C1-B-D-C-H-B-B-B 改父（2026-11-12，本地复审通过）**
 
 - 边界：G 的 `reparentStoryBibleStructureNode` 独占自身 / 后代 / 既有环 / 父
   存在 / ordinal 规范化语义；H-B-B-B 只在
@@ -4726,3 +4726,13 @@ scene / foreshadowing / question`。
   service / DB / migration、版本 diff、撤销 / 恢复、自动 revision、
   Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter、
   RAG / 图谱。
+- Codex 独立复核 68 条结构编辑器测试、web typecheck / lint / format /
+  production build 与 whitespace check 通过；改父完全复用 G reparent。
+
+**C1-B-D-C-H-B-B-C-A 同级拖拽重排（待实现）**
+
+- 仅允许同一 parentKey 兄弟组内 native drag 重排，复用 G move 逐步调整；
+- source / target 不存在、跨 parent、自身拖放均稳定拒绝或无操作；
+- 成功不改 parentKey、title / body / type 或 metadata Map，并立即 dirty；
+- handler 复用保存锁，submit gate 继续只消费
+  `canSubmitStoryBibleStructureEditor`；跨父拖拽、触摸手势与 E2E 后续单独处理。
