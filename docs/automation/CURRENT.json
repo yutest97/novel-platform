@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-C-H-C-A-REV-01",
   "card": "docs/tasks/C1-B-D-C-H-C-A-REV-01-structure-persistence-e2e.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "ca3d9ed",
-  "traeCommit": null,
+  "traeCommit": "a291bf1",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-12T19:23:48.6841062+08:00"
+  "updatedAt": "2026-11-12T21:12:12.1442688+08:00"
 }
