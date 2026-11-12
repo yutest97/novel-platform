@@ -1436,3 +1436,15 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-499 | 结构编辑 UI 场景 | 13 条：编辑 title / body / nodeType / metadata 并保存；新增根 / 子节点；删除叶节点成功、有子节点与最后一个节点被拒绝；同级上移 / 下移与边界禁用；改父成功与环拒绝；同 parent 拖拽改 ordinal 且 metadata 不变；跨 parent 拖拽只显示固定错误且草稿不变；metadata 非法 JSON 禁用保存并可拒绝 / 接受取消确认；只填新增表单的 leave-dirty 确认；保存后重新读取与草稿一致；历史版本只读且无结构控件；XSS fixture 纯文本渲染且 `window.__xss` 未赋值；390×844 无横向溢出 | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
 | AT-WF-500 | 回归与灵敏度 | 六段既有 E2E **227** 保持通过，新增 `@story-bible-structure` 段 **13** 条 → 合计 **240**；web 单测 **838** / 全量 **2024** 不变；空库 24 migrations / 33 表 / 35 触发器 / 101 CHECK；typecheck / lint / format / build / whitespace check 通过。灵敏度：① `moveStoryBibleNodeToSiblingIndex` 去掉 parent 组一致检查 → 跨组拖拽用例失败 1 条；② `canSubmitStoryBibleStructureEditor` 忽略 metadata 错误 → metadata 非法 JSON 用例失败 1 条；均还原后 13/13 | 全量 / E2E 日志 |
 | AT-WF-501 | H-C-A 复审失败：结构持久化与 dialog 强度 | 当前保存闭环只保存文本 / 类型 / metadata，新增 / 删除 / move / reparent 均在草稿后被取消；无法证明结构变化真正落库。REV-01 必须新增从 v3 修改结构并保存到 v4 的 E2E，重读断言新增 / 删除 / ordinal / parentKey 与历史 v3 不覆盖。leave-dirty 用例必须硬等待并断言 dialog；dialog 未出现即失败，不能只注册一次性 listener。 | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
+
+## 57. C1-B-D-C-H-C-A-REV-01 结构持久化 E2E
+
+> 对应 `docs/07` C1-B-D-C-H-C-A-REV-01 与任务卡
+> `docs/tasks/C1-B-D-C-H-C-A-REV-01-structure-persistence-e2e.md`。
+> 只修 E2E 覆盖强度；不改页面 / helper / API / service / DB / migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-502 | 结构变更保存持久化 | 从 v3 进入编辑：新增根 `persist_root` 与子 `persist_child`、`char_a` 下移（ordinal 0→1）、删除叶节点 `char_b`、`plot_child` 改父到 `persist_root`；保存后版本推进到 **v4**。重新从页面读取 v4：新增节点 / 子节点存在且父为 `persist_root`；`char_b` 不存在；`char_a` 排序为 1；`plot_child` 父节点为 `persist_root`；title / body / nodeType / metadata 保持。历史 **v3** 仍含 `char_b`、无 `persist_root`、`plot_child` 父为 `plot_root` | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
+| AT-WF-503 | dialog 硬断言 | `expectNextDialog` 先订阅 `waitForEvent('dialog')` 再触发动作（不 await action，避免 confirm 阻塞死锁）；dialog 未出现即超时失败，文案必须等于“有未保存的修改，确定放弃？”。dismiss 后仍处于编辑态且表单输入保持；第二次 accept 才退出编辑。新增元数据非法 JSON 与仅填新增表单两条路径均使用该 helper | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
+| AT-WF-504 | 回归与灵敏度 | `@story-bible-structure` 由 **13** 增至 **14**，六段既有 E2E **227** 回归 → 合计 **241**；web 单测 838 / 全量 2024 不变；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过。灵敏度：① 保存时丢弃 `persist_*` 新增节点 → 持久化用例失败 1 条；② 取消跳过 `window.confirm` → 取消确认用例失败 1 条；均还原后 14/14 | 全量 / E2E 日志 |

@@ -4807,13 +4807,31 @@ scene / foreshadowing / question`。
   自动 revision、API / service / DB / migration、正式设定写回、
   Coordinator / Runtime / ToolWorkflow、RAG / 图谱、推送远端。
 
-**C1-B-D-C-H-C-A-REV-01 复审失败修复（待实现）**
+**C1-B-D-C-H-C-A-REV-01 结构持久化 E2E（2026-11-12，待复审）**
 
-- 当前新增 / 删除 / 移动 / 改父 / 拖拽用例都在草稿态取消，唯一保存用例只保存
-  title / body / nodeType / metadata；若 POST 丢失结构变化，现有 E2E 仍会通过；
-- REV-01 必须新增结构持久化用例：v3 编辑后新增 / 删除 / move / reparent，
-  保存为 v4，再从页面重读 v4 断言节点集合、parentKey、ordinal、字段与 metadata，
-  并确认 v3 历史不被覆盖；
-- leave-dirty 必须用 `waitForEvent('dialog')` 硬等待并断言固定文案；dialog
-  未出现即失败，dismiss 后仍在编辑态，accept 后才退出；
-- 不改页面 / API / service / DB；仅修 E2E 与必要测试辅助函数。
+- 新增第 **10** 条用例「结构变更保存后持久化到 v4」：从 v3 进入编辑，新增
+  `persist_root` / `persist_child`、`char_a` 下移（ordinal 0→1）、删除叶
+  `char_b`、`plot_child` 改父到 `persist_root`，保存后用页面重新读取 v4 并逐项
+  断言：
+  - 新增根 / 子存在，子节点父为 `persist_root`，标题 / 正文一致；
+  - 被删的 `char_b` 不存在；
+  - `char_a` 排序为 1；
+  - `plot_child` 父节点为 `persist_root`；
+  - `char_a` 的 title / body / nodeType / metadata 保持；
+  - 历史 **v3** 仍含 `char_b`、无 `persist_root`、`plot_child` 父仍为 `plot_root`。
+- 只读断言用 Key 单元格精确匹配（父节点值会出现同名字符串，不能用 `hasText`）。
+- dialog 硬断言：`expectNextDialog` 先 `waitForEvent('dialog')` 再触发动作，且
+  不 `await action()`（confirm 阻塞时 click 不 resolve，先等 action 会死锁）；
+  dialog 未出现即超时失败，文案必须等于「有未保存的修改，确定放弃？」；
+  dismiss 后断言仍在编辑态且输入保持，第二次 accept 才退出；metadata 非法 JSON
+  与仅填新增表单两条路径都改用该 helper，不再保留只注册 listener 的旧断言。
+- 版本引用：持久化用例把当前版本推进到 **v4**，后续重新读取 / 历史只读 /
+  XSS / 390×844 用例全部改用 v4（v4 节点数为 6），历史用例仍选 v1 / v3。
+- 回归：既有六段 **227** 保持通过，`@story-bible-structure` **14** 条
+  → 合计 **241**；web 单测 838 / 全量 2024 不变；空库 24 / 33 / 35 / 101；
+  无 migration。
+- 灵敏度：① 保存时丢弃 `persist_*` 新增节点 → 持久化用例失败 1 条；
+  ② 取消跳过 `window.confirm` → 取消确认用例失败 1 条（`waitForEvent` 超时）；
+  均还原后 14/14。
+- **未做**：跨父拖拽、触摸手势、页面 / helper / API / service / DB 变更、
+  正式 Entity / WorkSetting / Chapter / 正文、推送远端。

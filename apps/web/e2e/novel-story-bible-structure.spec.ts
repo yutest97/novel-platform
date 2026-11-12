@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Dialog, type Page } from '@playwright/test';
 
 import {
   FIXTURE_NODES,
@@ -30,6 +30,7 @@ const NODE_HAS_CHILDREN_MESSAGE = '请先处理子节点后再删除。';
 const LAST_NODE_MESSAGE = '至少保留一个节点，无法删除。';
 const CYCLE_MESSAGE = '该父节点会形成循环。';
 const METADATA_SYNTAX_MESSAGE = 'Metadata 不是合法 JSON。';
+const LEAVE_CONFIRM_TEXT = '有未保存的修改，确定放弃？';
 
 let authorId = '';
 let workId = '';
@@ -44,22 +45,31 @@ async function login(target: Page, email: string, password: string): Promise<voi
   await expect(target).not.toHaveURL(/\/login(\?|$)/);
 }
 
-function acceptNextDialog(target: Page): void {
-  target.once('dialog', (dialog) => {
-    void dialog.accept();
-  });
+/**
+ * 严格确认框断言：dialog 必须真实出现，否则 `waitForEvent` 直接超时失败；
+ * 文案不匹配同样失败。调用方决定 accept / dismiss。
+ */
+async function expectNextDialog(
+  target: Page,
+  action: () => Promise<void>,
+  expectedText = LEAVE_CONFIRM_TEXT,
+): Promise<Dialog> {
+  const dialogPromise = target.waitForEvent('dialog');
+  // 不能先 await action：confirm 阻塞时 click 不会 resolve，必须先拿到 dialog
+  const actionDone = action();
+  actionDone.catch(() => undefined);
+  const dialog = await dialogPromise;
+  expect(dialog.message()).toBe(expectedText);
+  return dialog;
 }
 
-function dismissNextDialog(target: Page): void {
-  target.once('dialog', (dialog) => {
-    void dialog.dismiss();
-  });
-}
-
-async function openStoryBible(expectedVersion: 'v2' | 'v3'): Promise<void> {
+async function openStoryBible(
+  expectedVersion: 'v2' | 'v3' | 'v4',
+  expectedNodeCount: number = FIXTURE_NODES.length,
+): Promise<void> {
   await page.goto(`/works/${workId}/story-bible`);
   await expect(page.getByTestId('story-bible-current-version')).toHaveText(expectedVersion);
-  await expect(page.getByTestId('story-bible-node')).toHaveCount(FIXTURE_NODES.length);
+  await expect(page.getByTestId('story-bible-node')).toHaveCount(expectedNodeCount);
 }
 
 function rowFor(nodeKey: string) {
@@ -71,6 +81,20 @@ function rowFor(nodeKey: string) {
 function ordinalOf(nodeKey: string) {
   return rowFor(nodeKey)
     .locator('dt', { hasText: '排序' })
+    .locator('xpath=following-sibling::dd[1]');
+}
+
+/** 只读态：按 Key 单元格精确匹配节点卡片（父节点值可能重复出现同名字符串）。 */
+function readRowFor(nodeKey: string) {
+  return page.getByTestId('story-bible-node').filter({
+    has: page.locator('code').filter({ hasText: new RegExp(`^${nodeKey}$`) }),
+  });
+}
+
+/** 只读态：读取节点卡片中 dt 对应的 dd 文本。 */
+function readField(nodeKey: string, label: string) {
+  return readRowFor(nodeKey)
+    .locator('dt', { hasText: label })
     .locator('xpath=following-sibling::dd[1]');
 }
 
@@ -177,8 +201,10 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
       'added_root',
     );
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const dialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await dialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
   });
 
@@ -202,8 +228,10 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
       LAST_NODE_MESSAGE,
     );
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const dialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await dialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
   });
 
@@ -221,8 +249,10 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     await expect(page.getByTestId('story-bible-move-up-world_root')).toBeEnabled();
     await expect(page.getByTestId('story-bible-move-down-world_root')).toBeDisabled();
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const dialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await dialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
   });
 
@@ -241,8 +271,10 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     await expect(page.getByTestId('story-bible-parent-select-char_a')).toHaveValue('plot_root');
     await expect(page.getByTestId('story-bible-reparent-error-char_a')).toHaveCount(0);
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const dialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await dialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
   });
 
@@ -261,8 +293,10 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     await expect(page.getByTestId('story-bible-metadata-input-char_a')).toHaveValue(metadataBefore);
     await expect(page.getByTestId('story-bible-drag-error-char_b')).toHaveCount(0);
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const dialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await dialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
   });
 
@@ -297,12 +331,17 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     );
     await expect(page.getByTestId('story-bible-save')).toBeDisabled();
 
-    dismissNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const stayDialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await stayDialog.dismiss();
     await expect(page.getByTestId('story-bible-save')).toBeVisible();
+    await expect(page.getByTestId('story-bible-metadata-input-char_b')).toHaveValue('{invalid');
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const dialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await dialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
   });
 
@@ -321,14 +360,83 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     });
     expect(unloadPrevented).toBe(true);
 
-    acceptNextDialog(page);
-    await page.getByTestId('story-bible-cancel-edit').click();
+    const stayDialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await stayDialog.dismiss();
+    await expect(page.getByTestId('story-bible-save')).toBeVisible();
+    await expect(page.getByTestId('story-bible-add-node-title')).toHaveValue('未提交的新节点');
+
+    const leaveDialog = await expectNextDialog(page, () =>
+      page.getByTestId('story-bible-cancel-edit').click(),
+    );
+    await leaveDialog.accept();
     await expect(page.getByTestId('story-bible-edit')).toBeVisible();
     await expect(page.getByRole('heading', { name: '节点（5）' })).toBeVisible();
   });
 
-  test('10. 保存后重新读取与草稿一致', async () => {
+  test('10. 结构变更保存后持久化到 v4', async () => {
     await openStoryBible('v3');
+    await page.getByTestId('story-bible-edit').click();
+
+    // 新增根节点与子节点
+    await page.getByTestId('story-bible-add-node-type').selectOption('location');
+    await page.getByTestId('story-bible-add-node-key').fill('persist_root');
+    await page.getByTestId('story-bible-add-node-parent').selectOption('');
+    await page.getByTestId('story-bible-add-node-title').fill('持久化根');
+    await page.getByTestId('story-bible-add-node-body').fill('持久化根正文');
+    await page.getByTestId('story-bible-add-node-submit').click();
+
+    await page.getByTestId('story-bible-add-node-type').selectOption('character');
+    await page.getByTestId('story-bible-add-node-key').fill('persist_child');
+    await page.getByTestId('story-bible-add-node-parent').selectOption('persist_root');
+    await page.getByTestId('story-bible-add-node-title').fill('持久化子');
+    await page.getByTestId('story-bible-add-node-body').fill('持久化子正文');
+    await page.getByTestId('story-bible-add-node-submit').click();
+    await expect(page.getByTestId('story-bible-title-input-persist_child')).toBeVisible();
+
+    // 同父移动：char_a 下移，ordinal 0 → 1
+    await page.getByTestId('story-bible-move-down-char_a').click();
+    await expect(ordinalOf('char_a')).toHaveText('1');
+
+    // 删除叶节点 char_b
+    await page.getByTestId('story-bible-delete-node-char_b').click();
+    await expect(page.getByTestId('story-bible-delete-node-char_b')).toHaveCount(0);
+
+    // 改父：plot_child → persist_root
+    await page.getByTestId('story-bible-parent-select-plot_child').selectOption('persist_root');
+    await expect(page.getByTestId('story-bible-parent-select-plot_child')).toHaveValue(
+      'persist_root',
+    );
+
+    await page.getByTestId('story-bible-save').click();
+    await expect(page.getByTestId('story-bible-current-version')).toHaveText('v4');
+
+    // 重新从页面读取 v4 节点内容，而不是只看版本号
+    await expect(readRowFor('persist_root')).toHaveCount(1);
+    await expect(readField('persist_root', '标题')).toHaveText('持久化根');
+    await expect(readField('persist_root', '正文')).toHaveText('持久化根正文');
+    await expect(readRowFor('persist_child')).toHaveCount(1);
+    await expect(readField('persist_child', '父节点')).toHaveText('persist_root');
+    await expect(readField('persist_child', '标题')).toHaveText('持久化子');
+    await expect(readRowFor('char_b')).toHaveCount(0);
+    await expect(readField('char_a', '排序')).toHaveText('1');
+    await expect(readField('plot_child', '父节点')).toHaveText('persist_root');
+    await expect(readField('char_a', '标题')).toHaveText('人物甲-改');
+    await expect(readField('char_a', '正文')).toHaveText('人物甲正文-改');
+    await expect(readField('char_a', '类型')).toContainText('relationship');
+    await expect(readField('char_a', 'Metadata')).toContainText('"tag": "edited"');
+
+    // 历史 v3 保持旧节点集，不被 v4 覆盖
+    await page.getByTestId('story-bible-version-select').selectOption('3');
+    await expect(page.getByTestId('story-bible-selected-version')).toContainText('v3（历史版本）');
+    await expect(readRowFor('char_b')).toHaveCount(1);
+    await expect(readRowFor('persist_root')).toHaveCount(0);
+    await expect(readField('plot_child', '父节点')).toHaveText('plot_root');
+  });
+
+  test('11. 保存后重新读取与草稿一致', async () => {
+    await openStoryBible('v4', 6);
 
     await expect(page.getByText('人物甲-改', { exact: true })).toBeVisible();
     await expect(page.getByText('人物甲正文-改', { exact: true })).toBeVisible();
@@ -336,8 +444,8 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     await expect(page.getByText('"tag": "edited"', { exact: false })).toBeVisible();
   });
 
-  test('11. 历史版本只读，不出现结构编辑控件', async () => {
-    await openStoryBible('v3');
+  test('12. 历史版本只读，不出现结构编辑控件', async () => {
+    await openStoryBible('v4', 6);
 
     await page.getByTestId('story-bible-version-select').selectOption('1');
     await expect(page.getByTestId('story-bible-selected-version')).toContainText('v1（历史版本）');
@@ -349,8 +457,8 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     await expect(page.getByTestId('story-bible-parent-select-world_root')).toHaveCount(0);
   });
 
-  test('12. XSS fixture 只按纯文本显示，window.__xss 未赋值', async () => {
-    await openStoryBible('v3');
+  test('13. XSS fixture 只按纯文本显示，window.__xss 未赋值', async () => {
+    await openStoryBible('v4', 6);
     await page.getByTestId('story-bible-version-select').selectOption('1');
 
     await expect(page.getByText(XSS_FIXTURE_TITLE, { exact: true })).toBeVisible();
@@ -360,7 +468,7 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     ).toBeUndefined();
   });
 
-  test('13. 390×844 视口下结构控件不撑破页面', async () => {
+  test('14. 390×844 视口下结构控件不撑破页面', async () => {
     const mobileState = await authorContext.storageState();
     const mobileContext = await authorContext.browser()!.newContext({
       ignoreHTTPSErrors: true,
@@ -370,7 +478,7 @@ test.describe('@story-bible-structure Story Bible 结构编辑', () => {
     try {
       const mobilePage = await mobileContext.newPage();
       await mobilePage.goto(`/works/${workId}/story-bible`);
-      await expect(mobilePage.getByTestId('story-bible-current-version')).toHaveText('v3');
+      await expect(mobilePage.getByTestId('story-bible-current-version')).toHaveText('v4');
       await mobilePage.getByTestId('story-bible-edit').click();
 
       await expect(mobilePage.getByTestId('story-bible-drag-char_a')).toBeVisible();
