@@ -4770,7 +4770,7 @@ scene / foreshadowing / question`。
 - Codex 独立复核 79 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；拖拽只通过 G move 调整 ordinal。
 
-**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（首次 Codex 复审不通过）**
+**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（REV-01 本地复审通过）**
 
 - 新增独立浏览器闭环 `apps/web/e2e/novel-story-bible-structure.spec.ts`，标签
   `@story-bible-structure`，作为第七段（A–F 之后、Worker 停止）运行：
@@ -4807,7 +4807,7 @@ scene / foreshadowing / question`。
   自动 revision、API / service / DB / migration、正式设定写回、
   Coordinator / Runtime / ToolWorkflow、RAG / 图谱、推送远端。
 
-**C1-B-D-C-H-C-A-REV-01 结构持久化 E2E（2026-11-12，待复审）**
+**C1-B-D-C-H-C-A-REV-01 结构持久化 E2E（2026-11-12，本地复审通过）**
 
 - 新增第 **10** 条用例「结构变更保存后持久化到 v4」：从 v3 进入编辑，新增
   `persist_root` / `persist_child`、`char_a` 下移（ordinal 0→1）、删除叶
@@ -4835,3 +4835,14 @@ scene / foreshadowing / question`。
   均还原后 14/14。
 - **未做**：跨父拖拽、触摸手势、页面 / helper / API / service / DB 变更、
   正式 Entity / WorkSetting / Chapter / 正文、推送远端。
+- Codex 独立复核 14 条 `@story-bible-structure` spec 列表、typecheck / lint /
+  format 与现有七段真实 E2E 日志：A 160 + B 10 + C 12 + D 14 + E 14 + F 17 +
+  G 14 = **241**，各段及总脚本 exit 0；结构 v3→v4 持久化和严格 dialog 均成立。
+
+**C1-B-D-D-A Work 绑定与 Story Bible 投影编排（待实现）**
+
+- 只串联现有 `bindNovelRunToWorkCore` → `projectStoryBibleV1`，返回 binding /
+  projection 的安全 DTO；
+- 首次与 retry 的 binding / projection dedup 显式；binding 成功后投影失败时保留
+  append-only binding，修复后可 retry，不返回半成功 DTO；
+- 不新增 migration / HTTP / UI，不复制底层锁序、约束或正式设定写回。
