@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-B-D-C-H-C-A",
-  "card": "docs/tasks/C1-B-D-C-H-C-A-structure-e2e.md",
-  "status": "ready_for_review",
-  "baseCommit": "905bb4a",
-  "traeCommit": "ca3d9ed",
+  "taskId": "C1-B-D-C-H-C-A-REV-01",
+  "card": "docs/tasks/C1-B-D-C-H-C-A-REV-01-structure-persistence-e2e.md",
+  "status": "ready_for_trae",
+  "baseCommit": "ca3d9ed",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-12T18:12:30.0000000+08:00"
+  "updatedAt": "2026-11-12T19:23:48.6841062+08:00"
 }

@@ -4770,7 +4770,7 @@ scene / foreshadowing / question`。
 - Codex 独立复核 79 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；拖拽只通过 G move 调整 ordinal。
 
-**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（2026-11-12，待复审）**
+**C1-B-D-C-H-C-A Story Bible 结构编辑 E2E（首次 Codex 复审不通过）**
 
 - 新增独立浏览器闭环 `apps/web/e2e/novel-story-bible-structure.spec.ts`，标签
   `@story-bible-structure`，作为第七段（A–F 之后、Worker 停止）运行：
@@ -4806,3 +4806,14 @@ scene / foreshadowing / question`。
 - **未做**：跨父拖拽、触摸手势、历史版本结构编辑、版本 diff、撤销 / 恢复、
   自动 revision、API / service / DB / migration、正式设定写回、
   Coordinator / Runtime / ToolWorkflow、RAG / 图谱、推送远端。
+
+**C1-B-D-C-H-C-A-REV-01 复审失败修复（待实现）**
+
+- 当前新增 / 删除 / 移动 / 改父 / 拖拽用例都在草稿态取消，唯一保存用例只保存
+  title / body / nodeType / metadata；若 POST 丢失结构变化，现有 E2E 仍会通过；
+- REV-01 必须新增结构持久化用例：v3 编辑后新增 / 删除 / move / reparent，
+  保存为 v4，再从页面重读 v4 断言节点集合、parentKey、ordinal、字段与 metadata，
+  并确认 v3 历史不被覆盖；
+- leave-dirty 必须用 `waitForEvent('dialog')` 硬等待并断言固定文案；dialog
+  未出现即失败，dismiss 后仍在编辑态，accept 后才退出；
+- 不改页面 / API / service / DB；仅修 E2E 与必要测试辅助函数。
