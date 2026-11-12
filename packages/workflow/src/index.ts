@@ -774,6 +774,12 @@ export {
 } from './novel/work-binding-service.js';
 
 export {
+  initializeStoryBibleForRun,
+  type InitializeStoryBibleForRunInput,
+  type InitializeStoryBibleForRunResult,
+} from './novel/binding-projection-service.js';
+
+export {
   STORY_BIBLE_INITIAL_VERSION,
   STORY_BIBLE_NODE_TYPES,
   createStoryBibleRevision,

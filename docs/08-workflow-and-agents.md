@@ -4839,10 +4839,23 @@ scene / foreshadowing / question`。
   format 与现有七段真实 E2E 日志：A 160 + B 10 + C 12 + D 14 + E 14 + F 17 +
   G 14 = **241**，各段及总脚本 exit 0；结构 v3→v4 持久化和严格 dialog 均成立。
 
-**C1-B-D-D-A Work 绑定与 Story Bible 投影编排（待实现）**
+**C1-B-D-D-A Work 绑定与 Story Bible 投影编排（本地实现，待复审）**
 
-- 只串联现有 `bindNovelRunToWorkCore` → `projectStoryBibleV1`，返回 binding /
-  projection 的安全 DTO；
-- 首次与 retry 的 binding / projection dedup 显式；binding 成功后投影失败时保留
-  append-only binding，修复后可 retry，不返回半成功 DTO；
-- 不新增 migration / HTTP / UI，不复制底层锁序、约束或正式设定写回。
+- 新增 `initializeStoryBibleForRun(db, { authorId, runId, workId })`：只串联现有
+  `bindNovelRunToWorkCore` → `projectStoryBibleV1`，不复制底层锁序、数据库约束、
+  approved 校验或 digest 规则；
+- 返回 6 字段白名单：`bindingId` / `bindingDeduplicated` / `storyBibleId` /
+  `versionNo` / `versionDeduplicated` / `nodeCount`；不返回 prompt / provider /
+  model / raw response / lease / stateSummary / 正文；
+- 首次调用两个 deduplicated 均为 false；同 run + 同一 Work 重试时
+  `bindingDeduplicated=true`，同内容投影 `versionDeduplicated=true`；
+- 失败边界：两个底层服务各自管理事务，binding 先提交、投影后提交。投影失败时
+  binding 保留（append-only），Story Bible 三表整体回滚，错误原样传播，不返回
+  半成功 DTO，也不通过删除 binding 伪装回滚；修复依赖后可用同一 binding retry；
+- 错误码沿用底层：run / Work 不存在或跨作者 404，run 未完成 / 缺 approved
+  Chapter Outline / 改绑 / Work 复用 409，投影依赖非法 409；不新增重叠错误码；
+- 不新增 migration / HTTP / UI；不创建 Work、不写 `novel_artifacts.work_id`、
+  正式 Entity / WorkSetting / Chapter / 正文；
+- 测试：`packages/workflow/test/novel-binding-projection-service.test.ts`（14 条
+  真实 PostgreSQL，含首次 / DTO 白名单 / 双 dedup / binding 复用 / 404 / 409 /
+  依赖损坏保留 binding / 修复后 retry / 零副作用）。

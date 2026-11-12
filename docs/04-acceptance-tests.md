@@ -1449,3 +1449,17 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-502 | 结构变更保存持久化 | 从 v3 进入编辑：新增根 `persist_root` 与子 `persist_child`、`char_a` 下移（ordinal 0→1）、删除叶节点 `char_b`、`plot_child` 改父到 `persist_root`；保存后版本推进到 **v4**。重新从页面读取 v4：新增节点 / 子节点存在且父为 `persist_root`；`char_b` 不存在；`char_a` 排序为 1；`plot_child` 父节点为 `persist_root`；title / body / nodeType / metadata 保持。历史 **v3** 仍含 `char_b`、无 `persist_root`、`plot_child` 父为 `plot_root` | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
 | AT-WF-503 | dialog 硬断言 | `expectNextDialog` 先订阅 `waitForEvent('dialog')` 再触发动作（不 await action，避免 confirm 阻塞死锁）；dialog 未出现即超时失败，文案必须等于“有未保存的修改，确定放弃？”。dismiss 后仍处于编辑态且表单输入保持；第二次 accept 才退出编辑。新增元数据非法 JSON 与仅填新增表单两条路径均使用该 helper | `apps/web/e2e/novel-story-bible-structure.spec.ts` |
 | AT-WF-504 | 回归与灵敏度 | `@story-bible-structure` 由 **13** 增至 **14**，六段既有 E2E **227** 回归 → 合计 **241**；web 单测 838 / 全量 2024 不变；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过。灵敏度：① 保存时丢弃 `persist_*` 新增节点 → 持久化用例失败 1 条；② 取消跳过 `window.confirm` → 取消确认用例失败 1 条；均还原后 14/14 | 全量 / E2E 日志 |
+
+## 58. C1-B-D-D-A Work 绑定与 Story Bible 投影编排
+
+> 对应 `docs/07` C1-B-D-D-A 与任务卡
+> `docs/tasks/C1-B-D-D-A-binding-projection-service.md`。
+> 只新增编排入口；**不改**底层 binding / projection 服务、锁序或数据库约束，
+> 不新增 migration / HTTP / UI，不写正式 Entity / WorkSetting / Chapter / 正文。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-505 | 首次绑定 + 投影 | completed run + approved Chapter Outline + 同作者 Work：`initializeStoryBibleForRun` 首次返回 `bindingDeduplicated=false`、`versionDeduplicated=false`、`versionNo=1`、`nodeCount>20`；binding 1 行，Story Bible / v1 / 节点行数与 `nodeCount` 一致 | `packages/workflow/test/novel-binding-projection-service.test.ts` |
+| AT-WF-506 | DTO 白名单与幂等 | DTO 仅 6 字段，不含 prompt / provider / model / lease / stateSummary / rawResponse / 正文；`nodeCount` 与 v1 nodes 数一致；同 run + 同 Work 重试 binding dedup、同 digest 投影 dedup，v1 `createdAt` 不变；binding 已存在但未投影时复用 binding 完成 v1 | 同上 |
+| AT-WF-507 | 失败与重试 | run / Work 不存在、跨作者、畸形 UUID 沿用 404；run 未完成、缺 approved chapter_outline、改绑、Work 复用沿用 409，均零写入；投影依赖损坏时错误原样传播、binding 保留、Story Bible 三表零行；修复依赖后同 binding retry 成功（`bindingDeduplicated=true`、`versionDeduplicated=false`）；不写 Entity / WorkSetting / Chapter / 正文 | 同上 |
+| AT-WF-508 | 回归与灵敏度 | workflow 868 → **882**、全量 2024 → **2038**、七段 E2E **241**、空库 **24 / 33 / 35 / 101**；typecheck / lint / format / build / whitespace check 通过。灵敏度：① 跳过正式 binding 直接投影 → 14 条全部失败（`NOVEL_RUN_WORK_BINDING_NOT_FOUND`）；② 吞掉投影异常并返回伪成功 → 依赖损坏 / 修复重试用例失败 2 条；均还原后 14/14 | 全量 / E2E 日志 |
