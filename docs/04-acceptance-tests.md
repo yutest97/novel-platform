@@ -1392,4 +1392,17 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-486 | 同级移动 helper | `moveStoryBibleNodeWithDirection` 只调用 G 的 `moveStoryBibleStructureNode`：中间节点上移 / 下移只交换兄弟 ordinal；首节点上移、末节点下移返回 `ok=true` 且原草稿引用；数组顺序与所有 `parentKey` 不变；nodeKey 不存在返回固定 `NODE_NOT_FOUND` 与原草稿；`canMoveStoryBibleNodeInDirection` 与 handler 共用同一判断，边界与不存在都 false | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
 | AT-WF-487 | 页面接线 | 编辑态每个节点提供上移 / 下移按钮，边界与保存锁时禁用；handler 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`，成功后 `setDraft` 立即 dirty，metadata Map 保持原引用；移动不改 title / body / type / parent / metadata；失败只显示固定文案；保存仍提交 `expectedCurrentVersion + 7 字段 nodes`，保存按钮仍只消费 `canSubmitStoryBibleStructureEditor`；无 drag / drop | 页面代码复审 + 静态断言 |
 | AT-WF-488 | 回归 | 新增 9 条（57 条）；web **816**（807 + 9）→ 全量 **2002**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration；不使用 `dangerouslySetInnerHTML`。灵敏度：① 边界判断改成按数组相邻（跨兄弟组）→ 2 条跨组 / 原型用例失败；② 移动 handler 去掉保存锁 → 页面静态断言 FAIL；均还原后 57/57 | 全量 / E2E 日志 |
-| AT-WF-489 | H-B-B-A 本地复审通过 | 同级移动 helper 薄适配 G，首尾边界、跨父组、NODE_NOT_FOUND、dirty、metadata Map / parentKey 不变与原型同名 key 均成立；57 条结构编辑器测试、web typecheck / lint / format / production build 独立通过；实现方报告 web 816 / 全量 2002 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+| AT-WF-489 | H-B-B-A 本地复审通过（复审记录） | 同级移动 helper 薄适配 G，首尾边界、跨父组、NODE_NOT_FOUND、dirty、metadata Map / parentKey 不变与原型同名 key 均成立；57 条结构编辑器测试、web typecheck / lint / format / production build 独立通过；实现方报告 web 816 / 全量 2002 / E2E 227 / 空库 24-33-35-101，无 migration | `apps/web/test/novel-story-bible-structure-editor.test.ts` + 页面代码复审 |
+
+## 54. C1-B-D-C-H-B-B-B 改父 UI
+
+> 对应 `docs/07` C1-B-D-C-H-B-B-B 与任务卡
+> `docs/tasks/C1-B-D-C-H-B-B-B-reparent-ui.md`。
+> 只做当前版本编辑态的父节点选择；**不做拖拽、历史版本结构编辑、浏览器结构
+> 编辑 E2E、API / service / DB / migration**。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-490 | 改父 helper | `reparentStoryBibleNode` 只调用 G 的 `reparentStoryBibleStructureNode`：改到新父 / 根成功并追加到新组末尾；同父无操作返回原引用；自身 `PARENT_IS_SELF`、后代 / 既有环 `PARENT_WOULD_CYCLE`、不存在父 `PARENT_KEY` 均返回原草稿与固定文案；原组 / 新组 ordinal 规范化且其它组不变；metadata Map 与 title / body / type / metadata 不变；原型同名 key 安全 | `apps/web/test/novel-story-bible-structure-editor.test.ts` |
+| AT-WF-491 | 页面接线 | 编辑态「父节点」改为选择器（根节点 + 草稿内其它节点，仅过滤自身，最终合法性由 G 判断）；handler 复用 `savingRef.current` 与 `canRunStoryBibleEditorAction('draft-change')`，受 `canMutateStoryBibleDraft(saving)` 禁用；成功后 `setDraft` 立即 dirty，metadata Map 原引用；失败保留原草稿并显示固定文案；保存仍提交 `expectedCurrentVersion + 7 字段 nodes`，保存按钮仍只消费 `canSubmitStoryBibleStructureEditor`；无拖拽依赖 | 页面代码复审 + 静态断言 |
+| AT-WF-492 | 回归 | 新增 11 条（68 条）；web **827**（816 + 11）→ 全量 **2013**；六段 E2E 227；空库 24 / 33 / 35 / 101；typecheck / lint / format / build / whitespace check 通过；无 migration；不使用 `dangerouslySetInnerHTML`。灵敏度：① helper 绕过 G 的自身 / 后代 / 环 / 不存在父判断 → 6 条用例失败；② 改父 handler 去掉保存锁 → 页面静态断言 FAIL；均还原后 68/68 | 全量 / E2E 日志 |

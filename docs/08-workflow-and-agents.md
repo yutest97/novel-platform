@@ -4692,10 +4692,37 @@ scene / foreshadowing / question`。
 - Codex 独立复核 57 条结构编辑器测试、web typecheck / lint / format /
   production build 与 whitespace check 通过；移动只改兄弟组 ordinal。
 
-**C1-B-D-C-H-B-B-B 改父（待实现）**
+**C1-B-D-C-H-B-B-B 改父（2026-11-12，本地实现待复审）**
 
-- 编辑态为每个节点提供父节点选择，最终由 G 的
-  `reparentStoryBibleStructureNode` 校验自身、后代、环、父存在与 ordinal；
-- 成功只替换 draft，metadata Map、数组顺序、title / body / type 不变；
-- handler 复用 F 保存锁，submit gate 继续只消费
-  `canSubmitStoryBibleStructureEditor`；拖拽和 E2E 后续单独处理。
+- 边界：G 的 `reparentStoryBibleStructureNode` 独占自身 / 后代 / 既有环 / 父
+  存在 / ordinal 规范化语义；H-B-B-B 只在
+  `novel-story-bible-structure-editor.ts` 加薄适配器 `reparentStoryBibleNode`，
+  **不复制环与后代规则**；
+- helper 契约：
+  - 成功返回 G 的新草稿；同父（G 返回原引用）直接透传；
+  - 失败返回原草稿与固定 `PARENT_KEY` / `PARENT_IS_SELF` /
+    `PARENT_WOULD_CYCLE` 文案；
+  - 不接收、不修改 metadata Map；
+- 页面接线（`page.tsx`）：
+  - 编辑态「父节点」由纯文本改为选择器：「（根节点）」+ 草稿内其它节点
+    （仅过滤自身）；后代 / 环节点仍可选，由 G 拒绝并显示固定错误，
+    展示过滤不吞错误、不依赖 disabled；
+  - handler 复用 `savingRef.current` 与
+    `canRunStoryBibleEditorAction('draft-change')`，选择器受
+    `canMutateStoryBibleDraft(saving)` 禁用；
+  - 成功后只 `setDraft`（立即 dirty，metadata Map 原引用）；数组顺序、
+    title / body / type / metadata 不变；失败保留原草稿；
+  - 保存仍提交 `expectedCurrentVersion + 完整 7 字段 nodes`，保存按钮继续
+    只消费 `canSubmitStoryBibleStructureEditor`；无拖拽依赖；
+- 测试：结构编辑器新增 11 条（合计 **68** 条）：新父 / 根、同父原引用、
+  自身、后代、既有环、不存在父、双组 ordinal、字段 / metadata 不变、dirty、
+  原型同名 key；
+- 回归：web **827**（816 + 11）→ 全量 **2013**、六段 E2E **227**、空库
+  24 / 33 / 35 / 101；`typecheck` / `lint` / `format:check` / `build` /
+  whitespace check 通过；无 migration、未使用 `dangerouslySetInnerHTML`；
+- 灵敏度：① helper 绕过 G 的自身 / 后代 / 环 / 父存在判断 → 6 条用例失败；
+  ② 改父 handler 去掉保存锁 → 页面静态断言 FAIL；两处均已还原，68/68 全绿；
+- **未做**：拖拽 / 拖放、历史版本结构编辑、浏览器结构编辑 E2E、API /
+  service / DB / migration、版本 diff、撤销 / 恢复、自动 revision、
+  Coordinator / Runtime / ToolWorkflow、Entity / WorkSetting / Chapter、
+  RAG / 图谱。

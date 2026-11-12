@@ -74,6 +74,7 @@ import {
   isStoryBibleStructureEditorDirty,
   moveStoryBibleNodeWithDirection,
   nextStoryBibleSiblingOrdinal,
+  reparentStoryBibleNode,
   validateStoryBibleMetadataTexts,
   type StoryBibleNewNodeFormValue,
   type StoryBibleStructureEditorError,
@@ -155,6 +156,10 @@ export default function StoryBiblePage(): React.ReactElement {
     readonly nodeKey: string;
     readonly message: string;
   } | null>(null);
+  const [reparentNodeErrors, setReparentNodeErrors] = useState<{
+    readonly nodeKey: string;
+    readonly message: string;
+  } | null>(null);
 
   const [downstream, setDownstream] = useState<StoryBibleDownstreamState>({
     versionsLoading: true,
@@ -201,6 +206,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setAddNodeErrors([]);
     setDeleteNodeErrors(null);
     setMoveNodeErrors(null);
+    setReparentNodeErrors(null);
   }, []);
 
   const loadNodes = useCallback(
@@ -527,6 +533,7 @@ export default function StoryBiblePage(): React.ReactElement {
     setAddNodeErrors([]);
     setDeleteNodeErrors(null);
     setMoveNodeErrors(null);
+    setReparentNodeErrors(null);
   };
 
   const handleCancelEdit = (): void => {
@@ -642,6 +649,23 @@ export default function StoryBiblePage(): React.ReactElement {
     }
     setDraft(result.draft);
     setMoveNodeErrors(null);
+  };
+
+  /**
+   * 改父：只调用 G 的 reparent；同父无操作、自身 / 后代 / 环 / 不存在父由 G 拒绝，
+   * 失败保留原草稿与 metadata Map，只显示固定文案。
+   */
+  const handleReparentNode = (nodeKey: string, parentKey: string | null): void => {
+    if (!canRunStoryBibleEditorAction('draft-change', savingRef.current)) {
+      return;
+    }
+    const result = reparentStoryBibleNode(draft, nodeKey, parentKey);
+    if (!result.ok) {
+      setReparentNodeErrors({ nodeKey, message: result.errors[0]?.message ?? '' });
+      return;
+    }
+    setDraft(result.draft);
+    setReparentNodeErrors(null);
   };
 
   const handleSave = async (): Promise<void> => {
@@ -1220,7 +1244,43 @@ export default function StoryBiblePage(): React.ReactElement {
                       <code>{row.nodeKey}</code>
                     </dd>
                     <dt>父节点</dt>
-                    <dd>{storyBibleParentText(row.parentKey)}</dd>
+                    <dd>
+                      {editing ? (
+                        <>
+                          <select
+                            value={row.parentKey ?? ''}
+                            disabled={!canMutateStoryBibleDraft(saving)}
+                            onChange={(event) =>
+                              handleReparentNode(
+                                row.nodeKey,
+                                event.target.value === '' ? null : event.target.value,
+                              )
+                            }
+                            data-testid={`story-bible-parent-select-${row.nodeKey}`}
+                          >
+                            <option value="">（根节点）</option>
+                            {draft
+                              .filter((node) => node.nodeKey.trim() !== row.nodeKey.trim())
+                              .map((node) => (
+                                <option key={node.nodeKey} value={node.nodeKey}>
+                                  {node.nodeKey} · {node.title}
+                                </option>
+                              ))}
+                          </select>
+                          {reparentNodeErrors?.nodeKey === row.nodeKey ? (
+                            <p
+                              className="alert alert--error"
+                              role="alert"
+                              data-testid={`story-bible-reparent-error-${row.nodeKey}`}
+                            >
+                              {reparentNodeErrors.message}
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        storyBibleParentText(row.parentKey)
+                      )}
+                    </dd>
                     <dt>排序</dt>
                     <dd>{row.ordinal}</dd>
                     <dt>标题</dt>

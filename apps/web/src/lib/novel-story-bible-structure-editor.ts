@@ -14,6 +14,7 @@ import {
   changeStoryBibleStructureNodeType,
   deleteStoryBibleStructureNode,
   moveStoryBibleStructureNode,
+  reparentStoryBibleStructureNode,
   updateStoryBibleStructureNodeMetadata,
   type StoryBibleStructureDraft,
   type StoryBibleStructureError,
@@ -232,6 +233,24 @@ export function canMoveStoryBibleNodeInDirection(
 ): boolean {
   const result = moveStoryBibleStructureNode(draft, nodeKey, direction);
   return result.ok && result.draft !== draft;
+}
+
+/**
+ * 改父入口：只调用 G 的 `reparentStoryBibleStructureNode`。
+ *
+ * 自身 / 后代 / 环 / 不存在父都由 G 判定；同父返回原草稿引用，
+ * 失败返回原草稿与固定文案，不触碰 metadata Map。
+ */
+export function reparentStoryBibleNode(
+  draft: StoryBibleStructureDraft,
+  nodeKey: string,
+  parentKey: string | null,
+): StoryBibleStructureEditorResult {
+  const result = reparentStoryBibleStructureNode(draft, nodeKey, parentKey);
+  if (result.ok) {
+    return result;
+  }
+  return { ok: false, draft, errors: toEditorErrors(result.errors, nodeKey.trim()) };
 }
 
 /** 同级移动入口：只交换兄弟 ordinal，失败返回原草稿与固定错误。 */

@@ -23,6 +23,7 @@ import {
   moveStoryBibleNodeWithDirection,
   nextStoryBibleSiblingOrdinal,
   parseStoryBibleMetadataText,
+  reparentStoryBibleNode,
   storyBibleStructureErrorMessage,
   validateStoryBibleMetadataTexts,
   type StoryBibleNewNodeFormValue,
@@ -1003,5 +1004,190 @@ describe('同级前移 / 后移', () => {
     expect(byKey(result.draft, 'constructor').ordinal).toBe(0);
     expect(byKey(result.draft, '__proto__').ordinal).toBe(1);
     expect(canMoveStoryBibleNodeInDirection(result.draft, 'constructor', 'up')).toBe(false);
+  });
+});
+
+describe('改父', () => {
+  it('改到新父成功并追加到新组末尾', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'a', ordinal: 1 }),
+      node({ nodeKey: 'b', ordinal: 2 }),
+    ];
+    const result = reparentStoryBibleNode(draft, 'b', 'a');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(result.draft).not.toBe(draft);
+    expect(result.draft.map((item) => item.nodeKey)).toEqual(['root', 'a', 'b']);
+    expect(byKey(result.draft, 'b').parentKey).toBe('a');
+    expect(byKey(result.draft, 'b').ordinal).toBe(0);
+    expect(byKey(result.draft, 'root').ordinal).toBe(0);
+    expect(byKey(result.draft, 'a').ordinal).toBe(1);
+  });
+
+  it('改到根成功并追加到根组末尾', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'c1', parentKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'c2', parentKey: 'root', ordinal: 1 }),
+    ];
+    const result = reparentStoryBibleNode(draft, 'c2', null);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(byKey(result.draft, 'c2').parentKey).toBeNull();
+    expect(byKey(result.draft, 'c2').ordinal).toBe(1);
+    expect(byKey(result.draft, 'root').ordinal).toBe(0);
+    expect(byKey(result.draft, 'c1').ordinal).toBe(0);
+  });
+
+  it('同父无操作返回原引用', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'child', parentKey: 'root', ordinal: 0 }),
+    ];
+    expect(reparentStoryBibleNode(draft, 'root', null)).toEqual({ ok: true, draft });
+    expect(reparentStoryBibleNode(draft, 'child', 'root')).toEqual({ ok: true, draft });
+  });
+
+  it('自身作父拒绝', () => {
+    const draft = [node({ nodeKey: 'root', ordinal: 0 })];
+    const result = reparentStoryBibleNode(draft, 'root', 'root');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.draft).toBe(draft);
+    expect(result.errors[0]?.code).toBe('PARENT_IS_SELF');
+    expect(result.errors[0]?.message).toBe('节点不能以自身为父节点。');
+  });
+
+  it('后代作父拒绝', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'a', parentKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'b', parentKey: 'a', ordinal: 0 }),
+    ];
+    const result = reparentStoryBibleNode(draft, 'root', 'b');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.draft).toBe(draft);
+    expect(result.errors[0]?.code).toBe('PARENT_WOULD_CYCLE');
+    expect(result.errors[0]?.message).toBe('该父节点会形成循环。');
+  });
+
+  it('既有环拒绝且原草稿不变', () => {
+    const draft = [
+      node({ nodeKey: 'a', parentKey: 'b', ordinal: 0 }),
+      node({ nodeKey: 'b', parentKey: 'a', ordinal: 0 }),
+      node({ nodeKey: 'c', ordinal: 0 }),
+    ];
+    const result = reparentStoryBibleNode(draft, 'c', 'a');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.draft).toBe(draft);
+    expect(result.errors[0]?.code).toBe('PARENT_WOULD_CYCLE');
+  });
+
+  it('不存在父拒绝', () => {
+    const draft = [node({ nodeKey: 'root', ordinal: 0 })];
+    const result = reparentStoryBibleNode(draft, 'root', 'ghost');
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      throw new Error('预期失败');
+    }
+    expect(result.draft).toBe(draft);
+    expect(result.errors[0]?.code).toBe('PARENT_KEY');
+    expect(result.errors[0]?.message).toBe('父节点无效。');
+  });
+
+  it('原组 / 新组 ordinal 正确且其它组不变', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0 }),
+      node({ nodeKey: 'a', ordinal: 1 }),
+      node({ nodeKey: 'b', ordinal: 2 }),
+      node({ nodeKey: 'c', parentKey: 'a', ordinal: 0 }),
+      node({ nodeKey: 'd', parentKey: 'a', ordinal: 1 }),
+      node({ nodeKey: 'e', parentKey: 'c', ordinal: 0 }),
+    ];
+    const result = reparentStoryBibleNode(draft, 'b', 'a');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(result.draft.map((item) => item.nodeKey)).toEqual(['root', 'a', 'b', 'c', 'd', 'e']);
+    expect(result.draft.map((item) => item.ordinal)).toEqual([0, 1, 2, 0, 1, 0]);
+    expect(byKey(result.draft, 'b').ordinal).toBe(2);
+    expect(byKey(result.draft, 'e').ordinal).toBe(0);
+  });
+
+  it('改父不改变 metadata Map 与其它字段', () => {
+    const draft = [
+      node({ nodeKey: 'root', ordinal: 0, title: '根', body: '根正文', metadata: { level: 1 } }),
+      node({ nodeKey: 'c1', parentKey: 'root', ordinal: 0, title: '一', body: '正文一' }),
+      node({ nodeKey: 'c2', parentKey: 'root', ordinal: 1, title: '二', body: '正文二' }),
+    ];
+    const texts = buildStoryBibleMetadataTexts(draft);
+    const result = reparentStoryBibleNode(draft, 'c2', 'c1');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    for (const key of ['root', 'c1', 'c2']) {
+      const before = byKey(draft, key);
+      const after = byKey(result.draft, key);
+      expect(after.title).toBe(before.title);
+      expect(after.body).toBe(before.body);
+      expect(after.nodeType).toBe(before.nodeType);
+      expect(after.metadata).toEqual(before.metadata);
+    }
+    expect(texts).toEqual(buildStoryBibleMetadataTexts(result.draft));
+    expect(validateStoryBibleMetadataTexts(result.draft, texts)).toEqual([]);
+  });
+
+  it('改父成功立即 dirty', () => {
+    const currentNodes = [
+      serverNode(node({ nodeKey: 'root', ordinal: 0 })),
+      serverNode(node({ nodeKey: 'c1', parentKey: 'root', ordinal: 0 })),
+      serverNode(node({ nodeKey: 'c2', parentKey: 'root', ordinal: 1 })),
+    ];
+    const draft = buildStoryBibleStructureDraft(currentNodes);
+    expect(isStoryBibleStructureDraftDirty(draft, currentNodes)).toBe(false);
+    const result = reparentStoryBibleNode(draft, 'c2', null);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(isStoryBibleStructureDraftDirty(result.draft, currentNodes)).toBe(true);
+  });
+
+  it('原型同名 nodeKey 的改父安全', () => {
+    const draft = [
+      node({ nodeKey: '__proto__', ordinal: 0 }),
+      node({ nodeKey: 'constructor', parentKey: '__proto__', ordinal: 0 }),
+      node({ nodeKey: 'toString', ordinal: 1 }),
+    ];
+    const result = reparentStoryBibleNode(draft, 'toString', '__proto__');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('预期成功');
+    }
+    expect(byKey(result.draft, 'toString').parentKey).toBe('__proto__');
+    expect(byKey(result.draft, 'toString').ordinal).toBe(1);
+    expect(byKey(result.draft, 'constructor').ordinal).toBe(0);
+
+    const cycle = reparentStoryBibleNode(draft, '__proto__', 'constructor');
+    expect(cycle.ok).toBe(false);
+    if (cycle.ok) {
+      throw new Error('预期失败');
+    }
+    expect(cycle.errors[0]?.code).toBe('PARENT_WOULD_CYCLE');
   });
 });
