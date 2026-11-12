@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-D-C",
   "card": "docs/tasks/C1-B-D-D-C-bind-work-client.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "58c98f0",
   "traeCommit": "ae7a774",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T00:38:37.5688014+08:00"
+  "nextTask": "C1-B-D-D-D-A",
+  "updatedAt": "2026-11-13T01:00:22.1609041+08:00"
 }

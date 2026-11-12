@@ -4889,7 +4889,7 @@ scene / foreshadowing / question`。
   全部 exit 0；未发现实现缺陷。把“任一 dedup → 200”临时改为“双 dedup → 200”
   后，binding 复用与依赖修复重试 2 条用例真实失败，恢复后 14/14。
 
-**C1-B-D-D-C 绑定初始化严格客户端（本地实现，待复审）**
+**C1-B-D-D-C 绑定初始化严格客户端（本地复审通过）**
 
 - `apps/web/src/lib/api.ts` 新增并导出 `NovelRunWorkInitializationResult`、
   `parseNovelRunWorkInitializationResult`、`initializeNovelRunWork`；
@@ -4916,3 +4916,7 @@ scene / foreshadowing / question`。
 - 测试：`apps/web/test/novel-bind-work-client.test.ts`（16 条，覆盖 201 / 200、
   请求构造、signal、本地 400 零请求、401 / 403 / 404 / 409 稳定码、畸形响应、
   非 200/201 的 2xx 与正文不回显）。
+- Codex 独立重跑 16 条定点、全量 **2068**、七段 E2E **241**、空库
+  **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
+  全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；只接受 201 →
+  幂等 200 1 条失败；恢复后 16/16。
