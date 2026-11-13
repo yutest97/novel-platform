@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-B",
-  "card": "docs/tasks/C1-C-B-readable-location-titles.md",
-  "status": "passed",
-  "baseCommit": "236ce5a",
-  "traeCommit": "a9b7414",
+  "taskId": "C1-C-C",
+  "card": "docs/tasks/C1-C-C-composer-input-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "a9b7414",
+  "traeCommit": "cdd084c",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-C-C",
-  "updatedAt": "2026-11-13T21:26:47.4634689+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-13T21:59:35.4859996+08:00"
 }
