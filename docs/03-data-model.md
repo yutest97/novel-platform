@@ -1137,6 +1137,11 @@ created_at timestamptz not null default clock_timestamp()
   - `ordinal >= 0`、`node_key` / `title` / `body` 非空；
   - UPDATE / DELETE 一律 `restrict_violation`（node append-only）。
 
+- C1-C-B 投影可读性：`location` 节点 `title` 与 `body` 都使用 approved World
+  `locations[]` 的实际文本（trim 后非空、≤120），`node_key` 仍为
+  `world:location:<n>`，`ordinal` / `parent_key` / `metadata` 不变；
+  `source_digest` 随可读标题稳定重算；既有 append-only 节点不迁移、不改写。
+
 - 投影服务 `packages/workflow/src/novel/story-bible-service.ts`：
   `projectStoryBibleV1`、`readStoryBible`、`readStoryBibleVersion`、
   `readStoryBibleNodes`；

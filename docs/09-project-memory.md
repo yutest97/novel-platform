@@ -33,9 +33,10 @@
   C1-B-D-D-D-B 绑定状态严格客户端本地复审通过（web 892 / 全量 2092）；
   C1-B-D-D-D-C Work 绑定初始化 UI 经 REV-01 本地复审通过（web 907 / 全量 2107）；
   C1-B-D-D-D-D Work 绑定初始化 E2E 本地复审通过（八段 E2E 251）；
-  C1-C-A Composer Agent 契约经 REV-01 本地复审通过
-  （workflow 912 / 全量 2137）；
-  下一步 C1-C-B Story Bible 可读地点标题；
+  C1-C-A Composer Agent 契约经 REV-01 本地复审通过；
+  C1-C-B Story Bible 可读地点标题本地实现待复审
+  （workflow 916 / 全量 2141）；
+  下一步 C1-C-B 复审通过后装配 Composer 的 DB 输入；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1410,10 +1411,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-A-REV-01 本地复审通过；下一步 C1-C-B |
-| C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试 |
+| C1-C | 正文生产闭环 | C1-C-B 本地实现待复审；下一步装配 Composer 的 DB 输入 |
+| C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
-| C1-C-B | Story Bible 可读地点标题 | 待 Trae：新投影 location title/body 使用真实地点文本，解除「地点 N」风险 |
+| C1-C-B | Story Bible 可读地点标题 | 本地实现待复审：新投影 location `title` / `body` 都使用 approved World 实际地点文本，key / ordinal / metadata 不变，dedup 与 append-only 不改既有节点；37 条 Story Bible 测试，workflow 916 / 全量 2141 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1657,7 +1658,7 @@ C1-C-A 卡：
 C1-C-A-REV-01 卡：
 `docs/tasks/C1-C-A-REV-01-active-content-bypass.md`（本地复审通过）。
 C1-C-B 卡：
-`docs/tasks/C1-C-B-readable-location-titles.md`（待 Trae）。
+`docs/tasks/C1-C-B-readable-location-titles.md`（本地实现待复审）。
 
 当前下一步：
 
@@ -1805,8 +1806,9 @@ C1-C-B 卡：
   灵敏度：删 artifact 摘要行 → 第 2 条失败、移除 in-flight 守卫 → 第 3 条失败（POST 计数 2），
   均还原；Codex 在 fresh DB 独立复跑 admin 19 + binding 10、八段 E2E 251 / 全量 2107 /
   空库 24 / 33 / 35 / 101 与静态检查；format 首次命中 PG WAL 瞬时 ENOENT，重跑通过；
-- 下一阶段：`C1-C-B` 先修 Story Bible 新投影的可读 location title/body，
-  解除 Composer 地点退化为「地点 N」的风险；不进入 Writer / Runtime 接线；
+- 下一阶段：`C1-C-B` 已本地实现待复审：新投影 location `title` / `body`
+  使用 approved World 实际地点文本，解除 Composer 地点退化为「地点 N」；
+  复审通过后再装配 Composer 的 DB 输入，不进入 Writer / Runtime 接线；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2703,11 +2705,12 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     shell / tool 名 / prompt / provider / model / 密钥一律拒绝，错误不回显原文；
     Mock 不复制 requestText、不读网络 / 时钟 / 随机数 / Key，同输入 byte-equivalent。
     已实现（25 条测试，workflow 907 / 全量 2132），待复审。~~
-100. （C1-C-B 前必须解决）Story Bible 投影的 `location` 节点标题当前是机械
-     生成的「地点 N」，正文描述在 body；C1-C-A 按任务卡要求只接受 location
-     节点**标题**作为场景地点。若 Composer 后续直接消费投影节点，合同地点会
-     退化为「地点 N」。接线 Runtime 前必须二选一：让投影标题承载可读地点名，
-     或显式修改 Composer 契约改为可读标题来源；不得在 Composer 内私自解析 body。
+100. ~~（C1-C-B）Story Bible 投影的 `location` 节点标题曾是机械生成的
+     「地点 N」，正文在 body；Composer 只接受 location 节点标题会退化为
+     「地点 N」。已修复：新投影 `title` / `body` 都使用 approved World
+     `locations[]` 的实际文本，`nodeKey` / `ordinal` / `metadata` 不变，
+     digest 随可读标题稳定重算；既有 append-only 节点不迁移、不改写。
+     37 条 Story Bible 测试，待复审。~~
 101. ~~（C1-C-A-REV-01）Composer 主动内容检查必须复用与 Story Bible 等价的
      slash 分隔标签、HTML 注释与可空白 `javascript:` 规则。现有弱正则接受
      `<svg/onload=alert(1)>`，不得进入 Runtime / Writer。

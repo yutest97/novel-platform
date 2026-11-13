@@ -5149,3 +5149,31 @@ scene / foreshadowing / question`。
   **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check；
   format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。独立灵敏度中移除 slash
   规则失败 3 条，移除 `javascript:` 规则失败 1 条，恢复后 30/30。
+
+**C1-C-B Story Bible 可读地点标题（本地实现待复审）**
+
+- 实现位置：`packages/workflow/src/novel/story-bible-service.ts`
+  `buildWorldNodes` 的 location 投影；测试
+  `packages/workflow/test/novel-story-bible-service.test.ts`；
+  **无 migration、无 API / UI / Runtime 变更。**
+- 规则：新投影的 location 节点 `title` 与 `body` 都使用 approved World
+  `locations[]` 的实际文本（World 输出已 trim、1..120，满足 Story Bible
+  `title` / `body` 非空限制）；`nodeType` / `nodeKey`（`world:location:<n>`）/
+  `parentKey` / `ordinal` / `metadata` 完全不变；`source_digest` 由节点规范
+  JSON 计算，随可读标题稳定重算，同来源重复调用仍返回同一 v1。
+- dedup / append-only：同一 binding 重投影命中 `source_digest` 与已有 v1，
+  `deduplicated = true`，不新增 Story Bible / version / node，既有节点逐字段
+  不变；本卡不迁移、不 UPDATE / DELETE 任何既有节点。
+- reader：`readStoryBibleNodes` 返回的 location `title` 即可读地点名，
+  Composer context 的 `allowedLocations` 等于 World 实际地点，不再出现
+  「地点 N」。
+- source 校验：空 / 超长地点在 World 输出校验阶段被拒绝，投影返回
+  `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，Story Bible / version / node 零写入。
+- 测试：Story Bible 33 → **37** 条（标题 / body / 身份字段、重投影 dedup 与
+  节点不变、reader 与 Composer context、非法地点零写入）。
+- 回归：workflow 912 → **916**，全量 2137 → **2141**，八段 E2E **251** 不变；
+  空库 **24 / 33 / 35 / 101**；静态全 0。
+- 两项灵敏度：① 恢复「地点 N」标题 → 标题 / Composer context 用例失败；
+  ② body 退化为序号 → body 断言失败；均还原后 37/37。
+- 未做：既有节点迁移 / 改写、Story Bible revision / API / UI 变化、
+  Composer DB 输入装配、Writer / Runtime、推送远端。

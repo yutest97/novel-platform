@@ -751,7 +751,9 @@ function buildWorldNodes(nodes: StoryBibleNodeDraft[], world: NovelWorldOutput):
       nodeKey: `world:location:${index + 1}`,
       parentKey: null,
       ordinal: index + 1,
-      title: `地点 ${index + 1}`,
+      // C1-C-B：标题使用 World 的实际地点文本，body 保留同一文本；
+      // 原「地点 N」只作为 ordinal 的机械序号，不再进入 title。
+      title: location,
       body: location,
       metadata: { source: 'world', ordinal: index + 1 },
     });

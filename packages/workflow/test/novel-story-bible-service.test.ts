@@ -35,6 +35,12 @@ import { createNovelMockProvider } from '../src/novel/novel-mock-provider.js';
 import { createPlotCandidate, requestPlotApproval } from '../src/novel/plot-service.js';
 import { startNovelRun } from '../src/novel/service.js';
 import {
+  resolveNovelChapterComposerContext,
+  type NovelChapterComposerInput,
+  type NovelComposerStoryBibleNode,
+} from '../src/novel/chapter-composer-agent.js';
+import type { NovelChapterOutlineOutput } from '../src/novel/chapter-outline-agent.js';
+import {
   createStoryBibleRevision,
   listStoryBibleVersions,
   projectStoryBibleV1,
@@ -470,6 +476,152 @@ describe('projectStoryBibleV1', () => {
     expect(
       await db.novelArtifact.count({ where: { runId: chain.runId, workId: { not: null } } }),
     ).toBe(0);
+  });
+
+  it('location 标题使用 approved World 实际地点文本，body 保留同一文本，key / ordinal / metadata 不变', async () => {
+    const chain = await seedApprovedChainWithServices();
+    const result = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+
+    const worldArtifact = await db.novelArtifact.findFirstOrThrow({
+      where: { runId: chain.runId, artifactType: 'world' },
+      select: { id: true, currentRevision: true },
+    });
+    const worldRevision = await db.novelArtifactRevision.findFirstOrThrow({
+      where: { artifactId: worldArtifact.id, revisionNo: worldArtifact.currentRevision },
+      select: { content: true },
+    });
+    const world = worldRevision.content as unknown as { locations: readonly string[] };
+    const { nodes } = await readStoryBibleNodes(db, {
+      authorId,
+      storyBibleId: result.storyBibleId,
+    });
+    const locations = nodes.filter((node) => node.nodeType === 'location');
+
+    expect(locations.length).toBe(world.locations.length);
+    locations.forEach((node, index) => {
+      const expected = world.locations[index] as string;
+      expect(node.title).toBe(expected);
+      expect(node.body).toBe(expected);
+      expect(node.title).not.toBe(`地点 ${index + 1}`);
+      expect(node.nodeKey).toBe(`world:location:${index + 1}`);
+      expect(node.ordinal).toBe(index + 1);
+      expect(node.parentKey).toBeNull();
+      expect(node.metadata).toEqual({ source: 'world', ordinal: index + 1 });
+    });
+  });
+
+  it('重投影 dedup：不新增 v1 / 节点，既有节点逐字段不被 UPDATE', async () => {
+    const chain = await seedApprovedChainWithServices();
+    const first = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+    const nodesBefore = await db.storyBibleNode.findMany({
+      where: { version: { storyBibleId: first.storyBibleId } },
+      orderBy: { nodeKey: 'asc' },
+    });
+
+    const second = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+
+    expect(second.deduplicated).toBe(true);
+    expect(second.storyBibleId).toBe(first.storyBibleId);
+    expect(second.versionNo).toBe(1);
+    expect(second.sourceDigest).toBe(first.sourceDigest);
+    expect(await storyRowCounts()).toEqual({
+      bibles: 1,
+      versions: 1,
+      nodes: first.nodeCount,
+    });
+    const nodesAfter = await db.storyBibleNode.findMany({
+      where: { version: { storyBibleId: first.storyBibleId } },
+      orderBy: { nodeKey: 'asc' },
+    });
+    expect(nodesAfter).toEqual(nodesBefore);
+  });
+
+  it('reader 返回可读标题，Composer context 的 allowedLocations 不再是「地点 N」', async () => {
+    const chain = await seedApprovedChainWithServices();
+    const result = await projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId });
+    const { nodes } = await readStoryBibleNodes(db, {
+      authorId,
+      storyBibleId: result.storyBibleId,
+    });
+    const chapterArtifact = await db.novelArtifact.findFirstOrThrow({
+      where: { runId: chain.runId, artifactType: 'chapter_outline' },
+      select: { id: true, currentRevision: true },
+    });
+    const chapterRevision = await db.novelArtifactRevision.findFirstOrThrow({
+      where: { artifactId: chapterArtifact.id, revisionNo: chapterArtifact.currentRevision },
+      select: { content: true },
+    });
+    const outline = chapterRevision.content as unknown as NovelChapterOutlineOutput;
+    const firstChapter = outline.volumes[0]?.chapters[0];
+    if (firstChapter === undefined) {
+      throw new Error('approved chapter_outline 缺少第一章');
+    }
+    const worldArtifact = await db.novelArtifact.findFirstOrThrow({
+      where: { runId: chain.runId, artifactType: 'world' },
+      select: { id: true, currentRevision: true },
+    });
+    const worldRevision = await db.novelArtifactRevision.findFirstOrThrow({
+      where: { artifactId: worldArtifact.id, revisionNo: worldArtifact.currentRevision },
+      select: { content: true },
+    });
+    const world = worldRevision.content as unknown as { locations: readonly string[] };
+    const composerNodes: NovelComposerStoryBibleNode[] = nodes.map((node) => ({
+      nodeType: node.nodeType,
+      nodeKey: node.nodeKey,
+      ordinal: node.ordinal,
+      title: node.title,
+      body: node.body,
+    }));
+    const input: NovelChapterComposerInput = {
+      requestText: '把已批准的章节细化成合同。',
+      authorFocus: null,
+      chapterNo: firstChapter.chapterNo,
+      chapterOutline: {
+        artifactId: chapterArtifact.id,
+        revisionNo: chapterArtifact.currentRevision,
+        content: outline,
+      },
+      storyBible: { versionNo: 1, nodes: composerNodes },
+      priorChapterSummaries: [],
+      style: { tone: '冷峻', pointOfView: '第三人称限知', pacing: '中速' },
+      targetWords: 3000,
+    };
+
+    const context = resolveNovelChapterComposerContext(input);
+    expect(context.allowedLocations).toEqual(world.locations);
+    expect(context.allowedLocations.some((title) => /^地点 \d+$/.test(title))).toBe(false);
+    expect(context.allowedCharacters.length).toBeGreaterThan(0);
+  });
+
+  it('空 / 超长地点在 source 校验阶段被拒绝，不产生 Story Bible / location 节点', async () => {
+    const invalidLocations: readonly (readonly string[])[] = [
+      ['', '旧港灯塔', '商盟栈桥'],
+      ['x'.repeat(121), '旧港灯塔', '商盟栈桥'],
+    ];
+    for (const locations of invalidLocations) {
+      const chain = await seedApprovedChainWithServices();
+      await tamperWithDisabledTriggers(['novel_artifact_revisions'], async (tx) => {
+        const artifact = await tx.novelArtifact.findFirstOrThrow({
+          where: { runId: chain.runId, artifactType: 'world' },
+          select: { id: true, currentRevision: true },
+        });
+        const revision = await tx.novelArtifactRevision.findFirstOrThrow({
+          where: { artifactId: artifact.id, revisionNo: artifact.currentRevision },
+          select: { content: true },
+        });
+        const content = revision.content as Record<string, unknown>;
+        await tx.novelArtifactRevision.updateMany({
+          where: { artifactId: artifact.id, revisionNo: artifact.currentRevision },
+          data: { content: { ...content, locations } },
+        });
+      });
+
+      await expectAuthError(
+        projectStoryBibleV1(db, { authorId, bindingId: chain.bindingId }),
+        'NOVEL_STORY_BIBLE_DEPENDENCY_INVALID',
+      );
+      expect(await storyRowCounts()).toEqual({ bibles: 0, versions: 0, nodes: 0 });
+    }
   });
 
   it('同 binding / 同 digest 重复调用幂等：不新增任何行', async () => {

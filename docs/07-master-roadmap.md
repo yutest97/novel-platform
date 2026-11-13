@@ -113,10 +113,10 @@
 | **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | REV-01 本地复审通过；15 条 UI / 静态测试 |
 | **C1-B-D-D-D-C-REV-01** | 绑定摘要 artifact 身份 | 已绑定摘要同时展示 chapter outline artifact 短 id 与 revision；补 helper / 页面断言 | 本地复审通过：web 907 / 全量 2107 |
 | **C1-B-D-D-D-D** | Work 绑定初始化 E2E | 未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 | 本地复审通过：10 条 `@binding`，八段 E2E 251 |
-| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-A-REV-01 本地复审通过；下一步 C1-C-B |
+| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-B 本地实现待复审；下一步装配 Composer 的 DB 输入 |
 | **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | REV-01 本地复审通过；30 条测试 |
 | **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地复审通过：workflow 912 / 全量 2137 |
-| **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 待 Trae |
+| **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 本地实现待复审：37 条 Story Bible 测试，workflow 916 / 全量 2141 |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |

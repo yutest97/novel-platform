@@ -1567,3 +1567,14 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-541 | 共享主动内容 helper 与规则覆盖 | 新增 `active-content.ts`，`UNSAFE_ACTIVE_CONTENT_PATTERNS` 与 Story Bible 原 4 条逐条等价（HTML 注释、标准标签、slash 属性 `<svg/onload=...>` / `<a/href=...>`、允许字符间空白的 `javascript:`）；`UNSAFE_PLAIN_TEXT_PATTERNS` 保留 Markdown / SQL / Prisma / path / shell / tool / 下一步 / 密钥 / 正文 / Story Bible / 大纲替代稿 / prompt / provider / model；Story Bible `assertSafeActiveContent` 改为复用同一函数，业务判定不变；Composer 删除自建弱正则 | `packages/workflow/src/novel/active-content.ts`、`story-bible-service.ts`、`chapter-composer-agent.ts`、`packages/workflow/test/chapter-composer-agent.test.ts` |
 | AT-WF-542 | Composer 全输出字段与回归 | `goal` / `mustInclude` / `mustNotInclude` / `characters` / `scenes` 四字段全部经过同一 helper；`<svg/onload=alert(1)>`、`<a/href=javascript:alert(1)>`、`<!-- comment -->`、`java script : alert(1)` 均 `AGENT_OUTPUT_INVALID`；标准 `<script>` 与正常中文策划文本保持原行为；错误只含路径与固定原因、不回显危险原文。workflow 907 → **912**、全量 2132 → **2137**、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 不变；静态全 0；灵敏度：① 回退旧弱 HTML 正则 → slash / 伪协议 / 覆盖 / 不回显 4 条失败；② 移除 `javascript:` → 伪协议 1 条失败；均还原后 30/30 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-543 | REV-01 本地复审通过 | Codex 实测此前 `goal="<svg/onload=alert(1)>"` 最小复现现在返回 `AgentOutputInvalidError($.goal)`；共享 helper 与 Story Bible 原 4 条规则逐条等价，Composer 全部输出字段走同一入口。独立重跑定点 30/30、全量 **2137**（15 / 10 / 95 / 132 / 912 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**、lint / typecheck / build / whitespace check 全部通过；format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。灵敏度：移除 slash 规则失败 3 条；移除 `javascript:` 规则失败 1 条；恢复后 30/30。未发现实现缺陷 | `packages/workflow/test/chapter-composer-agent.test.ts` + 全量 / E2E 日志 |
+
+## 66. C1-C-B Story Bible 可读地点标题
+
+> 对应 `docs/tasks/C1-C-B-readable-location-titles.md`。
+> 只改新投影的 location `title` / `body`，不改既有 append-only 节点、
+> 不改 Story Bible revision / API / UI、无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-544 | location 标题 / body / 身份字段 | 新投影 location 节点 `title` 与 `body` 都等于 approved World `locations[]` 对应实际文本；`title` 不再是「地点 N」；`nodeKey` 仍为 `world:location:<n>`，`ordinal` / `parentKey` / `metadata` 不变；`sourceDigest` 随可读标题稳定计算 | `packages/workflow/test/novel-story-bible-service.test.ts` |
+| AT-WF-545 | dedup / append-only / reader / source 校验 | 同一 binding 重投影 dedup：不新增 v1 / 节点，既有节点逐字段不变；`readStoryBibleNodes` 返回可读标题，装配 Composer context 的 `allowedLocations` 等于 World 实际地点且无「地点 N」；空 / 超长地点在 source 校验阶段 `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，Story Bible / version / node 零写入。workflow 912 → **916**、全量 2137 → **2141**、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；灵敏度：① 恢复「地点 N」标题 → 标题 / context 失败；② body 退化为序号 → body 断言失败；均还原后 37/37 | 同上 + 全量 / 静态 / E2E 日志 |
