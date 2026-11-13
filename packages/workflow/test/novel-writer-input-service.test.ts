@@ -521,6 +521,66 @@ async function expectTaskInvalid(promise: Promise<unknown>): Promise<void> {
   throw new Error('预期 TASK_INPUT_INVALID，实际成功');
 }
 
+async function readContractCharacters(fixture: Fixture): Promise<string[]> {
+  const row = await db.chapterContract.findUniqueOrThrow({
+    where: { id: fixture.contractId },
+    select: { sceneBeats: true },
+  });
+  return (row.sceneBeats as unknown as { characters?: string[] }).characters ?? [];
+}
+
+async function readStoryBibleCharacterTitles(fixture: Fixture): Promise<string[]> {
+  const nodes = await db.storyBibleNode.findMany({
+    where: { storyBibleId: fixture.storyBibleId, versionNo: 1, nodeType: 'character' },
+    select: { title: true, nodeKey: true },
+    orderBy: [{ ordinal: 'asc' }, { nodeKey: 'asc' }],
+  });
+  return nodes
+    .filter(
+      (node) =>
+        node.nodeKey.length >= 1 &&
+        node.nodeKey.length <= 64 &&
+        node.title.length >= 1 &&
+        node.title.length <= 60,
+    )
+    .map((node) => node.title);
+}
+
+/** 合同行不可变：测试临时关闭触发器改写 scene_beats 后立即恢复。 */
+async function updateContractCharacters(fixture: Fixture, characters: string[]): Promise<void> {
+  await tamperWithDisabledTriggers(['chapter_contracts'], async (tx) => {
+    const row = await tx.chapterContract.findUniqueOrThrow({
+      where: { id: fixture.contractId },
+      select: { sceneBeats: true },
+    });
+    const beats = row.sceneBeats as Record<string, unknown>;
+    await tx.chapterContract.update({
+      where: { id: fixture.contractId },
+      data: { sceneBeats: { ...beats, characters } as never },
+    });
+  });
+}
+
+/** Story Bible 节点 append-only：测试临时关闭触发器改写当前版本人物标题。 */
+async function renameStoryBibleCharacters(
+  fixture: Fixture,
+  nameOf: (index: number) => string,
+): Promise<void> {
+  await tamperWithDisabledTriggers(['story_bible_nodes'], async (tx) => {
+    const nodes = await tx.storyBibleNode.findMany({
+      where: { storyBibleId: fixture.storyBibleId, versionNo: 1, nodeType: 'character' },
+      select: { id: true },
+      orderBy: [{ ordinal: 'asc' }, { nodeKey: 'asc' }],
+    });
+    for (const [index, node] of nodes.entries()) {
+      await tx.storyBibleNode.update({
+        where: { id: node.id },
+        data: { title: nameOf(index) },
+      });
+    }
+  });
+}
+
 async function sideEffectCounts(workId: string): Promise<Record<string, number>> {
   return {
     candidates: await db.chapterCandidate.count({ where: { workId } }),
@@ -558,6 +618,12 @@ describe('composeNovelChapterDraft', () => {
     expect(result.model).toBe('mock-writer');
     expect(result.usage.promptTokens).toBeGreaterThan(0);
     expect(capture.calls).toHaveLength(1);
+
+    const contractCharacters = await readContractCharacters(fixture);
+    expect(contractCharacters.length).toBeGreaterThan(0);
+    const picked = capture.calls[0]?.characters.map((entity) => entity.name) ?? [];
+    expect(picked).toHaveLength(contractCharacters.length);
+    expect(new Set(picked)).toEqual(new Set(contractCharacters));
   });
 
   it('DTO 恰为白名单，且不含 prompt / raw / Key / lease / requestText', async () => {
@@ -935,5 +1001,87 @@ describe('composeNovelChapterDraft', () => {
         select: { status: true, lockedBy: true },
       }),
     ).toEqual(taskBefore);
+  });
+
+  it('workerId 与 task locked_by 不一致 → 拒绝且 Provider 0 次、零写入', async () => {
+    const fixture = await seedWriterFixture();
+    const capture = createWriterProvider(LONG_TEXT);
+    const before = await sideEffectCounts(fixture.workId);
+
+    await expectTaskInvalid(
+      compose(fixture, capture.provider, {
+        ...fixture.fence,
+        workerId: 'forged-writer-worker',
+      }),
+    );
+    expect(capture.calls).toHaveLength(0);
+    expect(await sideEffectCounts(fixture.workId)).toEqual(before);
+  });
+
+  it('task 不是 processing → 拒绝且 Provider 0 次、零写入', async () => {
+    const fixture = await seedWriterFixture();
+    await db.generationTask.update({
+      where: { id: fixture.taskId },
+      data: { status: 'succeeded', lockedBy: null, leaseUntil: null },
+    });
+    const capture = createWriterProvider(LONG_TEXT);
+    const before = await sideEffectCounts(fixture.workId);
+
+    await expectTaskInvalid(compose(fixture, capture.provider));
+    expect(capture.calls).toHaveLength(0);
+    expect(await sideEffectCounts(fixture.workId)).toEqual(before);
+  });
+
+  it('cancel_requested_at 非空 → 拒绝且 Provider 0 次、零写入', async () => {
+    const fixture = await seedWriterFixture();
+    await db.generationTask.update({
+      where: { id: fixture.taskId },
+      data: { cancelRequestedAt: new Date() },
+    });
+    const capture = createWriterProvider(LONG_TEXT);
+    const before = await sideEffectCounts(fixture.workId);
+
+    await expectTaskInvalid(compose(fixture, capture.provider));
+    expect(capture.calls).toHaveLength(0);
+    expect(await sideEffectCounts(fixture.workId)).toEqual(before);
+  });
+
+  it('合同人物在 Story Bible 当前版本全部不匹配 → 拒绝且 Provider 0 次、零写入', async () => {
+    const fixture = await seedWriterFixture();
+    await renameStoryBibleCharacters(fixture, (index) => `合同外人物${index + 1}`);
+    const capture = createWriterProvider(LONG_TEXT);
+    const before = await sideEffectCounts(fixture.workId);
+
+    await expectTaskInvalid(compose(fixture, capture.provider));
+    expect(capture.calls).toHaveLength(0);
+    expect(await sideEffectCounts(fixture.workId)).toEqual(before);
+  });
+
+  it('合同人物只有部分匹配 → 拒绝且 Provider 0 次、零写入', async () => {
+    const fixture = await seedWriterFixture();
+    const titles = await readStoryBibleCharacterTitles(fixture);
+    expect(titles.length).toBeGreaterThan(0);
+    await updateContractCharacters(fixture, [titles[0] as string, '合同外未收录角色']);
+    const capture = createWriterProvider(LONG_TEXT);
+    const before = await sideEffectCounts(fixture.workId);
+
+    await expectTaskInvalid(compose(fixture, capture.provider));
+    expect(capture.calls).toHaveLength(0);
+    expect(await sideEffectCounts(fixture.workId)).toEqual(before);
+  });
+
+  it('合同人物为空 → 回落全部 Story Bible 人物并正常生成', async () => {
+    const fixture = await seedWriterFixture();
+    await updateContractCharacters(fixture, []);
+    const expected = await readStoryBibleCharacterTitles(fixture);
+    expect(expected.length).toBeGreaterThan(0);
+    const capture = createWriterProvider(LONG_TEXT);
+
+    const result = await compose(fixture, capture.provider);
+
+    expect(result.wordCount).toBeGreaterThan(0);
+    expect(capture.calls).toHaveLength(1);
+    expect(capture.calls[0]?.contract.characters).toEqual([]);
+    expect(capture.calls[0]?.characters.map((entity) => entity.name)).toEqual(expected);
   });
 });

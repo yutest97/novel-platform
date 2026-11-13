@@ -97,6 +97,9 @@ interface WriterSources {
   readonly contractId: string;
   readonly contractVersionNo: number;
   readonly composer: ComposerSources;
+  /** 已按 Story Bible 稳定顺序映射的人物节点。 */
+  readonly characters: WriterEntitySummary[];
+  readonly realms: WriterEntitySummary[];
 }
 
 function invalidTaskInput(message: string): NonRetryableTaskError {
@@ -233,16 +236,44 @@ function buildWriterRealms(
   return [...summaries, ...nodes].slice(0, MAX_WRITER_ENTITIES);
 }
 
+/**
+ * 合同点名人物必须逐个命中 Story Bible 当前版本的 character 节点标题。
+ *
+ * 只有合同人物为空时才允许回落到全部人物；任一点名缺失都在 Provider 前拒绝，
+ * 避免模型或调用方用"匹配为空就放宽"绕过 frozen 合同。
+ */
+function assertContractCharactersResolved(
+  contract: WriterContract,
+  characters: readonly WriterEntitySummary[],
+): void {
+  if (contract.characters.length === 0) {
+    return;
+  }
+  const available = new Set(characters.map((entity) => entity.name));
+  for (const name of contract.characters) {
+    if (!available.has(name)) {
+      throw invalidTaskInput('合同点名人物在 approved Story Bible 当前版本中不存在');
+    }
+  }
+}
+
+/** 合同人物非空时只取命中的节点（保持 Story Bible 稳定顺序），否则回落全部。 */
+function pickWriterCharacters(
+  contract: WriterContract,
+  characters: readonly WriterEntitySummary[],
+): WriterEntitySummary[] {
+  if (contract.characters.length === 0) {
+    return [...characters];
+  }
+  const wanted = new Set(contract.characters);
+  return characters.filter((entity) => wanted.has(entity.name));
+}
+
 function buildWriterInput(sources: WriterSources, style: ChapterStyle): WriterAgentInput {
-  const entities = buildWriterEntities(sources.composer);
-  const wanted = new Set(sources.contract.characters);
-  const matched = entities.characters.filter((entity) => wanted.has(entity.name));
-  // 与既有 Writer 一致：合同没点名人物时回落到全部人物。
-  const picked = matched.length > 0 ? matched : entities.characters;
   return {
     contract: sources.contract,
-    characters: picked,
-    realms: buildWriterRealms(sources.composer, entities.realms),
+    characters: pickWriterCharacters(sources.contract, sources.characters),
+    realms: buildWriterRealms(sources.composer, sources.realms),
     style,
     targetWords: sources.contract.targetWords,
   };
@@ -259,7 +290,14 @@ async function loadWriterSources(
 
   const task = await tx.generationTask.findUnique({
     where: { id: fence.taskId },
-    select: { taskType: true, workId: true, chapterId: true },
+    select: {
+      taskType: true,
+      workId: true,
+      chapterId: true,
+      status: true,
+      lockedBy: true,
+      cancelRequestedAt: true,
+    },
   });
   if (
     task === null ||
@@ -268,6 +306,16 @@ async function loadWriterSources(
     task.chapterId !== fence.chapterId
   ) {
     throw invalidTaskInput('任务不是当前 Work / Chapter 的 chapter.draft');
+  }
+  // 只读等价 fencing：不取 FOR UPDATE，但必须在 Provider 前确认任务仍归当前 Worker。
+  if (task.status !== 'processing') {
+    throw invalidTaskInput('任务不是 processing，Writer 不能启动');
+  }
+  if (task.lockedBy !== fence.workerId) {
+    throw invalidTaskInput('任务未由当前 Worker 持有');
+  }
+  if (task.cancelRequestedAt !== null) {
+    throw invalidTaskInput('任务已请求取消，停止调用 Writer');
   }
 
   const work = await tx.work.findFirst({
@@ -329,13 +377,19 @@ async function loadWriterSources(
     chapterNo: chapter.chapterNo,
   });
 
+  const contract = toWriterContract(contractRow);
+  const entities = buildWriterEntities(composer);
+  assertContractCharactersResolved(contract, entities.characters);
+
   return {
     runId: binding.runId,
     chapterNo: chapter.chapterNo,
-    contract: toWriterContract(contractRow),
+    contract,
     contractId: contractRow.id,
     contractVersionNo: contractRow.versionNo,
     composer,
+    characters: entities.characters,
+    realms: entities.realms,
   };
 }
 

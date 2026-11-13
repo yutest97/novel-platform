@@ -5393,3 +5393,27 @@ scene / foreshadowing / question`。
 - 未做：候选持久化、章节 `outlined → drafting / in_review`、Reviewer 入队、
   Reviser / 多稿 Writer、Runtime / ToolWorkflow / Coordinator / HTTP API / UI /
   E2E 新用例、Entity / WorkSetting / Story Bible 写回、migration、推送远端。
+
+**C1-C-E-REV-01 Writer fence 与人物白名单收紧（Trae 实现完成、待本地复审）**
+
+- 只读 task fence：`loadWriterSources` 在 RepeatableRead 只读事务内读取
+  `generation_tasks.status / locked_by / cancel_requested_at`（不取 `FOR UPDATE`），
+  三项必须同时满足 `status = 'processing'`、`locked_by = fence.workerId`、
+  `cancel_requested_at IS NULL`；任一不满足在 Provider 前抛
+  `TASK_INPUT_INVALID`。
+- 合同人物精确白名单：`contract.characters` 非空时，每个名称必须命中 approved
+  Story Bible 当前版本的 `character` 节点标题；缺失任一即
+  `TASK_INPUT_INVALID`、Provider 0 次。命中节点按 Story Bible 稳定顺序
+  （`nodeType / ordinal / nodeKey`）进入 Writer；只有合同人物为空才回落全部人物。
+- 测试：原有 16 条全部保留；新增 6 条真实 PostgreSQL（worker mismatch、task
+  `succeeded`、取消时间戳、合同人物全不匹配、部分匹配、空合同回落），并加强
+  首条成功路径，断言 Writer 实际收到的人物恰为合同点名集合。
+- 回归：workflow 968 → **974**，全量 2193 → **2199**（15 / 10 / 95 / 132 /
+  974 / 907 / 66），八段 E2E **251** 不变，空库 **24 / 33 / 35 / 101**；
+  静态检查与 build 全 0。
+- 两项灵敏度：① 删除 `locked_by = fence.workerId` 校验 → worker mismatch 用例
+  失败；② 恢复“匹配为空就回落全部人物” → 全不匹配 / 部分匹配两条用例失败；
+  均还原后 22/22。
+- 未做：候选持久化、章节状态迁移、Reviewer 入队、Reviser / 多稿 Writer、
+  Runtime / ToolWorkflow / Coordinator / HTTP API / UI、Entity / WorkSetting /
+  Story Bible 写回、migration、推送远端。

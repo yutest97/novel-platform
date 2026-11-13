@@ -1632,8 +1632,20 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-559 | DB 门禁与只读装配 | RepeatableRead 只读事务内依次校验：`generation_tasks` 存在且为 `chapter.draft`；task / Work / Chapter 与 fence 一致且 Work 属于当前 author；`chapter_contracts.generationTaskId` 恰有一行、`status = frozen`、work / chapter / task 归属一致；章节状态至少 `outlined`（`finalized / abandoned` 拒绝）；Work 有一次 binding 且绑定 run 属于同一 author；Story Bible header / `currentVersion` / 七类 approved 当前 revision / 前章摘要全部复用 `loadComposerSources`。任一失败抛稳定 `TASK_INPUT_INVALID`（binding 缺失沿用 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`），Provider 0 次 | `packages/workflow/test/novel-writer-input-service.test.ts` |
-| AT-WF-560 | Writer 输入映射 | 合同 `goal / mustInclude / mustNotInclude / characters / scenes / targetWords` 原样取自 frozen 行，调用方与模型都不能改写；`characters` 由 Story Bible `character` 节点确定性映射（`nodeKey ≤ 64`、`title 1..60`、`summary` 截断 500），合同点名人物优先、未点名时回落到全部人物；`realms` 先放前章摘要（`prior-summary:N`）再放非 character 节点，合计 ≤ 30；`targetWords` 始终等于合同值 | 同上 |
+| AT-WF-560 | Writer 输入映射 | 合同 `goal / mustInclude / mustNotInclude / characters / scenes / targetWords` 原样取自 frozen 行，调用方与模型都不能改写；`characters` 由 Story Bible `character` 节点确定性映射（`nodeKey ≤ 64`、`title 1..60`、`summary` 截断 500）；合同人物非空时逐个精确命中、仅命中节点进入 Writer，只有合同人物为空才回落全部人物；`realms` 先放前章摘要（`prior-summary:N`）再放非 character 节点，合计 ≤ 30；`targetWords` 始终等于合同值 | 同上 |
 | AT-WF-561 | 纯调用与正文校验 | 复用现有 `WRITER_CHAPTER_AGENT` + `AgentRunner`，`temperature: 0`；Provider 在只读事务之外调用；正文走现有 `prepareDraftText`（trim、≤ 200000 字符、非空白字符数 ≥ 1200）；Provider 失败 / 超时 / Schema 或长度失败原样传播，输出过短或超长统一 `AGENT_OUTPUT_INVALID` | 同上 |
 | AT-WF-562 | DTO 白名单与零副作用 | 返回恰为 `runId` / `chapterNo` / `contractId` / `contractVersionNo` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo` / `text` / `wordCount` / `provider` / `model` / `usage`，不含 prompt / raw / Key / Cookie / lease / requestText；成功与失败均不写 ChapterCandidate / ChapterVersion / Chapter / Entity / WorkSetting、不创建 `chapter.review` task、不改 run / task / chapter 状态 | 同上 |
 | AT-WF-563 | 回归 / 灵敏度 | workflow 952 → **968**、全量 2177 → **2193**（15 / 10 / 95 / 132 / 968 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Runtime / Coordinator / ToolWorkflow。灵敏度：① 去掉 frozen 合同 work / chapter / task 归属校验 → 错合同用例失败；② 放宽前章摘要为同 Work 全部章节 → 摘要过滤用例失败；均还原后 16/16 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-564 | C1-C-E 首次本地复审不通过 | 现有 16 条真实 PostgreSQL 全绿，合同 / Story Bible / 摘要 / DTO / 零副作用主链成立；但两项门禁缺口可复现：① fence 的 `workerId` 只检查非空，未验证 task `processing`、`locked_by` 与取消标记，伪造 worker 仍调用 Writer；② `contract.characters` 非空但 Story Bible 当前人物全不匹配时，Writer 仍回落到“全部人物”，把冻结人物白名单静默放宽。发 REV-01：只读校验 task 状态 / worker / 取消标记；合同点名人物必须全部命中，只有空人物合同才允许回落 | `packages/workflow/src/novel/writer-input-service.ts`、`packages/workflow/test/novel-writer-input-service.test.ts` |
+
+## 71. C1-C-E-REV-01 Writer fence 与人物白名单收紧
+
+> 对应 `docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md`。
+> 只修 Writer 纯调用前的 task fence 与合同人物白名单；不写候选、不改章节状态、
+> 不接 Runtime / HTTP / UI，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-565 | 只读 task fence | RepeatableRead 只读事务内读取 `generation_tasks.status / locked_by / cancel_requested_at`（不取 `FOR UPDATE`），必须同时满足 `status = 'processing'`、`locked_by = fence.workerId`、`cancel_requested_at IS NULL`；任一不满足在 Provider 前抛稳定 `TASK_INPUT_INVALID`。三条门禁分别有独立用例：伪造 `forged-writer-worker`、task 改为 `succeeded`、写入取消时间戳，互不依赖同一个错误通过 | `packages/workflow/test/novel-writer-input-service.test.ts` |
+| AT-WF-566 | 合同人物精确白名单 | `contract.characters` 非空时，每个名称都必须命中 approved Story Bible 当前版本的 `character` 节点标题；任一缺失即 `TASK_INPUT_INVALID`、Provider 0 次、零业务写入；命中节点按 Story Bible 稳定服务端顺序进入 Writer，不再“匹配为空就回落”。只有 `contract.characters.length === 0` 才回落全部人物 | 同上 |
+| AT-WF-567 | 回归 / 灵敏度 | workflow 968 → **974**、全量 2193 → **2199**（15 / 10 / 95 / 132 / 974 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Runtime / ToolWorkflow。灵敏度：① 删除 `locked_by = fence.workerId` 校验 → worker mismatch 用例失败；② 恢复“匹配为空就回落全部人物” → 全不匹配 / 部分匹配两条用例失败；均还原后 22/22 | 同上 + 全量 / 静态 / E2E 日志 |
