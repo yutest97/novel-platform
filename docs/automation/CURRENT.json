@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-A-REV-01",
-  "card": "docs/tasks/C1-C-A-REV-01-active-content-bypass.md",
-  "status": "passed",
-  "baseCommit": "bc5c25f",
-  "traeCommit": "236ce5a",
+  "taskId": "C1-C-B",
+  "card": "docs/tasks/C1-C-B-readable-location-titles.md",
+  "status": "ready_for_review",
+  "baseCommit": "236ce5a",
+  "traeCommit": "a9b7414",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-C-B",
-  "updatedAt": "2026-11-13T20:29:51.7341859+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-13T21:03:04.9581449+08:00"
 }
