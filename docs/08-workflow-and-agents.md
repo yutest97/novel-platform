@@ -5182,7 +5182,7 @@ scene / foreshadowing / question`。
   whitespace check；format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。
   恢复「地点 N」标题时 2 条失败，body 改序号时 1 条失败，恢复后 37/37。
 
-**C1-C-C Composer DB 输入装配与纯调用（本地实现，待复审）**
+**C1-C-C Composer DB 输入装配与纯调用（本地复审通过）**
 
 - 实现位置：`packages/workflow/src/novel/chapter-composer-service.ts`，
   测试 `packages/workflow/test/novel-composer-service.test.ts`；
@@ -5222,5 +5222,15 @@ scene / foreshadowing / question`。
 - 两项灵敏度：① 去掉 Story Bible current version / source refs 校验 →
   source mismatch 与 current version 2 条失败；② 放宽前章摘要为同 Work
   全部章节 → 摘要过滤 1 条失败；均还原后 17/17。
+- Codex 独立复审：17 条真实 PostgreSQL、全量 **2158**、八段 E2E **251**、
+  空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check
+  均通过；format 首次命中运行中 PostgreSQL 数据目录瞬时 ENOENT，原样重跑通过。
+- 独立灵敏度：① 移除七类 source refs 的 run / author / type / status /
+  current revision 校验，只保留 artifact 存在 → source mismatch 用例失败；
+  ② 前章摘要查询只按 `work_id` → 混入未来章、未定稿与旧 formal revision，
+  摘要过滤用例失败；源码恢复为零差异后 17/17 全绿。
+- 结论：DB 装配与门禁发生在 Provider 之前，Provider 成功或失败均不写业务状态；
+  返回 DTO 只含合同与安全来源引用。下一步 C1-C-D 才接现有
+  `freezeChapterContract`，并在 Provider 返回后重新执行业务 fence。
 - 未做：ChapterContract 持久化、Runtime / ToolWorkflow / API / UI、Writer /
   Reviser / 正文生成、Entity / WorkSetting / Chapter 写回、migration、推送远端。
