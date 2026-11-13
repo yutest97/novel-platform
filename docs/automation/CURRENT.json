@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-D-D-C-REV-01",
   "card": "docs/tasks/C1-B-D-D-D-C-REV-01-binding-artifact-identity.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "ab1f84b",
   "traeCommit": "006508b",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T17:04:19.3756403+08:00"
+  "nextTask": "C1-B-D-D-D-D",
+  "updatedAt": "2026-11-13T17:32:52.5756693+08:00"
 }

@@ -4972,7 +4972,7 @@ scene / foreshadowing / question`。
   全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；接受任意
   2xx → 非 200 的 2xx 1 条失败；恢复后 14/14。
 
-**C1-B-D-D-D-C Work 绑定初始化 UI（首次复审不通过，REV-01 待执行）**
+**C1-B-D-D-D-C Work 绑定初始化 UI（REV-01 本地复审通过）**
 
 - run 页新增「绑定作品与故事圣经」区（`NovelBindingSection`，含在
   `apps/web/app/novel-runs/[runId]/page.tsx`）；
@@ -5005,7 +5005,7 @@ scene / foreshadowing / question`。
   artifact / revision 摘要要求。现有测试把验收口径弱化成“章节结构版本”，
   因而没有捕获该缺口。发 REV-01，只补 artifact 身份展示与测试。
 
-**C1-B-D-D-D-C-REV-01 绑定摘要 artifact 身份（本地实现，待复审）**
+**C1-B-D-D-D-C-REV-01 绑定摘要 artifact 身份（本地复审通过）**
 
 - `novel-binding-view.ts` 新增 `novelBindingArtifactText(binding)`：只读
   `chapterOutlineArtifactId`，输出「章节结构候选：abcd1234…」安全短 id，
@@ -5015,3 +5015,7 @@ scene / foreshadowing / question`。
 - 测试新增 2 条（helper 已知 UUID → 短 id；页面静态断言 artifact test id /
   helper 接线且不误用 workId / runId），原 13 条全部保留，共 15 条；
 - 不改 API / client / 初始化流程 / workflow / DB / migration，不新增浏览器 E2E。
+- Codex 独立重跑 15 条定点、全量 **2107**、七段 E2E **241**、空库
+  **24 / 33 / 35 / 101**，lint / typecheck / build / whitespace check 通过；
+  format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。两项灵敏度分别准确失败
+  1 条，恢复后 15/15。
