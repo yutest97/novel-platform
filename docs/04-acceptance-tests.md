@@ -1622,3 +1622,17 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-556 | revision 变化零写入 / 正常路径 | Provider 返回前禁用触发器把 Concept revision 1 改为 2，并让同一 Story Bible version 的 `conceptRevisionNo` 指向 2（`currentVersion` 不变、两边仍 approved 当前 revision）→ 拒绝、Provider 1 次、合同 / 章节状态 / 审计零变化；World / Characters / Plot 参数化验证非硬编码 Concept；七个 refs 均不变时正常写入且七组引用等于当前 revision。原有 14 条全部保留 | 同上 |
 | AT-WF-557 | 回归 / 灵敏度 | workflow 947 → **952**、全量 2172 → **2177**（15 / 10 / 95 / 132 / 952 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；公开 Composer DTO 仍 10 字段；无 migration / API / UI / Runtime / Writer / 正文。灵敏度：① 移除七组逐项比较 → 4 条 revision 变化用例失败；② 只比较 `artifactId`、忽略 `revisionNo` → 同样 4 条失败；均还原后 19/19 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-558 | C1-C-D-REV-01 本地复审通过 | Codex 独立复跑 Composer 持久化 19/19、全量 **2177**（15 / 10 / 95 / 132 / 952 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check；format 首次命中运行中 PostgreSQL 数据目录瞬时 ENOENT，原样重跑通过。上一轮绕过已关闭：Concept revision 1→2、同一 Story Bible version 指向 2、两边仍 approved 当前 revision 时返回 `TASK_INPUT_INVALID`，合同 / 章节 / 审计零写入。独立灵敏度只比较 `artifactId` 时 Concept / World / Characters / Plot 4 条失败，恢复后 19/19。下一步 C1-C-E Writer DB 输入装配与纯调用 | `packages/workflow/src/novel/chapter-composer-service.ts`、`chapter-contract-persistence-service.ts`、全量 / E2E 日志 |
+
+## 70. C1-C-E Writer DB 输入装配与纯调用
+
+> 对应 `docs/tasks/C1-C-E-writer-input-service.md`。
+> 只做 frozen 合同 / Story Bible / 前章摘要的只读装配、现有 `writer.chapter`
+> 纯调用与正文校验；不写候选、不改章节状态、不建 Reviewer task，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-559 | DB 门禁与只读装配 | RepeatableRead 只读事务内依次校验：`generation_tasks` 存在且为 `chapter.draft`；task / Work / Chapter 与 fence 一致且 Work 属于当前 author；`chapter_contracts.generationTaskId` 恰有一行、`status = frozen`、work / chapter / task 归属一致；章节状态至少 `outlined`（`finalized / abandoned` 拒绝）；Work 有一次 binding 且绑定 run 属于同一 author；Story Bible header / `currentVersion` / 七类 approved 当前 revision / 前章摘要全部复用 `loadComposerSources`。任一失败抛稳定 `TASK_INPUT_INVALID`（binding 缺失沿用 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`），Provider 0 次 | `packages/workflow/test/novel-writer-input-service.test.ts` |
+| AT-WF-560 | Writer 输入映射 | 合同 `goal / mustInclude / mustNotInclude / characters / scenes / targetWords` 原样取自 frozen 行，调用方与模型都不能改写；`characters` 由 Story Bible `character` 节点确定性映射（`nodeKey ≤ 64`、`title 1..60`、`summary` 截断 500），合同点名人物优先、未点名时回落到全部人物；`realms` 先放前章摘要（`prior-summary:N`）再放非 character 节点，合计 ≤ 30；`targetWords` 始终等于合同值 | 同上 |
+| AT-WF-561 | 纯调用与正文校验 | 复用现有 `WRITER_CHAPTER_AGENT` + `AgentRunner`，`temperature: 0`；Provider 在只读事务之外调用；正文走现有 `prepareDraftText`（trim、≤ 200000 字符、非空白字符数 ≥ 1200）；Provider 失败 / 超时 / Schema 或长度失败原样传播，输出过短或超长统一 `AGENT_OUTPUT_INVALID` | 同上 |
+| AT-WF-562 | DTO 白名单与零副作用 | 返回恰为 `runId` / `chapterNo` / `contractId` / `contractVersionNo` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo` / `text` / `wordCount` / `provider` / `model` / `usage`，不含 prompt / raw / Key / Cookie / lease / requestText；成功与失败均不写 ChapterCandidate / ChapterVersion / Chapter / Entity / WorkSetting、不创建 `chapter.review` task、不改 run / task / chapter 状态 | 同上 |
+| AT-WF-563 | 回归 / 灵敏度 | workflow 952 → **968**、全量 2177 → **2193**（15 / 10 / 95 / 132 / 968 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Runtime / Coordinator / ToolWorkflow。灵敏度：① 去掉 frozen 合同 work / chapter / task 归属校验 → 错合同用例失败；② 放宽前章摘要为同 Work 全部章节 → 摘要过滤用例失败；均还原后 16/16 | 同上 + 全量 / 静态 / E2E 日志 |

@@ -157,7 +157,7 @@ function normalizeAuthorFocus(value: unknown): string | null {
   return focus;
 }
 
-function normalizeStyle(value: unknown): ChapterStyle {
+export function normalizeChapterStyle(value: unknown): ChapterStyle {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw validationFailed('style 必须是对象');
   }
@@ -506,7 +506,7 @@ export async function composeNovelChapterContractWithSnapshot(
   const runId = normalizeRunId(input.runId);
   const chapterNo = normalizeChapterNo(input.chapterNo);
   const authorFocus = normalizeAuthorFocus(input.authorFocus);
-  const style = normalizeStyle(input.style);
+  const style = normalizeChapterStyle(input.style);
   const targetWords = normalizeTargetWords(input.targetWords);
   assertProvider(input.provider);
 

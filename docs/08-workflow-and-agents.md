@@ -5336,3 +5336,49 @@ scene / foreshadowing / question`。
 - 未做：改 Composer Agent Schema / Mock / 合同字段、Writer / 正文生成 /
   Reviser、Coordinator / ToolWorkflow / Runtime / API / UI、Chapter / Work
   自动创建、Entity / WorkSetting / Story Bible 写回、migration、推送远端。
+
+**C1-C-E Writer DB 输入装配与纯调用（Trae 实现完成、待本地复审）**
+
+- 服务入口：`composeNovelChapterDraft(db, { authorId, fence, style, provider })`，
+  其中 `fence` 必须来自已冻结 Composer 合同的现有 `chapter.draft` task。
+  返回 13 字段安全白名单：`runId` / `chapterNo` / `contractId` /
+  `contractVersionNo` / `chapterOutlineArtifactId` /
+  `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo` / `text` /
+  `wordCount` / `provider` / `model` / `usage`；不含 prompt / raw response /
+  Key / Cookie / lease / requestText / authorFocus。
+- DB 门禁（RepeatableRead 只读事务）：`generation_tasks` 存在且为
+  `chapter.draft`；task / Work / Chapter 与 fence 一致且 Work 属于当前
+  author；`chapter_contracts.generationTaskId` 恰有一行、`status = frozen`、
+  work / chapter / task 归属一致；章节状态至少 `outlined`，`finalized /
+  abandoned` 拒绝；Work 有一次性 binding 且绑定 run 属于同一 author；
+  Story Bible header / `currentVersion` / 七类 approved 当前 revision / 前章
+  摘要全部复用 C1-C-C 的 `loadComposerSources`（同 Work、更早、finalized、
+  摘要对应当前最新正式版本、≤ 20 条升序）。失败统一
+  `TASK_INPUT_INVALID`，binding 缺失沿用 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`。
+- Writer 输入映射：合同 `goal / mustInclude / mustNotInclude / characters /
+  scenes / targetWords` 原样取自 frozen 行，调用方与模型都不能改写；
+  `characters` 由 Story Bible `character` 节点确定性映射（`nodeKey ≤ 64`、
+  `title 1..60`、`summary` 截断 500），合同点名人物优先、未点名回落到全部；
+  `realms` 先放前章摘要（`prior-summary:N`）再放非 character 节点，合计 ≤ 30；
+  `targetWords` 始终等于合同值。
+- 纯调用：复用现有 `WRITER_CHAPTER_AGENT` + `AgentRunner`（`temperature: 0`），
+  Provider 在只读事务之外调用；正文用现有 `prepareDraftText` 做 trim、
+  ≤ 200000 字符、非空白字符数 ≥ 1200 校验；Provider 失败 / 超时 / Schema 或
+  长度失败原样传播，过短或超长统一 `AGENT_OUTPUT_INVALID`。
+- 零副作用：成功与失败均不写 ChapterCandidate / ChapterVersion / Chapter /
+  Entity / WorkSetting，不创建 `chapter.review` task，不改 run / task /
+  chapter 状态；无 migration。
+- 测试：新增 16 条真实 PostgreSQL，覆盖合法路径与 DTO 白名单、无合同、
+  合同属于其他 chapter / work、非 `chapter.draft`、随机 / 跨作者 task、
+  run 未 completed、无 binding、Story Bible 缺失 / draft source / 非当前
+  revision、前章摘要过滤、合同主约束原样进入 Writer、Provider 失败、
+  过短 / 超长输出与成功 / 失败零副作用。
+- 回归：workflow 952 → **968**，全量 2177 → **2193**（15 / 10 / 95 / 132 /
+  968 / 907 / 66），八段 E2E **251** 不变，空库 **24 / 33 / 35 / 101**；
+  静态检查与 build 全 0。
+- 两项灵敏度：① 去掉 frozen 合同 work / chapter / task 归属校验 → 错合同
+  用例失败；② 放宽前章摘要为同 Work 全部章节 → 摘要过滤用例失败；
+  均还原后 16/16。
+- 未做：候选持久化、章节 `outlined → drafting / in_review`、Reviewer 入队、
+  Reviser / 多稿 Writer、Runtime / ToolWorkflow / Coordinator / HTTP API / UI /
+  E2E 新用例、Entity / WorkSetting / Story Bible 写回、migration、推送远端。

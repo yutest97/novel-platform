@@ -791,6 +791,12 @@ export {
 } from './novel/chapter-contract-persistence-service.js';
 
 export {
+  composeNovelChapterDraft,
+  type ComposeNovelChapterDraftInput,
+  type ComposeNovelChapterDraftResult,
+} from './novel/writer-input-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHAPTER_OUTLINE,
   commitChapterOutlineApproval,
   commitChapterOutlineCandidate,
