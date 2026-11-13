@@ -5046,7 +5046,7 @@ scene / foreshadowing / question`。
   ENOENT，原样重跑通过。fresh DB 两项灵敏度分别准确命中第 2 / 3 条，
   恢复后 `@binding` 10/10。
 
-**C1-C-A Chapter Composer Agent 契约与确定性 Mock（首次复审不通过，REV-01 待执行）**
+**C1-C-A Chapter Composer Agent 契约与确定性 Mock（REV-01 本地复审通过）**
 
 - 实现位置：`packages/workflow/src/novel/chapter-composer-agent.ts`、
   `packages/workflow/src/novel/chapter-composer-mock.ts`、测试
@@ -5114,7 +5114,7 @@ scene / foreshadowing / question`。
   浏览器 E2E；正文生成 / 采纳 / 定稿 / Reviser；Entity / WorkSetting 写回；
   RAG / 图谱；推送远端。
 
-**C1-C-A-REV-01 Composer 主动内容绕过（本地实现待复审）**
+**C1-C-A-REV-01 Composer 主动内容绕过（本地复审通过）**
 
 - 实现位置：新增 `packages/workflow/src/novel/active-content.ts`；
   `story-bible-service.ts` 删除本地 `UNSAFE_ACTIVE_CONTENT`，改为复用
@@ -5144,3 +5144,8 @@ scene / foreshadowing / question`。
   失败；② 移除 `javascript:` 规则 → 伪协议用例 1 条失败；均还原后 30/30。
 - 未做：Composer 功能扩展、Story Bible 业务行为变化、DB / Runtime / API / UI、
   正文生成 / Reviser、推送远端。
+- Codex 最小复现确认 `<svg/onload=alert(1)>` 已返回 `AGENT_OUTPUT_INVALID`；
+  独立重跑 30 条定点、全量 **2137**、八段 E2E **251**、空库
+  **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check；
+  format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。独立灵敏度中移除 slash
+  规则失败 3 条，移除 `javascript:` 规则失败 1 条，恢复后 30/30。

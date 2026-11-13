@@ -1,11 +1,11 @@
 {
   "taskId": "C1-C-A-REV-01",
   "card": "docs/tasks/C1-C-A-REV-01-active-content-bypass.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "bc5c25f",
   "traeCommit": "236ce5a",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T20:00:58.9734411+08:00"
+  "nextTask": "C1-C-B",
+  "updatedAt": "2026-11-13T20:29:51.7341859+08:00"
 }

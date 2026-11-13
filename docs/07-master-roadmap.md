@@ -113,9 +113,10 @@
 | **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | REV-01 本地复审通过；15 条 UI / 静态测试 |
 | **C1-B-D-D-D-C-REV-01** | 绑定摘要 artifact 身份 | 已绑定摘要同时展示 chapter outline artifact 短 id 与 revision；补 helper / 页面断言 | 本地复审通过：web 907 / 全量 2107 |
 | **C1-B-D-D-D-D** | Work 绑定初始化 E2E | 未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 | 本地复审通过：10 条 `@binding`，八段 E2E 251 |
-| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 已拆分；C1-C-A-REV-01 本地实现待复审 |
-| **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | 首次复审不通过；REV-01 已修复，待复审 |
-| **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地实现待复审：共享 `active-content` helper + 5 条回归，workflow 912 / 全量 2137 |
+| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-A-REV-01 本地复审通过；下一步 C1-C-B |
+| **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | REV-01 本地复审通过；30 条测试 |
+| **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地复审通过：workflow 912 / 全量 2137 |
+| **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 待 Trae |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
@@ -323,3 +324,4 @@
 | 2026-11-13 | C1-B-D-D-D-C-REV-01 本地实现：`novel-binding-view.ts` 新增 `novelBindingArtifactText(binding)`，只读 `chapterOutlineArtifactId` 输出「章节结构候选：abcd1234…」安全短 id；run 页绑定摘要新增 `data-testid="novel-binding-artifact"` 行，与 revision、绑定时间并列；新增 2 条测试并保留原 13 条，共 15 条；web 905 → **907**、全量 2105 → **2107**、workflow 882 不变、七段 E2E **241**、空库 24 / 33 / 35 / 101；灵敏度：删除页面 artifact 行失败 1 条、helper 改输出 revision 失败 1 条，还原后 15/15；无 migration / API / client / 初始化流程改动 |
 | 2026-11-13 | C1-B-D-D-D-D 本地实现：新增 `apps/web/e2e/novel-binding-fixture.ts`（正式服务造七类 approved 当前 revision → completed run；可选一次性绑定 + Story Bible v1 投影，run 全程持锁）与 `apps/web/e2e/novel-binding-flow.spec.ts` **10 条** `@binding`（未绑定选择器 / 真实初始化摘要与入口 / 双击单 POST / 预绑定 / 未完成 0 请求 / Work 空与失败重试 / binding 500 重试 / 409 固定文案 / 390×844 / 敏感字段）；八段 E2E 241 → **251**；web 907、全量 2107、workflow 882 不变；空库 24 / 33 / 35 / 101；灵敏度：删 artifact 摘要行失败第 2 条、移除 in-flight 守卫失败第 3 条（POST 计数 2），还原后 10/10；无 production / migration / 新后门 |
 | 2026-11-13 | C1-C-A 首次本地复审不通过：现有 25 条测试通过，但 `<svg/onload=alert(1)>` 被 `validateNovelChapterComposerOutput` 实际接受；Composer 自建主动内容正则弱于 Story Bible 已验收规则，缺少 slash 分隔属性、HTML 注释和可空白 javascript 伪协议。发 REV-01，禁止继续 Runtime / Writer 接线 |
+| 2026-11-13 | C1-C-A-REV-01 本地复审通过：Codex 实测原 `<svg/onload=alert(1)>` 绕过已收敛为 `AGENT_OUTPUT_INVALID`；共享 active-content helper 与 Story Bible 四条规则等价，Composer 全部输出字段统一走 helper。定点 30/30、全量 2137、八段 E2E 251、空库 24 / 33 / 35 / 101、lint / typecheck / build / whitespace 通过；灵敏度分别命中 slash 3 条与 javascript 1 条，恢复后 30/30。下一步 C1-C-B 先修 Story Bible 可读地点标题，解除风险 100 |
