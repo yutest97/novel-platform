@@ -4921,7 +4921,7 @@ scene / foreshadowing / question`。
   全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；只接受 201 →
   幂等 200 1 条失败；恢复后 16/16。
 
-**C1-B-D-D-D-A 绑定状态只读 API（本地实现，待复审）**
+**C1-B-D-D-D-A 绑定状态只读 API（本地复审通过）**
 
 - 新增 `GET /api/novel-runs/:runId/binding`（`apps/web/app/api/novel-runs/[runId]/binding/route.ts`），
   只读 `readWorkBindingByRun`，身份只取作者会话；
@@ -4939,3 +4939,7 @@ scene / foreshadowing / question`。
 - 测试：`apps/web/test/novel-binding-read-api.test.ts`（10 条，覆盖 6 字段与库
   一致、敏感字段不出现、401 / 403、随机 / 畸形 / 跨作者 / 无 binding 统一 404、
   读取前后计数与状态不变、成功与 404 的 no-store）。
+- Codex 独立重跑 10 条定点、全量 **2078**、七段 E2E **241**、空库
+  **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
+  全部 exit 0；未发现实现缺陷。灵敏度：移除 author 过滤 → 跨作者 1 条失败；
+  响应注入 `authorId` → DTO 白名单 2 条失败；恢复后 10/10。

@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-D-D-A",
   "card": "docs/tasks/C1-B-D-D-D-A-binding-read-api.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "ae7a774",
   "traeCommit": "9771a17",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T12:59:54.8029533+08:00"
+  "nextTask": "C1-B-D-D-D-B",
+  "updatedAt": "2026-11-13T13:18:13.0898615+08:00"
 }
