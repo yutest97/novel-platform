@@ -5337,7 +5337,7 @@ scene / foreshadowing / question`。
   Reviser、Coordinator / ToolWorkflow / Runtime / API / UI、Chapter / Work
   自动创建、Entity / WorkSetting / Story Bible 写回、migration、推送远端。
 
-**C1-C-E Writer DB 输入装配与纯调用（Trae 实现完成、待本地复审）**
+**C1-C-E Writer DB 输入装配与纯调用（首次复审不通过，REV-01 待执行）**
 
 - 服务入口：`composeNovelChapterDraft(db, { authorId, fence, style, provider })`，
   其中 `fence` 必须来自已冻结 Composer 合同的现有 `chapter.draft` task。
@@ -5379,6 +5379,17 @@ scene / foreshadowing / question`。
 - 两项灵敏度：① 去掉 frozen 合同 work / chapter / task 归属校验 → 错合同
   用例失败；② 放宽前章摘要为同 Work 全部章节 → 摘要过滤用例失败；
   均还原后 16/16。
+- **首次 Codex 本地复审不通过**：现有 16 条真实 PostgreSQL、合同 / Story
+  Bible / 摘要装配、DTO 白名单、正文校验与零副作用主链成立；但两个 Provider
+  前门禁可绕过：
+  - `fence.workerId` 只校验非空，DB 未校验 task `processing`、`locked_by` 与
+    `cancel_requested_at`。复审实验把 worker 改为伪造值后 Writer 仍被调用。
+  - `contract.characters` 非空时，若 Story Bible 当前人物名全部不匹配，
+    `matched.length === 0` 分支会回落到全部新人物，违反“未点名才回落”的确定性
+    映射，并让 frozen contract 的人物约束失真。
+- 发 REV-01：只读校验 task 状态 / worker / 取消标记；合同人物非空时必须全部
+  命中 Story Bible 当前人物，只有空合同才回落全部人物。Provider 前置失败必须
+  0 次调用且零业务写入。
 - 未做：候选持久化、章节 `outlined → drafting / in_review`、Reviewer 入队、
   Reviser / 多稿 Writer、Runtime / ToolWorkflow / Coordinator / HTTP API / UI /
   E2E 新用例、Entity / WorkSetting / Story Bible 写回、migration、推送远端。
