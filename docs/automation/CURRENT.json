@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-C",
-  "card": "docs/tasks/C1-C-C-composer-input-service.md",
-  "status": "passed",
-  "baseCommit": "a9b7414",
-  "traeCommit": "cdd084c",
+  "taskId": "C1-C-D",
+  "card": "docs/tasks/C1-C-D-composer-contract-persistence.md",
+  "status": "ready_for_review",
+  "baseCommit": "cdd084c",
+  "traeCommit": "49b63fe",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-C-D",
-  "updatedAt": "2026-11-13T22:20:00.0000000+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-13T22:56:06.8175194+08:00"
 }
