@@ -1,11 +1,11 @@
 {
   "taskId": "C1-C-B",
   "card": "docs/tasks/C1-C-B-readable-location-titles.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "236ce5a",
   "traeCommit": "a9b7414",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T21:03:04.9581449+08:00"
+  "nextTask": "C1-C-C",
+  "updatedAt": "2026-11-13T21:26:47.4634689+08:00"
 }

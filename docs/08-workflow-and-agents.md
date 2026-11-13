@@ -5150,7 +5150,7 @@ scene / foreshadowing / question`。
   format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。独立灵敏度中移除 slash
   规则失败 3 条，移除 `javascript:` 规则失败 1 条，恢复后 30/30。
 
-**C1-C-B Story Bible 可读地点标题（本地实现待复审）**
+**C1-C-B Story Bible 可读地点标题（本地复审通过）**
 
 - 实现位置：`packages/workflow/src/novel/story-bible-service.ts`
   `buildWorldNodes` 的 location 投影；测试
@@ -5177,3 +5177,7 @@ scene / foreshadowing / question`。
   ② body 退化为序号 → body 断言失败；均还原后 37/37。
 - 未做：既有节点迁移 / 改写、Story Bible revision / API / UI 变化、
   Composer DB 输入装配、Writer / Runtime、推送远端。
+- Codex 独立重跑 Story Bible 真实 PostgreSQL 37/37、全量 **2141**、八段
+  E2E **251**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build /
+  whitespace check；format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。
+  恢复「地点 N」标题时 2 条失败，body 改序号时 1 条失败，恢复后 37/37。
