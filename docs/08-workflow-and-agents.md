@@ -5113,3 +5113,34 @@ scene / foreshadowing / question`。
 - 未做：DB 读取 / Runtime 接线 / ToolWorkflow / Coordinator；HTTP API / UI /
   浏览器 E2E；正文生成 / 采纳 / 定稿 / Reviser；Entity / WorkSetting 写回；
   RAG / 图谱；推送远端。
+
+**C1-C-A-REV-01 Composer 主动内容绕过（本地实现待复审）**
+
+- 实现位置：新增 `packages/workflow/src/novel/active-content.ts`；
+  `story-bible-service.ts` 删除本地 `UNSAFE_ACTIVE_CONTENT`，改为复用
+  `containsUnsafeActiveContent`；`chapter-composer-agent.ts` 删除自建弱正则，
+  所有输出字符串统一走 `containsUnsafePlainText`；`src/index.ts` 导出 helper。
+- 规则分层：
+  - `UNSAFE_ACTIVE_CONTENT_PATTERNS`（与 Story Bible 既有 4 条逐条等价）：
+    HTML 注释 `<!--`、标准标签 `<script>` / `<img src=x onerror=...>` / `<br/>`、
+    slash 分隔属性 `<svg/onload=...>` / `<a/href=...>`、允许字符间空白的
+    `javascript:` 伪协议；
+  - `UNSAFE_PLAIN_TEXT_PATTERNS`（Composer 原有）：Markdown 标题 / 代码围栏、
+    SQL、Prisma / `$queryRaw` / `$executeRaw`、文件路径、shell 片段、
+    tool 名 / 下一步 / 写库意图、apiKey / cookie / bearer、正文 / 对白稿 /
+    Story Bible / 章节大纲替代稿、prompt / provider / model。
+- 覆盖面：`goal`、`mustInclude`、`mustNotInclude`、`characters`、`scenes`
+  的 `purpose` / `location` / `conflict` / `outcome` 全部经过同一 `normalizeString`
+  → `containsUnsafePlainText`；错误仍是 `文本包含不允许的指令或标记`（只含路径，
+  不回显原文）。
+- 不回退：Story Bible 的主动内容规则集合未增加 Composer 的 Markdown / SQL /
+  tool / prompt 规则，只把 4 条 HTML / 伪协议规则抽成共享函数，业务判定等价。
+- 测试：25 → **30** 条；新增 slash 属性 / HTML 注释、允许空白的
+  `javascript:` 变体、五类输出字段全覆盖、标准 `<script>` 与正常中文文本、
+  主动内容错误不回显危险原文。
+- 回归：workflow 907 → **912**，全量 2132 → **2137**，八段 E2E **251** 不变；
+  空库 **24 / 33 / 35 / 101**；无 migration，不新增 API / UI / Runtime / DB。
+- 两项灵敏度：① 回退旧版弱 HTML 正则 → slash / 伪协议 / 覆盖 / 不回显 4 条
+  失败；② 移除 `javascript:` 规则 → 伪协议用例 1 条失败；均还原后 30/30。
+- 未做：Composer 功能扩展、Story Bible 业务行为变化、DB / Runtime / API / UI、
+  正文生成 / Reviser、推送远端。

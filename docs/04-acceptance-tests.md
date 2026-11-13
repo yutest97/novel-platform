@@ -1555,3 +1555,14 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-538 | Composer Mock 与组合分派 | Mock 按 `你是 novel.composer` 分派，只读取 chapterNo / approved Chapter Outline / Story Bible 节点 / targetWords；≥ 2 场景、≥ 1 mustInclude、真实 character / location 节点标题、覆盖全部 foreshadowing；不复制 requestText / authorFocus；不读网络 / 时钟 / 随机数 / Key；同一输入 JSON byte-equivalent；artifact + revision + versionNo 原样保留；语义失败仍带 provider / model / usage 元数据 | 同上 |
 | AT-WF-539 | Composer 回归与灵敏度 | workflow 882 → **907**、全量 2107 → **2132**、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 不变；format / lint / typecheck / build / whitespace 全部 exit 0；无 migration、无新 API / UI / Runtime / DB。灵敏度：① 允许悬空 characterKey 直接当角色名 → 「自造角色名与 dangling characterKey」失败；② Mock 把 requestText 拼进 goal → 「不复制 requestText / authorFocus」失败；均还原后 25/25 | 全量 / 静态日志 + 同上 |
 | AT-WF-540 | C1-C-A 首次本地复审不通过 | 25 条现有测试通过，输入/输出白名单、角色 / 地点、foreshadowing、Mock 与作者原文隔离成立；但 `goal="<svg/onload=alert(1)>"` 被 validator 实际接受。根因是 Composer 自建 HTML 正则只覆盖标签名后空白或 `/?>`，未复用 Story Bible 已修复的 slash 分隔属性、HTML 注释与可空白 `javascript:` 规则。发 REV-01，只修主动内容 helper 与回归测试 | `packages/workflow/src/novel/chapter-composer-agent.ts` + `packages/workflow/test/chapter-composer-agent.test.ts` |
+
+## 65. C1-C-A-REV-01 Composer 主动内容绕过
+
+> 对应 `docs/tasks/C1-C-A-REV-01-active-content-bypass.md`。
+> 只修 Composer 主动内容安全绕过：提取共享纯文本 helper，不改 Agent 语义、
+> Mock 业务逻辑、DB / Runtime / API / UI，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-541 | 共享主动内容 helper 与规则覆盖 | 新增 `active-content.ts`，`UNSAFE_ACTIVE_CONTENT_PATTERNS` 与 Story Bible 原 4 条逐条等价（HTML 注释、标准标签、slash 属性 `<svg/onload=...>` / `<a/href=...>`、允许字符间空白的 `javascript:`）；`UNSAFE_PLAIN_TEXT_PATTERNS` 保留 Markdown / SQL / Prisma / path / shell / tool / 下一步 / 密钥 / 正文 / Story Bible / 大纲替代稿 / prompt / provider / model；Story Bible `assertSafeActiveContent` 改为复用同一函数，业务判定不变；Composer 删除自建弱正则 | `packages/workflow/src/novel/active-content.ts`、`story-bible-service.ts`、`chapter-composer-agent.ts`、`packages/workflow/test/chapter-composer-agent.test.ts` |
+| AT-WF-542 | Composer 全输出字段与回归 | `goal` / `mustInclude` / `mustNotInclude` / `characters` / `scenes` 四字段全部经过同一 helper；`<svg/onload=alert(1)>`、`<a/href=javascript:alert(1)>`、`<!-- comment -->`、`java script : alert(1)` 均 `AGENT_OUTPUT_INVALID`；标准 `<script>` 与正常中文策划文本保持原行为；错误只含路径与固定原因、不回显危险原文。workflow 907 → **912**、全量 2132 → **2137**、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 不变；静态全 0；灵敏度：① 回退旧弱 HTML 正则 → slash / 伪协议 / 覆盖 / 不回显 4 条失败；② 移除 `javascript:` → 伪协议 1 条失败；均还原后 30/30 | 同上 + 全量 / 静态 / E2E 日志 |

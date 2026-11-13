@@ -741,6 +741,13 @@ export {
 } from './novel/chapter-outline-mock.js';
 
 export {
+  UNSAFE_ACTIVE_CONTENT_PATTERNS,
+  UNSAFE_PLAIN_TEXT_PATTERNS,
+  containsUnsafeActiveContent,
+  containsUnsafePlainText,
+} from './novel/active-content.js';
+
+export {
   MAX_COMPOSER_FOCUS_CHARS,
   MAX_COMPOSER_NODE_BODY_CHARS,
   MAX_COMPOSER_NODE_TITLE_CHARS,

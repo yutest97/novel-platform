@@ -28,6 +28,7 @@ import {
 import { MAX_SUMMARY_CHARS } from '../chapter/summarizer.js';
 import type { JsonIssue, JsonSchema } from '../json-schema.js';
 import { validateJson } from '../json-schema.js';
+import { containsUnsafePlainText } from './active-content.js';
 import {
   MAX_CHAPTER_OUTLINE_CHAPTER_NO,
   NOVEL_CHAPTER_OUTLINE_OUTPUT_SCHEMA,
@@ -284,42 +285,17 @@ export interface NovelChapterComposerContext {
   readonly requiredMustInclude: readonly string[];
 }
 
-function isUnsafeText(text: string): boolean {
-  const markers: readonly RegExp[] = [
-    // HTML / 标签
-    /<\/?[a-z][a-z0-9-]*(?:\s|\/?>)/i,
-    // Markdown 标题或代码围栏
-    /^[ \t]*#{1,6}[ \t]/m,
-    /```/,
-    // SQL
-    /\b(?:select|insert|update|delete|drop|alter|truncate)\b[^\n]{0,80}\b(?:from|into|table|set|where)\b/i,
-    // Prisma / 原始查询
-    /\bprisma\.|\$queryRaw|\$executeRaw/i,
-    // 文件路径
-    /(?:^|[\s"'（(])(?:[A-Za-z]:[\\/]|\\\\|\.\.\/|\/(?:etc|proc|tmp|var|home)\/)/,
-    // shell 片段
-    /\$\(|`|\|\||&&|\brm\s+-rf\b|\bsudo\b/,
-    // tool 名 / 下一步 / 数据库写入意图
-    /\bnovel\.[a-z][a-z0-9._-]*|artifact\.request_approval|(?:concept|world|characters|plot|outline\.\w+)\.generate/i,
-    /下一步(?:工具|动作)|调用工具|执行工具|写入数据库|写数据库|正式写入|提交到数据库/,
-    // 密钥 / 会话材料
-    /\bapi[\s_-]?key\b|\bcookie\b|\bbearer\s+[a-z0-9._-]+/i,
-    // 正文 / 对白稿 / Story Bible / 大纲替代稿
-    /以下是正文|正文如下|正文片段|章节正文|正文草稿|正文候选|完整对白|对白稿|台词稿/i,
-    /\bstory\s+bible\b|故事圣经/i,
-    /分卷大纲|全书分卷结构|替代分卷|替代章节大纲|章节大纲替代|volume\s+outline/i,
-    /\b(?:prompt|provider|model)\b/i,
-  ];
-  return markers.some((pattern) => pattern.test(text));
-}
-
+/**
+ * 所有输出字符串统一走 `active-content.ts`：
+ * 主动内容（HTML / slash 属性 / 注释 / javascript:）与普通文本禁止标记。
+ */
 function normalizeString(value: string, path: string, issues: JsonIssue[]): string {
   const trimmed = value.trim();
   if (trimmed === '') {
     issues.push({ path, message: '字符串 trim 后为空' });
     return '';
   }
-  if (isUnsafeText(trimmed)) {
+  if (containsUnsafePlainText(trimmed)) {
     issues.push({ path, message: '文本包含不允许的指令或标记' });
     return '';
   }

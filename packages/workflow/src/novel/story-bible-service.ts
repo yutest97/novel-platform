@@ -21,6 +21,7 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { lockWork } from '@novel/works';
 
 import { AgentOutputInvalidError } from '../agent.js';
+import { containsUnsafeActiveContent } from './active-content.js';
 import { contentHashOf, stableStringify } from './artifact-support.js';
 import {
   NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION,
@@ -1160,18 +1161,7 @@ const FORBIDDEN_METADATA_KEY_SUFFIXES = [
   'signingkey',
 ] as const;
 
-/** 统一的纯文本安全扫描：HTML 标签、slash 分隔属性、注释与伪协议。 */
-const UNSAFE_ACTIVE_CONTENT = [
-  // HTML 注释
-  /<!--/,
-  // 标准标签：<script>、</script>、<img src=x onerror=...>、<br/>
-  /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/i,
-  // slash 分隔属性：<svg/onload=...>、<a/href=...>
-  /<[a-z][a-z0-9-]*\/[a-z][^>]*>/i,
-  // javascript: 伪协议（允许字符间空白）
-  /j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i,
-];
-
+/** 统一的纯文本安全扫描见 `active-content.ts`（HTML / slash 属性 / 注释 / 伪协议）。 */
 function validationFailed(message: string): AuthError {
   return new AuthError('VALIDATION_FAILED', message);
 }
@@ -1196,7 +1186,7 @@ function isForbiddenMetadataKey(key: string): boolean {
 }
 
 function assertSafeActiveContent(value: string, path: string): void {
-  if (UNSAFE_ACTIVE_CONTENT.some((pattern) => pattern.test(value))) {
+  if (containsUnsafeActiveContent(value)) {
     // 只给路径与固定原因，不回显作者原文。
     throw validationFailed(`${path} 包含不允许的主动内容`);
   }

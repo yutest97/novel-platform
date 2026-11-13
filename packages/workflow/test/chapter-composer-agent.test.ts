@@ -410,6 +410,70 @@ describe('novel.composer 契约', () => {
     }
   });
 
+  it('拒绝 slash 分隔属性与 HTML 注释', () => {
+    const cases = ['<svg/onload=alert(1)>', '<a/href=javascript:alert(1)>', '<!-- comment -->'];
+    for (const goal of cases) {
+      expectOutputInvalid((output) => {
+        output.goal = goal;
+      }, '文本包含不允许的指令或标记');
+    }
+  });
+
+  it('拒绝允许字符间空白的 javascript: 伪协议', () => {
+    const cases = ['java script : alert(1)', 'JaVaScRiPt :alert(1)', 'j a v a s c r i p t :x'];
+    for (const goal of cases) {
+      expectOutputInvalid((output) => {
+        output.goal = goal;
+      }, '文本包含不允许的指令或标记');
+    }
+  });
+
+  it('goal / mustInclude / mustNotInclude / characters / 场景四字段都经过同一 helper', () => {
+    const payload = '<svg/onload=alert(1)>';
+    const mutations: readonly ((output: MutableOutput) => void)[] = [
+      (output) => (output.goal = payload),
+      (output) => (output.mustInclude = [...output.mustInclude, payload]),
+      (output) => (output.mustNotInclude = [payload]),
+      (output) => (output.characters = [payload]),
+      (output) => ((output.scenes[0] as MutableScene).purpose = payload),
+      (output) => ((output.scenes[0] as MutableScene).location = payload),
+      (output) => ((output.scenes[0] as MutableScene).conflict = payload),
+      (output) => ((output.scenes[0] as MutableScene).outcome = payload),
+    ];
+    for (const mutate of mutations) {
+      expectOutputInvalid(mutate, '文本包含不允许的指令或标记');
+    }
+  });
+
+  it('标准 <script> 与正常中文策划文本保持原行为', () => {
+    expectOutputInvalid((output) => {
+      output.goal = '<script>alert(1)</script>';
+    }, '文本包含不允许的指令或标记');
+    expect(() =>
+      validateNovelChapterComposerOutput(
+        { ...cloneOutput(), goal: '在旧港灯塔完成一次谨慎的确认与取舍' },
+        CONTEXT,
+      ),
+    ).not.toThrow();
+  });
+
+  it('主动内容错误不回显危险原文', () => {
+    const payload = '<svg/onload=alert(1)>';
+    let error: unknown;
+    try {
+      validateNovelChapterComposerOutput({ ...cloneOutput(), goal: payload }, CONTEXT);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(AgentOutputInvalidError);
+    const serialized = JSON.stringify({
+      message: (error as Error).message,
+      issues: (error as AgentOutputInvalidError).issues,
+    });
+    expect(serialized).not.toContain('onload');
+    expect(serialized).not.toContain('svg');
+  });
+
   it('错误只含路径与固定原因，不回显原文', async () => {
     const marker = 'SECRET-COMPOSER-MARKER-XYZZY';
     const invalid = cloneOutput();
