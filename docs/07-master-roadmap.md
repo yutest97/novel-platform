@@ -113,12 +113,13 @@
 | **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | REV-01 本地复审通过；15 条 UI / 静态测试 |
 | **C1-B-D-D-D-C-REV-01** | 绑定摘要 artifact 身份 | 已绑定摘要同时展示 chapter outline artifact 短 id 与 revision；补 helper / 页面断言 | 本地复审通过：web 907 / 全量 2107 |
 | **C1-B-D-D-D-D** | Work 绑定初始化 E2E | 未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 | 本地复审通过：10 条 `@binding`，八段 E2E 251 |
-| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-D 实现完成，待本地复审 |
+| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-D 首次复审不通过，REV-01 待执行 |
 | **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | REV-01 本地复审通过；30 条测试 |
 | **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地复审通过：workflow 912 / 全量 2137 |
 | **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 本地复审通过：workflow 916 / 全量 2141 |
 | **C1-C-C** | Composer DB 输入装配与纯调用 | 从 completed bound run / 当前 approved 链 / Story Bible / 前章摘要装配并调用 Composer；不持久化合同 | 本地复审通过：17 条真实 PostgreSQL；workflow 933 / 全量 2158 |
-| **C1-C-D** | Composer 合同持久化 | 复用现有 `freezeChapterContract`，Provider 返回后重新校验 fence / approved 引用，只写合同、章节状态与审计；不生成正文 | Trae 实现完成，待本地复审（workflow 947 / 全量 2172） |
+| **C1-C-D** | Composer 合同持久化 | 复用现有 `freezeChapterContract`，Provider 返回后重新校验 fence / approved 引用，只写合同、章节状态与审计；不生成正文 | 首次复审不通过：七类 source refs 未按初次快照精确比较 |
+| **C1-C-D-REV-01** | 精确复核七类 source refs | 内部保存 Composer 初次装配的七组 artifact / revision，Provider 后逐组比较；保持公开 DTO 与落库语义不变 | 待 Trae 实施（基线 `49b63fe`） |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
@@ -331,3 +332,4 @@
 | 2026-11-13 | C1-C-C Trae 实现完成、待本地复审：新增 `composeNovelChapterContract`，在 RepeatableRead 只读事务内校验 completed run / 正式 binding / approved 当前 Chapter Outline / Story Bible header、current version、七类 source refs / nodes，并按 review 同规则装配前章 finalized 摘要，再纯调用现有 Composer；成功与失败均零业务写入，返回安全 DTO。新增 17 条真实 PostgreSQL；workflow 916 → 933、全量 2141 → 2158、八段 E2E 251、空库 24 / 33 / 35 / 101；灵敏度分别命中 2 条与 1 条，恢复后 17/17 |
 | 2026-11-13 | C1-C-C 本地复审通过：Codex 独立复跑 17 条真实 PostgreSQL、全量 2158、八段 E2E 251、空库 24 / 33 / 35 / 101 与 lint / typecheck / build / whitespace check；format 首次命中运行中 PostgreSQL 数据目录瞬时 ENOENT，原样重跑通过。DB 装配顺序、作者与 binding 隔离、approved 当前 revision、Story Bible 七类 source refs、前章 finalized 摘要、Provider 后零业务写入与安全 DTO 均成立。灵敏度分别捕获 source refs 放宽 1 条与前章摘要范围放宽 1 条，恢复后 17/17。下一步 C1-C-D Composer 合同持久化 |
 | 2026-11-13 | C1-C-D Trae 实现完成、待本地复审：新增 `persistComposedChapterContract`，先复用 C1-C-C compose，再在 Work 写锁事务内 `assertTaskFence` + 复核 task 类型 / Work / Chapter / author / chapterNo、completed bound run、Chapter Outline / Story Bible 引用与七类 approved 当前 revision，最后只调用抽取出的 `freezeChapterContractInTransaction` 落库；未另造锁序、审计或版本分配。同 task 重试复用，不同 task 同 chapter 版本 +1；Provider 失败 / 引用变化 / 章节并发定稿整体回滚。新增 14 条真实 PostgreSQL；workflow 933 → 947、全量 2158 → 2172、八段 E2E 251、空库 24 / 33 / 35 / 101；灵敏度分别命中 2 条与 2 条，恢复后 14/14 |
+| 2026-11-13 | C1-C-D 首次本地复审不通过：现有 14/14 真实 PostgreSQL 与主落库路径成立，但 Provider 后只比较 Chapter Outline、Story Bible version 与当前 approved 状态，没有保存并比较初次 Composer 输入的七组 source refs `(artifactId, revisionNo)`。实验把 Concept revision 改为另一个 approved 当前 revision、同步同一 Story Bible version 的 ref 后，合同仍成功写入。现有 source refs 用例只改为 rejected，不能覆盖该缺口。发 REV-01，只修内部快照与逐组比较，公开 DTO 不变 |

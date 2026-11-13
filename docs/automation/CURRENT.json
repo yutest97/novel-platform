@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-D",
-  "card": "docs/tasks/C1-C-D-composer-contract-persistence.md",
-  "status": "ready_for_review",
-  "baseCommit": "cdd084c",
-  "traeCommit": "49b63fe",
+  "taskId": "C1-C-D-REV-01",
+  "card": "docs/tasks/C1-C-D-REV-01-source-ref-snapshot.md",
+  "status": "ready_for_trae",
+  "baseCommit": "49b63fe",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-13T22:56:06.8175194+08:00"
+  "updatedAt": "2026-11-13T23:05:37.7160033+08:00"
 }

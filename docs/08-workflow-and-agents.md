@@ -5235,7 +5235,7 @@ scene / foreshadowing / question`。
 - 未做：ChapterContract 持久化、Runtime / ToolWorkflow / API / UI、Writer /
   Reviser / 正文生成、Entity / WorkSetting / Chapter 写回、migration、推送远端。
 
-**C1-C-D Composer 合同持久化（本地实现，待复审）**
+**C1-C-D Composer 合同持久化（首次复审不通过，REV-01 待执行）**
 
 - 实现位置：`packages/workflow/src/novel/chapter-contract-persistence-service.ts`，
   测试 `packages/workflow/test/novel-composer-persistence.test.ts`；
@@ -5276,6 +5276,17 @@ scene / foreshadowing / question`。
 - 两项灵敏度：① 移除持久化前 source refs 复核 → current version 与 source
   refs 2 条失败；② 去掉 Work / task fence 校验 → 错 fence 与非 `chapter.draft`
   2 条失败；均还原后 14/14。
+- **首次 Codex 本地复审不通过**：现有 14 条真实 PostgreSQL 全绿，Provider 后
+  Work 写锁事务、task fence、completed bound run、合同版本 / 章节状态 / 审计 /
+  回滚与 DTO 白名单成立；但最终比较只包含 Chapter Outline `id + revision`、
+  Story Bible `id + version` 和“七类 source 当前均为 approved”，没有保存并
+  比较 Composer 初次装配时的七组 `(artifactId, revisionNo)`。
+- 复审实验：Provider 返回前把 Concept revision 1 改为 approved 当前 revision 2，
+  并在同一 Story Bible version 中把 `conceptRevisionNo` 改为 2；
+  `currentVersion` 保持 1。实际结果不是拒绝，而是成功写入合同。
+- 现有“source refs 变化”用例只将 Concept 状态改为 `rejected`，证明的是
+  approved 状态门禁，不是 source ref 身份不变。发 REV-01：内部保留七类 refs
+  快照，Provider 后逐组精确比较；公开返回仍保持 10 字段白名单。
 - 未做：Writer / 正文生成 / Reviser、Coordinator / ToolWorkflow / Runtime /
   API / UI、Chapter / Work 自动创建、Entity / WorkSetting / Story Bible 写回、
   migration、推送远端。
