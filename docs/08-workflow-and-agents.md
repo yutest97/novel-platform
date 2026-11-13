@@ -5046,7 +5046,7 @@ scene / foreshadowing / question`。
   ENOENT，原样重跑通过。fresh DB 两项灵敏度分别准确命中第 2 / 3 条，
   恢复后 `@binding` 10/10。
 
-**C1-C-A Chapter Composer Agent 契约与确定性 Mock（本地实现待复审）**
+**C1-C-A Chapter Composer Agent 契约与确定性 Mock（首次复审不通过，REV-01 待执行）**
 
 - 实现位置：`packages/workflow/src/novel/chapter-composer-agent.ts`、
   `packages/workflow/src/novel/chapter-composer-mock.ts`、测试
@@ -5105,6 +5105,11 @@ scene / foreshadowing / question`。
 - 已知边界：Story Bible 投影的 `location` 节点标题目前是「地点 N」，正文在
   body；本卡按任务卡只接受标题。Runtime 接线前需要先解决该可读性映射，
   再让 Composer 消费真实投影节点。
+- **首次 Codex 本地复审不通过**：现有 25 条测试通过，但实际调用
+  `validateNovelChapterComposerOutput` 时，`goal="<svg/onload=alert(1)>"`
+  被接受并原样返回，违反“HTML / script 一律拒绝”。Composer 自建主动内容
+  正则弱于 Story Bible 已验收规则，缺少 slash 分隔属性、HTML 注释与允许空白
+  的 `javascript:` 伪协议。发 REV-01，只修安全 helper 与回归测试。
 - 未做：DB 读取 / Runtime 接线 / ToolWorkflow / Coordinator；HTTP API / UI /
   浏览器 E2E；正文生成 / 采纳 / 定稿 / Reviser；Entity / WorkSetting 写回；
   RAG / 图谱；推送远端。

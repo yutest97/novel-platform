@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-A",
-  "card": "docs/tasks/C1-C-A-composer-contract.md",
-  "status": "ready_for_review",
-  "baseCommit": "8947565",
-  "traeCommit": "bc5c25f",
+  "taskId": "C1-C-A-REV-01",
+  "card": "docs/tasks/C1-C-A-REV-01-active-content-bypass.md",
+  "status": "ready_for_trae",
+  "baseCommit": "bc5c25f",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-13T19:17:08.3902400+08:00"
+  "updatedAt": "2026-11-13T19:19:56.0628796+08:00"
 }
