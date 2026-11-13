@@ -5234,3 +5234,48 @@ scene / foreshadowing / question`。
   `freezeChapterContract`，并在 Provider 返回后重新执行业务 fence。
 - 未做：ChapterContract 持久化、Runtime / ToolWorkflow / API / UI、Writer /
   Reviser / 正文生成、Entity / WorkSetting / Chapter 写回、migration、推送远端。
+
+**C1-C-D Composer 合同持久化（本地实现，待复审）**
+
+- 实现位置：`packages/workflow/src/novel/chapter-contract-persistence-service.ts`，
+  测试 `packages/workflow/test/novel-composer-persistence.test.ts`；
+  `packages/workflow/src/chapter/persistence.ts` 只抽取
+  `freezeChapterContractInTransaction`，原 `freezeChapterContract` 行为不变；
+  **无 migration、无 API / UI / Runtime / 正文。**
+- 入口：`persistComposedChapterContract(db, { authorId, fence, runId, chapterNo,
+  authorFocus, style, targetWords, provider })`；`fence` 必须来自现有
+  `chapter.draft` generation task，含 `taskId / workId / chapterId / workerId /
+  authorId`。返回白名单 `contractId / chapterId / taskId / contractVersionNo /
+  goal / targetWords / sceneCount / chapterOutlineArtifactId /
+  chapterOutlineRevisionNo / storyBibleId / storyBibleVersionNo`。
+- 事务与 fence：
+  1. Provider 前先复用 C1-C-C `composeNovelChapterContract`；
+  2. 预检 task 类型 = `chapter.draft`、task work / chapter 与 fence 一致、
+     Work 属于 author；
+  3. 模型返回后在 `runWorkWrite` 的 Work advisory lock 事务内
+     `assertTaskFence`（锁定 generation_tasks，验 processing / locked_by /
+     work / chapter / 取消标记），再次验 task 类型、Work author、Chapter
+     `chapter_no` 与 Composer 返回一致；
+  4. 在同一事务内重新执行 C1-C-C 的 `loadComposerSources`：completed bound run、
+     正式 binding、approved 当前 Chapter Outline、Story Bible header /
+     `current_version` 最新、七类 approved 当前 revision、nodes；
+     与 Composer 返回的 outline / Story Bible 引用逐项比较，任一变化即拒绝；
+  5. 复核通过后只调用 `freezeChapterContractInTransaction` 写合同、章节
+     `planned → outlined` 与 `chapter.contract_frozen` 审计。
+- 合同版本：首次 `version_no = max(version_no) + 1`；同 task 已有合同直接复用
+  （不插入、不重复审计）；不同 task 同 chapter 继续 +1。
+- 零副作用：Provider 失败、fence 丢失、引用变化、章节被并发定稿或写合同失败
+  都整体回滚——不写合同、不改章节状态、不写候选 / 正式版本 / Entity /
+  WorkSetting / 正文。
+- 测试：新增 14 条真实 PostgreSQL（成功合同 / 章节 / 审计、DTO 与 DB 逐字段、
+  同 task 复用、不同 task 版本 +1、work / chapter / author / chapterNo 错 fence、
+  非 `chapter.draft`、Story Bible current version 变化、source refs 变化、
+  Provider 失败、写入失败回滚、零业务写入、DTO 白名单、chapterNo 不存在）。
+- 回归：workflow 933 → **947**，全量 2158 → **2172**，八段 E2E **251** 不变；
+  空库 **24 / 33 / 35 / 101**；静态全 0。
+- 两项灵敏度：① 移除持久化前 source refs 复核 → current version 与 source
+  refs 2 条失败；② 去掉 Work / task fence 校验 → 错 fence 与非 `chapter.draft`
+  2 条失败；均还原后 14/14。
+- 未做：Writer / 正文生成 / Reviser、Coordinator / ToolWorkflow / Runtime /
+  API / UI、Chapter / Work 自动创建、Entity / WorkSetting / Story Bible 写回、
+  migration、推送远端。

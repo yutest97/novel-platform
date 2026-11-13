@@ -1593,3 +1593,18 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-548 | 前章摘要 / 纯调用 / 安全 DTO | 前章摘要只取同一 Work、`chapter_no` 更小、`status='finalized'` 且 `source_version_id` 等于该章最新 `chapter_versions.version_no` 的摘要，按 chapter_no 倒序取最多 20 条后反转为时间线升序；未来章 / 未定稿 / 旧 formal revision / 跨 Work 摘要不进入。成功 DTO 恰为 `contract` / `runId` / `chapterNo` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo` / `provider` / `model` / `usage`，不含 requestText / prompt / raw response / Key / Cookie / lease / 正文；输入引用与 DB 当前 revision 完全一致；Provider 失败 / 超时原样传播；成功与失败均不写 ChapterContract / Chapter / ChapterVersion / Entity / WorkSetting，也不改 run | 同上 |
 | AT-WF-549 | 回归与灵敏度 | workflow 916 → **933**、全量 2141 → **2158**（15 / 10 / 95 / 132 / 933 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration、无新 API / UI / Runtime / 持久化合同；format / lint / typecheck / build / whitespace exit 0。灵敏度：① 去掉 Story Bible current version / source refs 校验 → source mismatch 与 current version 2 条失败；② 放宽前章摘要为同 Work 全部章节 → 摘要过滤 1 条失败；均还原后 17/17 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-550 | C1-C-C 本地复审通过 | Codex 独立复跑 17 条真实 PostgreSQL、全量 **2158**（15 / 10 / 95 / 132 / 933 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check；format 首次命中运行中 PostgreSQL 数据目录瞬时 ENOENT，原样重跑通过。独立灵敏度：移除七类 source refs 的 run / author / type / status / current revision 校验 → source mismatch 用例失败；前章摘要仅按 `work_id` → 摘要过滤用例混入未来章、未定稿与旧 revision 并失败；恢复后 17/17。下一步只拆出 C1-C-D Composer 合同持久化 | 同上 + 全量 / E2E 日志 |
+
+## 68. C1-C-D Composer 合同持久化
+
+> 对应 `docs/tasks/C1-C-D-composer-contract-persistence.md`。
+> 只把 C1-C-C 生成的 Composer 合同写入现有 `chapter_contracts`：Provider 返回后
+> 在 Work 写锁事务内重验 task fence、completed bound run、Chapter Outline /
+> Story Bible 引用与七类 approved 当前 revision，再复用现有
+> `freezeChapterContract` 等价逻辑落库；不生成正文、不接 HTTP / UI / Writer /
+> Runtime，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-551 | fence / 引用复议 | `fence` 必须来自现有 `chapter.draft` task；写锁事务内 `assertTaskFence` 验证 task / work / chapter / worker，另验 author、chapterNo、task 类型；Composer 返回后重新读取 completed bound run、binding、Chapter Outline、Story Bible header / `current_version` / nodes 与七类 approved 当前 revision，并与 Composer 返回引用逐项比较；work / chapter / author / chapterNo 不一致、非 `chapter.draft`、引用变化均拒绝且零写入 | `packages/workflow/test/novel-composer-persistence.test.ts` |
+| AT-WF-552 | 合同版本 / 审计 / 回滚 | 首次写入 `version_no = max + 1`、章节 `planned → outlined`、同事务 `chapter.contract_frozen` 审计；同 task 重试复用合同（不新增行 / 不重复审计）；不同 task 同 chapter 版本 +1；Provider 失败、章节被并发定稿或写合同失败整体回滚，不写合同 / 不写候选 / 不写正式版本 / 不改章节状态 | 同上 |
+| AT-WF-553 | DTO / 回归 / 灵敏度 | DTO 恰为 `contractId` / `chapterId` / `taskId` / `contractVersionNo` / `goal` / `targetWords` / `sceneCount` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo`，不含 prompt / raw / Key / Cookie / lease / 正文；成功不写 ChapterCandidate / ChapterVersion / Entity / WorkSetting。workflow 933 → **947**、全量 2158 → **2172**（15 / 10 / 95 / 132 / 947 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration、无新 API / UI / Runtime。灵敏度：① 移除持久化前 source refs 复核 → current version / source refs 2 条失败；② 去掉 Work / task fence 校验 → 错 fence 与非 `chapter.draft` 2 条失败；均还原后 14/14 | 同上 + 全量 / 静态 / E2E 日志 |

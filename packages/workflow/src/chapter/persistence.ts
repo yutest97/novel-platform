@@ -245,62 +245,75 @@ export async function freezeChapterContract(input: {
   const { db, fence, plan } = input;
   return runWorkWrite(db, fence.workId, async (tx) => {
     await assertTaskFence(tx, fence);
-
-    const existing = await tx.chapterContract.findUnique({
-      where: { generationTaskId: fence.taskId },
-    });
-    if (existing !== null) {
-      if (existing.chapterId !== fence.chapterId || existing.workId !== fence.workId) {
-        throw new NonRetryableTaskError('WORKFLOW_INTERNAL_ERROR', '章节合同归属不一致');
-      }
-      // 崩溃恢复场景：合同已提交但章节状态可能还没补上（正常路径同事务，不会发生）。
-      await ensureChapterStatus(tx, fence, 'outlined', ['planned', 'outlined']);
-      return toFrozenContract(existing);
-    }
-
-    const aggregate = await tx.chapterContract.aggregate({
-      where: { chapterId: fence.chapterId },
-      _max: { versionNo: true },
-    });
-    const versionNo = (aggregate._max.versionNo ?? 0) + 1;
-
-    const created = await tx.chapterContract.create({
-      data: {
-        workId: fence.workId,
-        chapterId: fence.chapterId,
-        generationTaskId: fence.taskId,
-        versionNo,
-        goal: plan.goal,
-        mustInclude: plan.mustInclude as never,
-        mustNotInclude: plan.mustNotInclude as never,
-        sceneBeats: {
-          version: 1,
-          characters: plan.characters,
-          scenes: plan.scenes,
-        } as never,
-        targetWords: plan.targetWords,
-        status: 'frozen',
-      },
-    });
-
-    await ensureChapterStatus(tx, fence, 'outlined', ['planned', 'outlined']);
-    await writeAuditLog(tx, {
-      action: AUDIT_ACTIONS.CHAPTER_CONTRACT_FROZEN,
-      actorId: fence.authorId,
-      targetType: 'chapter',
-      targetId: fence.chapterId,
-      detail: {
-        workId: fence.workId,
-        chapterId: fence.chapterId,
-        taskId: fence.taskId,
-        contractId: created.id,
-        versionNo,
-        targetWords: plan.targetWords,
-        sceneCount: plan.scenes.length,
-      },
-    });
-    return toFrozenContract(created);
+    return freezeChapterContractInTransaction(tx, fence, plan);
   });
+}
+
+/**
+ * 在**已持有 Work 写锁且已通过 `assertTaskFence`** 的事务内冻结合同。
+ *
+ * 供需要在同一写锁事务内先复核外部引用、再落库的调用方复用；
+ * 不自行取锁、不重复 fence，也不改变审计 / 版本分配规则。
+ */
+export async function freezeChapterContractInTransaction(
+  tx: Prisma.TransactionClient,
+  fence: TaskFence,
+  plan: PlannerOutput,
+): Promise<FrozenContract> {
+  const existing = await tx.chapterContract.findUnique({
+    where: { generationTaskId: fence.taskId },
+  });
+  if (existing !== null) {
+    if (existing.chapterId !== fence.chapterId || existing.workId !== fence.workId) {
+      throw new NonRetryableTaskError('WORKFLOW_INTERNAL_ERROR', '章节合同归属不一致');
+    }
+    // 崩溃恢复场景：合同已提交但章节状态可能还没补上（正常路径同事务，不会发生）。
+    await ensureChapterStatus(tx, fence, 'outlined', ['planned', 'outlined']);
+    return toFrozenContract(existing);
+  }
+
+  const aggregate = await tx.chapterContract.aggregate({
+    where: { chapterId: fence.chapterId },
+    _max: { versionNo: true },
+  });
+  const versionNo = (aggregate._max.versionNo ?? 0) + 1;
+
+  const created = await tx.chapterContract.create({
+    data: {
+      workId: fence.workId,
+      chapterId: fence.chapterId,
+      generationTaskId: fence.taskId,
+      versionNo,
+      goal: plan.goal,
+      mustInclude: plan.mustInclude as never,
+      mustNotInclude: plan.mustNotInclude as never,
+      sceneBeats: {
+        version: 1,
+        characters: plan.characters,
+        scenes: plan.scenes,
+      } as never,
+      targetWords: plan.targetWords,
+      status: 'frozen',
+    },
+  });
+
+  await ensureChapterStatus(tx, fence, 'outlined', ['planned', 'outlined']);
+  await writeAuditLog(tx, {
+    action: AUDIT_ACTIONS.CHAPTER_CONTRACT_FROZEN,
+    actorId: fence.authorId,
+    targetType: 'chapter',
+    targetId: fence.chapterId,
+    detail: {
+      workId: fence.workId,
+      chapterId: fence.chapterId,
+      taskId: fence.taskId,
+      contractId: created.id,
+      versionNo,
+      targetWords: plan.targetWords,
+      sceneCount: plan.scenes.length,
+    },
+  });
+  return toFrozenContract(created);
 }
 
 /** Writer 开始：章节进入 `drafting`（与审计同事务）。 */

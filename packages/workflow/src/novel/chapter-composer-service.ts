@@ -88,12 +88,22 @@ interface PriorSummaryRow {
   readonly summary: string;
 }
 
-interface AssembledInput {
-  readonly input: NovelChapterComposerInput;
+/**
+ * 只读装配结果（供 Composer 调用与持久化前复核共用）。
+ *
+ * 只含服务端从数据库读出的结构化数据；不携带 prompt / Key / lease。
+ */
+export interface ComposerSources {
+  readonly workId: string;
+  readonly requestText: string;
+  readonly chapterNo: number;
   readonly chapterOutlineArtifactId: string;
   readonly chapterOutlineRevisionNo: number;
+  readonly chapterOutlineContent: NovelChapterOutlineOutput;
   readonly storyBibleId: string;
   readonly storyBibleVersionNo: number;
+  readonly nodes: readonly NovelComposerStoryBibleNode[];
+  readonly priorChapterSummaries: readonly string[];
 }
 
 function dependencyInvalid(): AuthError {
@@ -231,250 +241,236 @@ async function loadPriorSummaries(
 }
 
 /**
- * 在 RepeatableRead 快照内完成全部 DB 门禁与输入装配。
+ * 在调用方事务内完成全部 Composer DB 门禁与只读装配。
  *
- * 任何失败都在 Provider 调用前抛出稳定 404 / 409；事务只读，不产生半成品。
+ * - 供 `composeNovelChapterContract` 在 RepeatableRead 快照内使用；
+ * - 也供持久化服务在 Work 写锁事务内科复核对引用与七类 approved current revision；
+ * - 只读，不产生任何写入。
  */
-async function assembleComposerInput(
-  db: PrismaClient,
+export async function loadComposerSources(
+  tx: Prisma.TransactionClient,
   params: {
     readonly authorId: string;
     readonly runId: string;
     readonly chapterNo: number;
-    readonly authorFocus: string | null;
-    readonly style: ChapterStyle;
-    readonly targetWords: number;
   },
-): Promise<AssembledInput> {
-  const { authorId, runId, chapterNo, authorFocus, style, targetWords } = params;
+): Promise<ComposerSources> {
+  const { authorId, runId, chapterNo } = params;
 
-  return db.$transaction(
-    async (tx) => {
-      const run = await tx.novelRun.findFirst({
-        where: { id: runId, authorId },
-        select: { id: true, status: true, requestText: true },
-      });
-      if (run === null) {
-        throw new AuthError('NOVEL_RUN_NOT_FOUND');
-      }
-      if (run.status !== COMPLETED_RUN_STATUS) {
-        throw new AuthError('NOVEL_RUN_INVALID_STATE');
-      }
+  const run = await tx.novelRun.findFirst({
+    where: { id: runId, authorId },
+    select: { id: true, status: true, requestText: true },
+  });
+  if (run === null) {
+    throw new AuthError('NOVEL_RUN_NOT_FOUND');
+  }
+  if (run.status !== COMPLETED_RUN_STATUS) {
+    throw new AuthError('NOVEL_RUN_INVALID_STATE');
+  }
 
-      const binding = await tx.novelRunWorkBinding.findUnique({
-        where: { runId },
-        select: {
-          id: true,
-          runId: true,
-          authorId: true,
-          workId: true,
-          chapterOutlineArtifactId: true,
-          chapterOutlineRevisionNo: true,
-        },
-      });
-      if (binding === null || binding.authorId !== authorId) {
-        throw new AuthError('NOVEL_RUN_WORK_BINDING_NOT_FOUND');
-      }
-
-      // 绑定引用的 Chapter Outline 必须仍是 approved 当前 revision。
-      const outlineArtifact = await tx.novelArtifact.findFirst({
-        where: {
-          id: binding.chapterOutlineArtifactId,
-          runId,
-          authorId,
-          artifactType: CHAPTER_OUTLINE_ARTIFACT_TYPE,
-        },
-        select: { id: true, status: true, currentRevision: true },
-      });
-      if (outlineArtifact === null) {
-        throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
-      }
-      if (
-        outlineArtifact.status !== APPROVED_STATUS ||
-        outlineArtifact.currentRevision !== binding.chapterOutlineRevisionNo
-      ) {
-        throw new AuthError('NOVEL_ARTIFACT_DECISION_STALE');
-      }
-
-      const outlineRevision = await tx.novelArtifactRevision.findUnique({
-        where: {
-          artifactId_revisionNo: {
-            artifactId: outlineArtifact.id,
-            revisionNo: binding.chapterOutlineRevisionNo,
-          },
-        },
-        select: { revisionNo: true, schemaVersion: true, sourceAgent: true, content: true },
-      });
-      if (
-        outlineRevision === null ||
-        outlineRevision.schemaVersion !== NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION ||
-        outlineRevision.sourceAgent !== NOVEL_CHAPTER_OUTLINE_AGENT.name
-      ) {
-        throw new AuthError('NOVEL_ARTIFACT_DECISION_STALE');
-      }
-      if (validateJson(NOVEL_CHAPTER_OUTLINE_OUTPUT_SCHEMA, outlineRevision.content).length > 0) {
-        throw new AuthError('NOVEL_ARTIFACT_DECISION_STALE');
-      }
-      const outlineContent = outlineRevision.content as unknown as NovelChapterOutlineOutput;
-
-      // Work 必须有 Story Bible，且 header 的 work / binding / author 与 run 一致。
-      const header = await tx.storyBible.findUnique({
-        where: { workId: binding.workId },
-        select: {
-          id: true,
-          authorId: true,
-          workId: true,
-          bindingId: true,
-          currentVersion: true,
-        },
-      });
-      if (
-        header === null ||
-        header.authorId !== authorId ||
-        header.workId !== binding.workId ||
-        header.bindingId !== binding.id
-      ) {
-        throw dependencyInvalid();
-      }
-
-      const version = await tx.storyBibleVersion.findUnique({
-        where: {
-          storyBibleId_versionNo: {
-            storyBibleId: header.id,
-            versionNo: header.currentVersion,
-          },
-        },
-        select: {
-          versionNo: true,
-          conceptArtifactId: true,
-          conceptRevisionNo: true,
-          worldArtifactId: true,
-          worldRevisionNo: true,
-          charactersArtifactId: true,
-          charactersRevisionNo: true,
-          plotArtifactId: true,
-          plotRevisionNo: true,
-          masterOutlineArtifactId: true,
-          masterOutlineRevisionNo: true,
-          volumeOutlineArtifactId: true,
-          volumeOutlineRevisionNo: true,
-          chapterOutlineArtifactId: true,
-          chapterOutlineRevisionNo: true,
-        },
-      });
-      if (version === null) {
-        throw dependencyInvalid();
-      }
-
-      // current_version 必须是该 Story Bible 的最新版本；不回退旧版本装配。
-      const latest = await tx.storyBibleVersion.aggregate({
-        where: { storyBibleId: header.id },
-        _max: { versionNo: true },
-      });
-      if (latest._max.versionNo === null || latest._max.versionNo !== header.currentVersion) {
-        throw dependencyInvalid();
-      }
-
-      const sourceRefs: Record<SourceKey, { artifactId: string; revisionNo: number }> = {
-        concept: { artifactId: version.conceptArtifactId, revisionNo: version.conceptRevisionNo },
-        world: { artifactId: version.worldArtifactId, revisionNo: version.worldRevisionNo },
-        characters: {
-          artifactId: version.charactersArtifactId,
-          revisionNo: version.charactersRevisionNo,
-        },
-        plot: { artifactId: version.plotArtifactId, revisionNo: version.plotRevisionNo },
-        master_outline: {
-          artifactId: version.masterOutlineArtifactId,
-          revisionNo: version.masterOutlineRevisionNo,
-        },
-        volume_outline: {
-          artifactId: version.volumeOutlineArtifactId,
-          revisionNo: version.volumeOutlineRevisionNo,
-        },
-        chapter_outline: {
-          artifactId: version.chapterOutlineArtifactId,
-          revisionNo: version.chapterOutlineRevisionNo,
-        },
-      };
-
-      // 七类 source refs 必须仍指向同一 run / author 的 approved 当前 revision。
-      const artifacts = await tx.novelArtifact.findMany({
-        where: { id: { in: SOURCE_KEYS.map((key) => sourceRefs[key].artifactId) } },
-        select: {
-          id: true,
-          runId: true,
-          authorId: true,
-          artifactType: true,
-          status: true,
-          currentRevision: true,
-        },
-      });
-      const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
-      for (const key of SOURCE_KEYS) {
-        const ref = sourceRefs[key];
-        const artifact = byId.get(ref.artifactId);
-        if (
-          artifact === undefined ||
-          artifact.runId !== runId ||
-          artifact.authorId !== authorId ||
-          artifact.artifactType !== key ||
-          artifact.status !== APPROVED_STATUS ||
-          artifact.currentRevision !== ref.revisionNo
-        ) {
-          throw dependencyInvalid();
-        }
-      }
-
-      // 装配的 outline 必须与 Story Bible 记录的 outline 完全一致。
-      const storyOutline = sourceRefs.chapter_outline;
-      if (
-        storyOutline.artifactId !== outlineArtifact.id ||
-        storyOutline.revisionNo !== outlineRevision.revisionNo
-      ) {
-        throw dependencyInvalid();
-      }
-
-      const nodeRows = await tx.storyBibleNode.findMany({
-        where: { storyBibleId: header.id, versionNo: header.currentVersion },
-        select: { nodeType: true, nodeKey: true, ordinal: true, title: true, body: true },
-        orderBy: [{ nodeType: 'asc' }, { ordinal: 'asc' }, { nodeKey: 'asc' }],
-      });
-      if (nodeRows.length === 0) {
-        throw dependencyInvalid();
-      }
-      const nodes: NovelComposerStoryBibleNode[] = nodeRows.map((row) => ({
-        nodeType: assertNodeType(row.nodeType),
-        nodeKey: row.nodeKey,
-        ordinal: row.ordinal,
-        title: row.title,
-        body: row.body,
-      }));
-
-      const priorChapterSummaries = await loadPriorSummaries(tx, binding.workId, chapterNo);
-
-      return {
-        input: {
-          requestText: run.requestText,
-          authorFocus,
-          chapterNo,
-          chapterOutline: {
-            artifactId: outlineArtifact.id,
-            revisionNo: outlineRevision.revisionNo,
-            content: outlineContent,
-          },
-          storyBible: { versionNo: version.versionNo, nodes },
-          priorChapterSummaries,
-          style,
-          targetWords,
-        },
-        chapterOutlineArtifactId: outlineArtifact.id,
-        chapterOutlineRevisionNo: outlineRevision.revisionNo,
-        storyBibleId: header.id,
-        storyBibleVersionNo: version.versionNo,
-      };
+  const binding = await tx.novelRunWorkBinding.findUnique({
+    where: { runId },
+    select: {
+      id: true,
+      runId: true,
+      authorId: true,
+      workId: true,
+      chapterOutlineArtifactId: true,
+      chapterOutlineRevisionNo: true,
     },
-    { isolationLevel: 'RepeatableRead' },
-  );
+  });
+  if (binding === null || binding.authorId !== authorId) {
+    throw new AuthError('NOVEL_RUN_WORK_BINDING_NOT_FOUND');
+  }
+
+  // 绑定引用的 Chapter Outline 必须仍是 approved 当前 revision。
+  const outlineArtifact = await tx.novelArtifact.findFirst({
+    where: {
+      id: binding.chapterOutlineArtifactId,
+      runId,
+      authorId,
+      artifactType: CHAPTER_OUTLINE_ARTIFACT_TYPE,
+    },
+    select: { id: true, status: true, currentRevision: true },
+  });
+  if (outlineArtifact === null) {
+    throw new AuthError('NOVEL_ARTIFACT_NOT_FOUND');
+  }
+  if (
+    outlineArtifact.status !== APPROVED_STATUS ||
+    outlineArtifact.currentRevision !== binding.chapterOutlineRevisionNo
+  ) {
+    throw new AuthError('NOVEL_ARTIFACT_DECISION_STALE');
+  }
+
+  const outlineRevision = await tx.novelArtifactRevision.findUnique({
+    where: {
+      artifactId_revisionNo: {
+        artifactId: outlineArtifact.id,
+        revisionNo: binding.chapterOutlineRevisionNo,
+      },
+    },
+    select: { revisionNo: true, schemaVersion: true, sourceAgent: true, content: true },
+  });
+  if (
+    outlineRevision === null ||
+    outlineRevision.schemaVersion !== NOVEL_CHAPTER_OUTLINE_SCHEMA_VERSION ||
+    outlineRevision.sourceAgent !== NOVEL_CHAPTER_OUTLINE_AGENT.name
+  ) {
+    throw new AuthError('NOVEL_ARTIFACT_DECISION_STALE');
+  }
+  if (validateJson(NOVEL_CHAPTER_OUTLINE_OUTPUT_SCHEMA, outlineRevision.content).length > 0) {
+    throw new AuthError('NOVEL_ARTIFACT_DECISION_STALE');
+  }
+  const outlineContent = outlineRevision.content as unknown as NovelChapterOutlineOutput;
+
+  // Work 必须有 Story Bible，且 header 的 work / binding / author 与 run 一致。
+  const header = await tx.storyBible.findUnique({
+    where: { workId: binding.workId },
+    select: {
+      id: true,
+      authorId: true,
+      workId: true,
+      bindingId: true,
+      currentVersion: true,
+    },
+  });
+  if (
+    header === null ||
+    header.authorId !== authorId ||
+    header.workId !== binding.workId ||
+    header.bindingId !== binding.id
+  ) {
+    throw dependencyInvalid();
+  }
+
+  const version = await tx.storyBibleVersion.findUnique({
+    where: {
+      storyBibleId_versionNo: {
+        storyBibleId: header.id,
+        versionNo: header.currentVersion,
+      },
+    },
+    select: {
+      versionNo: true,
+      conceptArtifactId: true,
+      conceptRevisionNo: true,
+      worldArtifactId: true,
+      worldRevisionNo: true,
+      charactersArtifactId: true,
+      charactersRevisionNo: true,
+      plotArtifactId: true,
+      plotRevisionNo: true,
+      masterOutlineArtifactId: true,
+      masterOutlineRevisionNo: true,
+      volumeOutlineArtifactId: true,
+      volumeOutlineRevisionNo: true,
+      chapterOutlineArtifactId: true,
+      chapterOutlineRevisionNo: true,
+    },
+  });
+  if (version === null) {
+    throw dependencyInvalid();
+  }
+
+  // current_version 必须是该 Story Bible 的最新版本；不回退旧版本装配。
+  const latest = await tx.storyBibleVersion.aggregate({
+    where: { storyBibleId: header.id },
+    _max: { versionNo: true },
+  });
+  if (latest._max.versionNo === null || latest._max.versionNo !== header.currentVersion) {
+    throw dependencyInvalid();
+  }
+
+  const sourceRefs: Record<SourceKey, { artifactId: string; revisionNo: number }> = {
+    concept: { artifactId: version.conceptArtifactId, revisionNo: version.conceptRevisionNo },
+    world: { artifactId: version.worldArtifactId, revisionNo: version.worldRevisionNo },
+    characters: {
+      artifactId: version.charactersArtifactId,
+      revisionNo: version.charactersRevisionNo,
+    },
+    plot: { artifactId: version.plotArtifactId, revisionNo: version.plotRevisionNo },
+    master_outline: {
+      artifactId: version.masterOutlineArtifactId,
+      revisionNo: version.masterOutlineRevisionNo,
+    },
+    volume_outline: {
+      artifactId: version.volumeOutlineArtifactId,
+      revisionNo: version.volumeOutlineRevisionNo,
+    },
+    chapter_outline: {
+      artifactId: version.chapterOutlineArtifactId,
+      revisionNo: version.chapterOutlineRevisionNo,
+    },
+  };
+
+  // 七类 source refs 必须仍指向同一 run / author 的 approved 当前 revision。
+  const artifacts = await tx.novelArtifact.findMany({
+    where: { id: { in: SOURCE_KEYS.map((key) => sourceRefs[key].artifactId) } },
+    select: {
+      id: true,
+      runId: true,
+      authorId: true,
+      artifactType: true,
+      status: true,
+      currentRevision: true,
+    },
+  });
+  const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
+  for (const key of SOURCE_KEYS) {
+    const ref = sourceRefs[key];
+    const artifact = byId.get(ref.artifactId);
+    if (
+      artifact === undefined ||
+      artifact.runId !== runId ||
+      artifact.authorId !== authorId ||
+      artifact.artifactType !== key ||
+      artifact.status !== APPROVED_STATUS ||
+      artifact.currentRevision !== ref.revisionNo
+    ) {
+      throw dependencyInvalid();
+    }
+  }
+
+  // 装配的 outline 必须与 Story Bible 记录的 outline 完全一致。
+  const storyOutline = sourceRefs.chapter_outline;
+  if (
+    storyOutline.artifactId !== outlineArtifact.id ||
+    storyOutline.revisionNo !== outlineRevision.revisionNo
+  ) {
+    throw dependencyInvalid();
+  }
+
+  const nodeRows = await tx.storyBibleNode.findMany({
+    where: { storyBibleId: header.id, versionNo: header.currentVersion },
+    select: { nodeType: true, nodeKey: true, ordinal: true, title: true, body: true },
+    orderBy: [{ nodeType: 'asc' }, { ordinal: 'asc' }, { nodeKey: 'asc' }],
+  });
+  if (nodeRows.length === 0) {
+    throw dependencyInvalid();
+  }
+  const nodes: NovelComposerStoryBibleNode[] = nodeRows.map((row) => ({
+    nodeType: assertNodeType(row.nodeType),
+    nodeKey: row.nodeKey,
+    ordinal: row.ordinal,
+    title: row.title,
+    body: row.body,
+  }));
+
+  const priorChapterSummaries = await loadPriorSummaries(tx, binding.workId, chapterNo);
+
+  return {
+    workId: binding.workId,
+    requestText: run.requestText,
+    chapterNo,
+    chapterOutlineArtifactId: outlineArtifact.id,
+    chapterOutlineRevisionNo: outlineRevision.revisionNo,
+    chapterOutlineContent: outlineContent,
+    storyBibleId: header.id,
+    storyBibleVersionNo: version.versionNo,
+    nodes,
+    priorChapterSummaries,
+  };
 }
 
 /**
@@ -493,16 +489,27 @@ export async function composeNovelChapterContract(
   const targetWords = normalizeTargetWords(input.targetWords);
   assertProvider(input.provider);
 
-  const assembled = await assembleComposerInput(db, {
-    authorId: input.authorId,
-    runId,
-    chapterNo,
+  const sources = await db.$transaction(
+    (tx) => loadComposerSources(tx, { authorId: input.authorId, runId, chapterNo }),
+    { isolationLevel: 'RepeatableRead' },
+  );
+
+  const composerInput: NovelChapterComposerInput = {
+    requestText: sources.requestText,
     authorFocus,
+    chapterNo,
+    chapterOutline: {
+      artifactId: sources.chapterOutlineArtifactId,
+      revisionNo: sources.chapterOutlineRevisionNo,
+      content: sources.chapterOutlineContent,
+    },
+    storyBible: { versionNo: sources.storyBibleVersionNo, nodes: sources.nodes },
+    priorChapterSummaries: sources.priorChapterSummaries,
     style,
     targetWords,
-  });
+  };
 
-  const result = await runNovelChapterComposer(new AgentRunner(input.provider), assembled.input, {
+  const result = await runNovelChapterComposer(new AgentRunner(input.provider), composerInput, {
     temperature: 0,
   });
 
@@ -510,10 +517,10 @@ export async function composeNovelChapterContract(
     contract: result.output,
     runId,
     chapterNo,
-    chapterOutlineArtifactId: assembled.chapterOutlineArtifactId,
-    chapterOutlineRevisionNo: assembled.chapterOutlineRevisionNo,
-    storyBibleId: assembled.storyBibleId,
-    storyBibleVersionNo: assembled.storyBibleVersionNo,
+    chapterOutlineArtifactId: sources.chapterOutlineArtifactId,
+    chapterOutlineRevisionNo: sources.chapterOutlineRevisionNo,
+    storyBibleId: sources.storyBibleId,
+    storyBibleVersionNo: sources.storyBibleVersionNo,
     provider: result.provider,
     model: result.model,
     usage: result.usage,
