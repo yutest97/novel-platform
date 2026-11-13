@@ -5019,3 +5019,24 @@ scene / foreshadowing / question`。
   **24 / 33 / 35 / 101**，lint / typecheck / build / whitespace check 通过；
   format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。两项灵敏度分别准确失败
   1 条，恢复后 15/15。
+
+**C1-B-D-D-D-D Work 绑定初始化 E2E（本地实现，待复审）**
+
+- 新增 `apps/web/e2e/novel-binding-fixture.ts`：Work 由作者经正式
+  `POST /api/works` 创建；七类 approved 当前 revision 全部走 `@novel/workflow`
+  正式服务（mock provider，不放宽约束）；run 全程持锁（running + lease）避免
+  Worker 抢占；可选一次性绑定 + Story Bible v1 投影；不写正文 / Entity /
+  WorkSetting，不触碰其它 Work，不新增生产测试后门；
+- 新增 `apps/web/e2e/novel-binding-flow.spec.ts` **10 条** `@binding`：
+  未绑定选择器且无红色 404、真实初始化摘要（Work / artifact 短 id / revision /
+  时间 / 入口可打开 v1）、同一 tick 双击只发 1 次真实 POST、预绑定直接显示摘要、
+  未完成只显示等待且 binding / Work 请求 0 次、Work 列表空与读取失败重试、
+  binding 读取 500 局部错误与重试恢复、初始化 409 固定文案且保留选择、
+  390×844 不撑破、页面 / URL / storage 无 prompt / 正文 / artifact 全 id；
+- 成功主链全部走真实 API / DB；仅错误态用 Playwright route mock；
+- 八段 E2E 241 → **251**（160 / 10 / 12 / 14 / 14 / 17 / 14 / 10），
+  `@binding` 与 `@story-bible-structure` 都在 Worker 停止后执行；
+- 不改生产页面 / client / API / workflow / DB / migration；
+- 灵敏度：临时不渲染 artifact 摘要行 → 仅第 2 条失败；临时移除初始化
+  in-flight 守卫 → 仅第 3 条失败（真实 POST 计数 2）；均还原后 10/10；
+  未发现真实实现缺陷。

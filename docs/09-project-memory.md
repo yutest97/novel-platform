@@ -32,7 +32,7 @@
   C1-B-D-D-D-A 绑定状态只读 API 本地复审通过（web 878 / 全量 2078）；
   C1-B-D-D-D-B 绑定状态严格客户端本地复审通过（web 892 / 全量 2092）；
   C1-B-D-D-D-C Work 绑定初始化 UI 经 REV-01 本地复审通过（web 907 / 全量 2107）；
-  下一步 C1-B-D-D-D-D Work 绑定初始化 E2E；
+  C1-B-D-D-D-D Work 绑定初始化 E2E 本地实现，待复审（八段 E2E 251）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1377,7 +1377,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A / D-D-D-B / D-D-D-C-REV-01 本地复审通过；下一步 D-D-D-D |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A / D-D-D-B / D-D-D-C-REV-01 本地复审通过；D-D-D-D 本地实现待复审 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
 | C1-B-D-C | Story Bible 编辑版本历史 | A–H-C-A REV-01 本地复审通过；结构编辑链完成 |
@@ -1406,7 +1406,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-B | 绑定状态客户端 | 本地复审通过：严格 6 字段 parser、本地 UUID 校验零请求、仅接受 200、401 / 403 / 404 稳定码、可选 signal；14 条 client，web 892 / 全量 2092 |
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
-| C1-B-D-D-D-D | Work 绑定初始化 E2E | 待 Trae：未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 |
+| C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地实现待复审：新增 `novel-binding-fixture.ts`（正式服务造 completed run / 可选绑定 + Story Bible v1）与 10 条 `@binding`；八段 E2E 251；web 907 / 全量 2107 不变 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1645,7 +1645,7 @@ C1-B-D-D-D-C 卡：
 C1-B-D-D-D-C-REV-01 卡：
 `docs/tasks/C1-B-D-D-D-C-REV-01-binding-artifact-identity.md`（本地复审通过）。
 C1-B-D-D-D-D 卡：
-`docs/tasks/C1-B-D-D-D-D-binding-e2e.md`（待 Trae）。
+`docs/tasks/C1-B-D-D-D-D-binding-e2e.md`（本地实现待复审）。
 
 当前下一步：
 
@@ -1786,8 +1786,13 @@ C1-B-D-D-D-D 卡：
   2 条测试并保留原 13 条，共 15 条；web 905 → 907、全量 2105 → 2107；
   Codex 独立重跑定点 15 / 全量 2107 / 七段 E2E 241 / 空库 24 / 33 / 35 / 101
   与 lint / typecheck / build；format 首次命中 PG WAL 瞬时 ENOENT，重跑通过；
-- 下一阶段：`C1-B-D-D-D-D` 只新增 Work 绑定初始化浏览器 E2E；
-  跨父拖拽 / 触摸手势暂不立项；
+- `C1-B-D-D-D-D` 本地实现待复审：新增 `apps/web/e2e/novel-binding-fixture.ts`
+  （正式服务造七类 approved → completed run；可选绑定 + Story Bible v1，run 持锁）
+  与 `apps/web/e2e/novel-binding-flow.spec.ts` 10 条 `@binding`；八段 E2E 241 → **251**；
+  web 907 / 全量 2107 / workflow 882 不变；无 migration，空库 24 / 33 / 35 / 101；
+  灵敏度：删 artifact 摘要行 → 第 2 条失败、移除 in-flight 守卫 → 第 3 条失败（POST 计数 2），
+  均还原；
+- 下一阶段：等待 `C1-B-D-D-D-D` 复审；跨父拖拽 / 触摸手势暂不立项；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
