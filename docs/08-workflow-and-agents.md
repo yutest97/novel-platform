@@ -5020,7 +5020,7 @@ scene / foreshadowing / question`。
   format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。两项灵敏度分别准确失败
   1 条，恢复后 15/15。
 
-**C1-B-D-D-D-D Work 绑定初始化 E2E（本地实现，待复审）**
+**C1-B-D-D-D-D Work 绑定初始化 E2E（本地复审通过）**
 
 - 新增 `apps/web/e2e/novel-binding-fixture.ts`：Work 由作者经正式
   `POST /api/works` 创建；七类 approved 当前 revision 全部走 `@novel/workflow`
@@ -5040,3 +5040,8 @@ scene / foreshadowing / question`。
 - 灵敏度：临时不渲染 artifact 摘要行 → 仅第 2 条失败；临时移除初始化
   in-flight 守卫 → 仅第 3 条失败（真实 POST 计数 2）；均还原后 10/10；
   未发现真实实现缺陷。
+- Codex 在 fresh DB 下独立复跑 admin-flow 19 + `@binding` 10/10，并完成八段
+  生产 E2E **251**、全量 **2107**、空库 **24 / 33 / 35 / 101** 与
+  lint / typecheck / build / whitespace check；format 首次命中 PG WAL 瞬时
+  ENOENT，原样重跑通过。fresh DB 两项灵敏度分别准确命中第 2 / 3 条，
+  恢复后 `@binding` 10/10。
