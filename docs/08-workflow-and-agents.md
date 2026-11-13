@@ -4920,3 +4920,22 @@ scene / foreshadowing / question`。
   **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
   全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；只接受 201 →
   幂等 200 1 条失败；恢复后 16/16。
+
+**C1-B-D-D-D-A 绑定状态只读 API（本地实现，待复审）**
+
+- 新增 `GET /api/novel-runs/:runId/binding`（`apps/web/app/api/novel-runs/[runId]/binding/route.ts`），
+  只读 `readWorkBindingByRun`，身份只取作者会话；
+- 成功 200 只返回 6 字段：`bindingId` / `runId` / `workId` /
+  `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `boundAt`；
+  `boundAt` 统一 `toISOString()`，不返回 `authorId` / `deduplicated` / prompt /
+  provider / model / 租约 / stateSummary / 候选内容 / 正文或数据库细节；
+- 权限与 404：未登录 401、管理员 403；run 不存在、无 binding、跨作者、
+  畸形 runId 一律 404 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`（畸形在路由层归一，
+  不下降到 400 / 500），错误体只有 `error`；
+- 只读零写入：不写 audit / 日志 / Story Bible / Entity / WorkSetting / Chapter；
+  `authJson` 统一带 `Cache-Control: no-store`；不要求 Origin 拦截、不接受
+  query / body 参数；
+- 不改 workflow 服务、DB / migration，不新增 client / UI / 浏览器 E2E；
+- 测试：`apps/web/test/novel-binding-read-api.test.ts`（10 条，覆盖 6 字段与库
+  一致、敏感字段不出现、401 / 403、随机 / 畸形 / 跨作者 / 无 binding 统一 404、
+  读取前后计数与状态不变、成功与 404 的 no-store）。

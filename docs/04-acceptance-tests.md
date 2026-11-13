@@ -1493,3 +1493,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-516 | 成功解析与幂等 | 201 与 200 都返回恰好 6 字段 DTO；未知 / 缺失字段、数组 / null / 非 object、非 UUID、非 boolean、`versionNo≠1`、`nodeCount` 非正整数一律 `INTERNAL_ERROR` 且保留 HTTP 状态；200 / 201 之外的 2xx 不按成功解析；畸形成功响应不回显正文 | 同上 |
 | AT-WF-517 | 错误映射与回归 | 401 / 403 / 404（run / Work）/ 409（未完成、缺依赖、改绑、Work 复用、并发、投影来源非法）稳定码原样保留；未知错误码与畸形错误体收敛 `INTERNAL_ERROR`；web 852 → **868**、全量 2052 → **2068**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① parser 忽略未知字段 → 2 条失败；② 临时只接受 201 → 幂等 200 1 条失败；均还原后 16/16 | 全量 / E2E 日志 |
 | AT-WF-518 | D-D-C 本地复审通过 | Codex 独立重跑定点 16/16、全量 **2068**（15 / 10 / 95 / 132 / 882 / 868 / 66）、七段 E2E **241**（160 / 10 / 12 / 14 / 14 / 17 / 14）、空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build / whitespace check 全部 exit 0。灵敏度复测：忽略未知字段 → 2 条失败；只接受 201 → 幂等 200 1 条失败，恢复后 16/16。全量首跑命中既有 World runtime 夹具的旧数据库状态，重建空库与迁移后 2068 全绿；未发现本次客户端实现缺陷 | 同上 |
+
+## 61. C1-B-D-D-D-A 绑定状态只读 API
+
+> 对应 `docs/07` C1-B-D-D-D-A 与任务卡
+> `docs/tasks/C1-B-D-D-D-A-binding-read-api.md`。
+> 只新增 `GET /api/novel-runs/:runId/binding`；**不改** workflow 服务、数据库或
+> 正式设定写回，不新增 client / UI / 浏览器 E2E。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-519 | 6 字段只读 DTO | 200 只返回 `bindingId` / `runId` / `workId` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `boundAt`，值与库一致；`boundAt` 为可解析时间戳、revision 为正整数；不出现 authorId / deduplicated / prompt / provider / model / 租约 / 正文；`Cache-Control: no-store` | `apps/web/test/novel-binding-read-api.test.ts` |
+| AT-WF-520 | 权限与统一 404 | 未登录 401；管理员 403；随机 runId、畸形 runId、跨作者 run、合法 run 无 binding 一律 404 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`，错误体只有 `error` | 同上 |
+| AT-WF-521 | 零写入与回归 | 读取前后 binding / artifact / revision / decision / run / Story Bible / audit 计数与状态不变；web 868 → **878**、全量 2068 → **2078**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① 去掉按 run 读取的 `authorId` 过滤（重建 workflow 后生效）→ 跨作者用例 1 条失败；② 响应临时加 `authorId` → 6 字段与白名单 2 条失败；均还原后 10/10 | 全量 / E2E 日志 |
