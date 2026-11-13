@@ -5181,3 +5181,46 @@ scene / foreshadowing / question`。
   E2E **251**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build /
   whitespace check；format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。
   恢复「地点 N」标题时 2 条失败，body 改序号时 1 条失败，恢复后 37/37。
+
+**C1-C-C Composer DB 输入装配与纯调用（本地实现，待复审）**
+
+- 实现位置：`packages/workflow/src/novel/chapter-composer-service.ts`，
+  测试 `packages/workflow/test/novel-composer-service.test.ts`；
+  **无 migration、无 API / UI / Runtime / 持久化合同变更。**
+- 入口：`composeNovelChapterContract(db, { authorId, runId, chapterNo,
+  authorFocus, style, targetWords, provider })`；返回白名单
+  `contract / runId / chapterNo / chapterOutlineArtifactId /
+  chapterOutlineRevisionNo / storyBibleId / storyBibleVersionNo / provider /
+  model / usage`，不含 prompt / raw response / Key / Cookie / lease / 正文。
+- DB 门禁（全部在 Provider 调用前，RepeatableRead 只读快照）：
+  run 属于作者且 completed → 正式一次性 Work binding → binding 的
+  Chapter Outline artifact / revision 仍是 approved 当前 revision，schema /
+  source agent 正确且内容通过输出 Schema → Work 的 Story Bible header
+  work / binding / author 与 run 一致 → `current_version` 是该 Story Bible
+  最新版本 → 七类 source refs 仍指向同一 run / author 的 approved 当前
+  revision → nodes 按 `node_type / ordinal / node_key` 映射为 Composer 五字段。
+- 前章摘要：与 `chapter/review.ts` 完全同规则——同一 Work、chapter_no 更小、
+  `finalized`、摘要 `source_version_id` 等于该章最新 `chapter_versions`；
+  按 chapter_no 倒序取最多 20 条后反转为升序。未来章 / 未定稿 / 旧 formal
+  revision / 跨 Work 摘要不会进入。
+- 调用：只调用现有 `runNovelChapterComposer` / 正式 Provider，`temperature: 0`；
+  Provider 失败或超时原样传播。事务只读，成功与失败都不写
+  ChapterContract / Chapter / ChapterVersion / Entity / WorkSetting，也不改 run。
+- 错误语义：畸形 / 他人 run 统一 `NOVEL_RUN_NOT_FOUND`；非 completed
+  `NOVEL_RUN_INVALID_STATE`；无绑定 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`；
+  outline 不存在 `NOVEL_ARTIFACT_NOT_FOUND`；outline 非 approved / 旧 revision /
+  schema / source agent 不符 `NOVEL_ARTIFACT_DECISION_STALE`；Story Bible
+  缺失 / header 不符 / current version 非最新 / source 变化 / nodes 为空
+  `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`。chapterNo 缺失 / 重复仍由 Composer
+  `AGENT_INPUT_INVALID` 拦截，Provider 0 次。
+- 测试：新增 17 条真实 PostgreSQL（成功合同与引用、可读 location、chapterNo
+  缺失 / 重复、未完成 / 未绑定、Story Bible 缺失 / source 变化 / current
+  version 非最新、outline 非 approved / 旧 revision、摘要过滤、Provider 失败、
+  零业务写入、DTO 白名单、跨作者 404、畸形输入）。
+- 回归：workflow 916 → **933**，全量 2141 → **2158**，八段 E2E **251** 不变；
+  空库 **24 / 33 / 35 / 101**；静态全 0。
+- 两项灵敏度：① 去掉 Story Bible current version / source refs 校验 →
+  source mismatch 与 current version 2 条失败；② 放宽前章摘要为同 Work
+  全部章节 → 摘要过滤 1 条失败；均还原后 17/17。
+- 未做：ChapterContract 持久化、Runtime / ToolWorkflow / API / UI、Writer /
+  Reviser / 正文生成、Entity / WorkSetting / Chapter 写回、migration、推送远端。

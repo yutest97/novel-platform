@@ -779,6 +779,12 @@ export {
 } from './novel/chapter-composer-mock.js';
 
 export {
+  composeNovelChapterContract,
+  type ComposeNovelChapterContractInput,
+  type ComposeNovelChapterContractResult,
+} from './novel/chapter-composer-service.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHAPTER_OUTLINE,
   commitChapterOutlineApproval,
   commitChapterOutlineCandidate,

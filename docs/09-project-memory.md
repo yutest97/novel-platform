@@ -36,7 +36,9 @@
   C1-C-A Composer Agent 契约经 REV-01 本地复审通过；
   C1-C-B Story Bible 可读地点标题本地复审通过
   （workflow 916 / 全量 2141）；
-  下一步 C1-C-C 装配 Composer 的 DB 输入；
+  C1-C-C Composer DB 输入装配与纯调用实现完成、待本地复审
+  （workflow 933 / 全量 2158）；
+  下一步 C1-D 之前先复审 C1-C-C
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1411,11 +1413,11 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-B 本地复审通过；下一步 C1-C-C Composer DB 输入装配 |
+| C1-C | 正文生产闭环 | C1-C-C 实现完成、待本地复审；下一步复审 Composer DB 输入装配 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
-| C1-C-C | Composer DB 输入装配与纯调用 | 待 Trae：完成 run / approved 链 / Story Bible / 前章摘要装配并调用 Composer，不持久化合同 |
+| C1-C-C | Composer DB 输入装配与纯调用 | 实现完成、待本地复审：RepeatableRead 只读装配 + 全部门禁先于 Provider；17 条真实 PostgreSQL；workflow 933 / 全量 2158 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1661,7 +1663,7 @@ C1-C-A-REV-01 卡：
 C1-C-B 卡：
 `docs/tasks/C1-C-B-readable-location-titles.md`（本地复审通过）。
 C1-C-C 卡：
-`docs/tasks/C1-C-C-composer-input-service.md`（待 Trae）。
+`docs/tasks/C1-C-C-composer-input-service.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -1809,8 +1811,18 @@ C1-C-C 卡：
   灵敏度：删 artifact 摘要行 → 第 2 条失败、移除 in-flight 守卫 → 第 3 条失败（POST 计数 2），
   均还原；Codex 在 fresh DB 独立复跑 admin 19 + binding 10、八段 E2E 251 / 全量 2107 /
   空库 24 / 33 / 35 / 101 与静态检查；format 首次命中 PG WAL 瞬时 ENOENT，重跑通过；
-- 下一阶段：`C1-C-C` 装配 Composer 的 DB 输入并纯调用，不持久化合同，
-  不进入 Writer / Runtime 接线；
+- `C1-C-C` Trae 实现完成、待本地复审：新增
+  `packages/workflow/src/novel/chapter-composer-service.ts` 的
+  `composeNovelChapterContract`，在 RepeatableRead 只读事务内校验 completed
+  bound run、正式 binding、approved 当前 Chapter Outline、Story Bible header /
+  current version / 七类 source refs / nodes，并按 `chapter/review.ts` 同规则
+  装配前章 finalized 摘要；Provider 调用前完成全部门禁，成功后返回安全 DTO，
+  成功与失败均零业务写入。新增 17 条真实 PostgreSQL；workflow 916 → **933**、
+  全量 2141 → **2158**、八段 E2E **251**、空库 24 / 33 / 35 / 101；灵敏度：
+  去掉 Story Bible current / source 校验失败 2 条，放宽摘要过滤失败 1 条，
+  恢复后 17/17；
+- 下一阶段：复审 `C1-C-C` 的 Composer DB 输入装配；通过后再决定 Writer /
+  Runtime 接线。复审前不持久化合同，不进入 Writer / Runtime；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

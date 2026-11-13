@@ -1579,3 +1579,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-544 | location 标题 / body / 身份字段 | 新投影 location 节点 `title` 与 `body` 都等于 approved World `locations[]` 对应实际文本；`title` 不再是「地点 N」；`nodeKey` 仍为 `world:location:<n>`，`ordinal` / `parentKey` / `metadata` 不变；`sourceDigest` 随可读标题稳定计算 | `packages/workflow/test/novel-story-bible-service.test.ts` |
 | AT-WF-545 | dedup / append-only / reader / source 校验 | 同一 binding 重投影 dedup：不新增 v1 / 节点，既有节点逐字段不变；`readStoryBibleNodes` 返回可读标题，装配 Composer context 的 `allowedLocations` 等于 World 实际地点且无「地点 N」；空 / 超长地点在 source 校验阶段 `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，Story Bible / version / node 零写入。workflow 912 → **916**、全量 2137 → **2141**、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；灵敏度：① 恢复「地点 N」标题 → 标题 / context 失败；② body 退化为序号 → body 断言失败；均还原后 37/37 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-546 | C1-C-B 本地复审通过 | Codex 独立重跑 Story Bible 真实 PostgreSQL 37/37、全量 **2141**（15 / 10 / 95 / 132 / 916 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check；format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。新投影 location title/body 使用实际地点文本，reader 与 Composer context 均得到可读地点；dedup 与 append-only 未回归。灵敏度：恢复「地点 N」失败 2 条，body 改序号失败 1 条，恢复后 37/37 | 同上 + 全量 / E2E 日志 |
+
+## 67. C1-C-C Composer DB 输入装配与纯调用
+
+> 对应 `docs/tasks/C1-C-C-composer-input-service.md`。
+> 只新增 `composeNovelChapterContract`：从 completed bound run、当前 approved 链、
+> Story Bible 与前章 finalized 摘要装配输入，调用现有 Composer 并返回安全 DTO；
+> 不持久化 ChapterContract，不接 Runtime / API / UI，不生成正文，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-547 | DB 装配门禁 | run 属于作者且 `completed`；存在正式一次性 Work binding；binding 的 Chapter Outline artifact / revision 仍是 approved 当前 revision，schema = `chapter_outline@1.0.0`、sourceAgent = `novel.outline.chapter`；Story Bible header 的 work / binding / author 与 run 一致，`current_version` 是该 Story Bible 最新版本，七类 source refs 仍指向同一 run / author 的 approved 当前 revision；nodes 按 `nodeType / ordinal / nodeKey` 服务端顺序映射为 Composer 五字段；失败稳定 `NOVEL_RUN_NOT_FOUND` / `NOVEL_RUN_INVALID_STATE` / `NOVEL_RUN_WORK_BINDING_NOT_FOUND` / `NOVEL_ARTIFACT_NOT_FOUND` / `NOVEL_ARTIFACT_DECISION_STALE` / `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`，且 Provider 0 次 | `packages/workflow/test/novel-composer-service.test.ts` |
+| AT-WF-548 | 前章摘要 / 纯调用 / 安全 DTO | 前章摘要只取同一 Work、`chapter_no` 更小、`status='finalized'` 且 `source_version_id` 等于该章最新 `chapter_versions.version_no` 的摘要，按 chapter_no 倒序取最多 20 条后反转为时间线升序；未来章 / 未定稿 / 旧 formal revision / 跨 Work 摘要不进入。成功 DTO 恰为 `contract` / `runId` / `chapterNo` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo` / `provider` / `model` / `usage`，不含 requestText / prompt / raw response / Key / Cookie / lease / 正文；输入引用与 DB 当前 revision 完全一致；Provider 失败 / 超时原样传播；成功与失败均不写 ChapterContract / Chapter / ChapterVersion / Entity / WorkSetting，也不改 run | 同上 |
+| AT-WF-549 | 回归与灵敏度 | workflow 916 → **933**、全量 2141 → **2158**（15 / 10 / 95 / 132 / 933 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration、无新 API / UI / Runtime / 持久化合同；format / lint / typecheck / build / whitespace exit 0。灵敏度：① 去掉 Story Bible current version / source refs 校验 → source mismatch 与 current version 2 条失败；② 放宽前章摘要为同 Work 全部章节 → 摘要过滤 1 条失败；均还原后 17/17 | 同上 + 全量 / 静态 / E2E 日志 |
