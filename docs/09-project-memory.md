@@ -33,7 +33,9 @@
   C1-B-D-D-D-B 绑定状态严格客户端本地复审通过（web 892 / 全量 2092）；
   C1-B-D-D-D-C Work 绑定初始化 UI 经 REV-01 本地复审通过（web 907 / 全量 2107）；
   C1-B-D-D-D-D Work 绑定初始化 E2E 本地复审通过（八段 E2E 251）；
-  下一步 C1-C-A Composer Agent 契约与确定性 Mock；
+  C1-C-A Composer Agent 契约与确定性 Mock 本地实现待复审
+  （workflow 907 / 全量 2132）；
+  下一步 C1-C-A 复审通过后再拆分 C1-C-B；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1408,8 +1410,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | 已开始拆分：C1-C-A Composer 契约待 Trae |
-| C1-C-A | Composer Agent 契约与纯调用 | 严格输入 / 合同输出、Story Bible 角色 / 地点约束、确定性 Mock；不接 DB/Runtime/API/UI |
+| C1-C | 正文生产闭环 | 已开始拆分：C1-C-A 本地实现待复审 |
+| C1-C-A | Composer Agent 契约与纯调用 | 本地实现待复审：`novel.composer@1.0.0` / `chapter_composer@1.0.0`，严格输入白名单、chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变、确定性 Mock；25 条测试，workflow 907 / 全量 2132；不接 DB/Runtime/API/UI |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -2685,6 +2687,21 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     请求、局部错误 / 重试、双击单 POST、移动端与敏感字段隔离；成功主链必须走
     真实 API / DB，错误态才允许 route mock。
     已完成并本地复审通过（10 条 `@binding`，八段 E2E 251）。~~
+99. ~~（C1-C-A）Composer 只做纯契约与纯调用：输入严格白名单（requestText /
+    authorFocus / chapterNo / approved Chapter Outline 引用与内容 / approved
+    Story Bible 版本与节点 / 前章摘要 / style / targetWords），输出复用现有
+    章节合同字段；chapterNo 在 approved Chapter Outline 中唯一命中，角色名只能
+    解析自 character 节点标题，场景地点只能来自 location 节点标题，mustInclude
+    必须覆盖目标章节 foreshadowing，targetWords 不得被模型改写；虚构字段、
+    characterKey、正文 / 对白稿 / 大纲替代稿、HTML / SQL / Prisma / 路径 /
+    shell / tool 名 / prompt / provider / model / 密钥一律拒绝，错误不回显原文；
+    Mock 不复制 requestText、不读网络 / 时钟 / 随机数 / Key，同输入 byte-equivalent。
+    已实现（25 条测试，workflow 907 / 全量 2132），待复审。~~
+100. （C1-C-B 前必须解决）Story Bible 投影的 `location` 节点标题当前是机械
+     生成的「地点 N」，正文描述在 body；C1-C-A 按任务卡要求只接受 location
+     节点**标题**作为场景地点。若 Composer 后续直接消费投影节点，合同地点会
+     退化为「地点 N」。接线 Runtime 前必须二选一：让投影标题承载可读地点名，
+     或显式修改 Composer 契约改为可读标题来源；不得在 Composer 内私自解析 body。
 
 ---
 

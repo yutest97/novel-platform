@@ -741,6 +741,37 @@ export {
 } from './novel/chapter-outline-mock.js';
 
 export {
+  MAX_COMPOSER_FOCUS_CHARS,
+  MAX_COMPOSER_NODE_BODY_CHARS,
+  MAX_COMPOSER_NODE_TITLE_CHARS,
+  MAX_COMPOSER_PRIOR_SUMMARIES,
+  MAX_COMPOSER_PRIOR_SUMMARY_CHARS,
+  MAX_COMPOSER_REQUEST_CHARS,
+  MAX_COMPOSER_SCENES,
+  MAX_COMPOSER_STORY_BIBLE_NODES,
+  NOVEL_CHAPTER_COMPOSER_AGENT,
+  NOVEL_CHAPTER_COMPOSER_INPUT_SCHEMA,
+  NOVEL_CHAPTER_COMPOSER_OUTPUT_SCHEMA,
+  NOVEL_CHAPTER_COMPOSER_SCHEMA_VERSION,
+  resolveNovelChapterComposerContext,
+  runNovelChapterComposer,
+  validateNovelChapterComposerOutput,
+  type NovelChapterComposerContext,
+  type NovelChapterComposerInput,
+  type NovelComposerChapterOutlineSource,
+  type NovelComposerStoryBibleNode,
+  type NovelComposerStoryBibleSource,
+} from './novel/chapter-composer-agent.js';
+
+export {
+  NOVEL_CHAPTER_COMPOSER_MOCK_CHARACTERS,
+  NOVEL_CHAPTER_COMPOSER_MOCK_LOCATIONS,
+  buildNovelChapterComposerMockOutput,
+  createNovelChapterComposerMockProvider,
+  type NovelChapterComposerMockOptions,
+} from './novel/chapter-composer-mock.js';
+
+export {
   NOVEL_ARTIFACT_TYPE_CHAPTER_OUTLINE,
   commitChapterOutlineApproval,
   commitChapterOutlineCandidate,

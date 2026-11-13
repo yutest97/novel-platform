@@ -5045,3 +5045,66 @@ scene / foreshadowing / question`。
   lint / typecheck / build / whitespace check；format 首次命中 PG WAL 瞬时
   ENOENT，原样重跑通过。fresh DB 两项灵敏度分别准确命中第 2 / 3 条，
   恢复后 `@binding` 10/10。
+
+**C1-C-A Chapter Composer Agent 契约与确定性 Mock（本地实现待复审）**
+
+- 实现位置：`packages/workflow/src/novel/chapter-composer-agent.ts`、
+  `packages/workflow/src/novel/chapter-composer-mock.ts`、测试
+  `packages/workflow/test/chapter-composer-agent.test.ts`；仅
+  `novel-mock-provider.ts` 增加身份分派、`src/index.ts` 增加导出；
+  **无 DB / Runtime / ToolWorkflow / API / UI / 正文生成 / migration。**
+- Agent：`novel.composer`、`promptVersion 1.0.0`、schema
+  `chapter_composer@1.0.0`；`model` 为空，由 Provider 决定；输出类型直接复用
+  `chapter/types.ts` 的 `PlannerOutput`，不复制另一套章节合同。
+- 输入严格白名单（`additionalProperties: false`，逐层）：
+  - `requestText` 1..4000；
+  - `authorFocus` 1..1000 或 `null`；
+  - `chapterNo` 1..240；
+  - `chapterOutline`：`artifactId` UUID + `revisionNo` ≥ 1 +
+    approved `chapter_outline@1.0.0` 内容（复用现有输出 Schema）；
+  - `storyBible`：`versionNo` ≥ 1 + 1..10000 个节点，节点恰好
+    `nodeType / nodeKey / ordinal / title / body` 五字段，`nodeType` 复用
+    Story Bible 的 16 类白名单；
+  - `priorChapterSummaries` 0..20 条，每条 1..1000（与已定稿摘要上限一致）；
+  - `style`：`tone / pointOfView / pacing`，各 1..100；
+  - `targetWords` 使用现有 `MIN/MAX_CONTRACT_TARGET_WORDS`（2500..4000）；
+  - prompt / provider / model / API Key / Cookie / 正文候选 / 租约没有字段，
+    出现即作为未知字段拒绝；artifact + revision 引用原样透传，校验代码不改写。
+- 语义边界（代码在 Schema 之后再做，失败统一 `AGENT_INPUT_INVALID` /
+  `AGENT_OUTPUT_INVALID`，只含路径与固定原因）：
+  - `chapterNo` 必须在 approved Chapter Outline 中唯一命中；0 命中或跨卷重复
+    都在调用 Provider 前失败；
+  - 目标章节的 `characterKeys` 必须能通过 `character:<key>` 解析到 Story Bible
+    `character` 节点标题；悬空 key、非法 key、同名不同 key 都拒绝；
+  - Story Bible 至少一个 `location` 节点；场景 `location` 必须精确等于
+    location 节点标题；
+  - 输出 `characters` 只能使用目标章节已解析出的角色名，characterKey 字符串
+    不能冒充角色名；
+  - `scenes` 1..12，四个字段 trim 后非空；
+  - `mustInclude` 必须逐条覆盖目标章节的 `foreshadowing`；
+  - 输出 `targetWords` 必须等于请求值，模型不得改写；
+  - 所有输出字符串拒绝 HTML / Markdown 标题 / 代码围栏 / SQL / Prisma / 路径 /
+    shell / tool 名 / 下一步或写库意图 / prompt / provider / model / 密钥 /
+    正文 / 对白稿 / Story Bible / 大纲替代稿；
+  - 错误与问题列表不携带作者原文或模型原始输出。
+- Mock：按 system prompt 身份 `你是 novel.composer` 分派；只读取输入中的
+  chapterNo、approved Chapter Outline、Story Bible 节点、targetWords；
+  固定 2 个场景、覆盖全部 foreshadowing 的 mustInclude、真实 character /
+  location 节点标题；不复制 requestText / authorFocus / 上游正文；不访问
+  网络 / 时钟 / 随机数 / 环境 Key；同一输入 JSON 序列化 byte-equivalent。
+- 测试：25 条纯内存用例（契约、未知 / 嵌套字段、非 object、空 / 超长、
+  chapterNo 缺失 / 重复、style / targetWords、自造角色 / 悬空 key、地点白名单、
+  0 / 13 场景、空字段、foreshadowing 覆盖、targetWords 不一致、危险文本、
+  原文不回显、缺少 location、Mock 确定性 / 引用真实性 / 不复制原文 /
+  不读网络时钟随机数、组合分派、引用原样保留、失败元数据）。
+- 回归：workflow 882 → **907**，全量 2107 → **2132**，八段 E2E **251** 不变；
+  空库保持 24 / 33 / 35 / 101；无 migration，不新增 API / UI / Runtime / DB。
+- 两项灵敏度：① 允许悬空 characterKey 直接当角色名 → 「自造角色名与
+  dangling characterKey」失败；② Mock 把 requestText 拼进 goal →
+  「不复制 requestText / authorFocus」失败；均还原后 25/25。
+- 已知边界：Story Bible 投影的 `location` 节点标题目前是「地点 N」，正文在
+  body；本卡按任务卡只接受标题。Runtime 接线前需要先解决该可读性映射，
+  再让 Composer 消费真实投影节点。
+- 未做：DB 读取 / Runtime 接线 / ToolWorkflow / Coordinator；HTTP API / UI /
+  浏览器 E2E；正文生成 / 采纳 / 定稿 / Reviser；Entity / WorkSetting 写回；
+  RAG / 图谱；推送远端。
