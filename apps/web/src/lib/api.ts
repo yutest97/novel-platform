@@ -4888,3 +4888,118 @@ export async function initializeNovelRunWork(
     throw error;
   }
 }
+
+/** 绑定状态只读结果（恰好 6 字段）。 */
+export interface NovelRunWorkBinding {
+  readonly bindingId: string;
+  readonly runId: string;
+  readonly workId: string;
+  readonly chapterOutlineArtifactId: string;
+  readonly chapterOutlineRevisionNo: number;
+  readonly boundAt: string;
+}
+
+/** 绑定状态响应字段白名单（顺序与契约一致）。 */
+const NOVEL_RUN_WORK_BINDING_KEYS = [
+  'bindingId',
+  'runId',
+  'workId',
+  'chapterOutlineArtifactId',
+  'chapterOutlineRevisionNo',
+  'boundAt',
+] as const;
+
+class NovelRunWorkBindingPayloadError extends Error {
+  constructor() {
+    super('绑定状态响应不合法');
+    this.name = 'NovelRunWorkBindingPayloadError';
+  }
+}
+
+function novelRunWorkBindingFail(): never {
+  throw new NovelRunWorkBindingPayloadError();
+}
+
+function novelRunWorkBindingObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    novelRunWorkBindingFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!(NOVEL_RUN_WORK_BINDING_KEYS as readonly string[]).includes(key)) {
+      novelRunWorkBindingFail();
+    }
+  }
+  return raw;
+}
+
+function novelRunWorkBindingUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    novelRunWorkBindingFail();
+  }
+  return value;
+}
+
+function novelRunWorkBindingRevision(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    novelRunWorkBindingFail();
+  }
+  return value;
+}
+
+function novelRunWorkBindingTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    novelRunWorkBindingFail();
+  }
+  return value;
+}
+
+/**
+ * 严格解析绑定状态成功响应（C1-B-D-D-D-B）。
+ *
+ * - 只接受恰好 6 个字段，未知 / 缺失 / 数组 / null / 非 object 一律拒绝；
+ * - 四个 id 必须是 UUID，revision 正整数，`boundAt` 必须可解析；
+ * - 只返回白名单字段，不扩散调用方无关属性。
+ */
+export function parseNovelRunWorkBinding(value: unknown): NovelRunWorkBinding {
+  const raw = novelRunWorkBindingObject(value);
+  return {
+    bindingId: novelRunWorkBindingUuid(raw['bindingId']),
+    runId: novelRunWorkBindingUuid(raw['runId']),
+    workId: novelRunWorkBindingUuid(raw['workId']),
+    chapterOutlineArtifactId: novelRunWorkBindingUuid(raw['chapterOutlineArtifactId']),
+    chapterOutlineRevisionNo: novelRunWorkBindingRevision(raw['chapterOutlineRevisionNo']),
+    boundAt: novelRunWorkBindingTimestamp(raw['boundAt']),
+  };
+}
+
+/**
+ * 读取当前作者在某规划 run 上的绑定状态（C1-B-D-D-D-B）。
+ *
+ * runId 只走路径，身份由同源会话提供；不发 query / body，可选 signal。
+ * 成功只接受 200；404 binding not found 与 401 / 403 稳定码原样上抛。
+ */
+export async function fetchNovelRunWorkBinding(
+  runId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<NovelRunWorkBinding> {
+  if (typeof runId !== 'string' || !UUID_PATTERN.test(runId)) {
+    throw new ApiError('VALIDATION_FAILED', 400);
+  }
+
+  const { status, body } = await apiRequest(
+    `/api/novel-runs/${encodeURIComponent(runId)}/binding`,
+    options.signal === undefined ? {} : { signal: options.signal },
+  );
+  if (status !== 200) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  try {
+    return parseNovelRunWorkBinding(body);
+  } catch (error) {
+    if (error instanceof NovelRunWorkBindingPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+}

@@ -30,7 +30,8 @@
   C1-B-D-D-B binding / projection 初始化 API 本地复审通过（web 852 / 全量 2052）；
   C1-B-D-D-C 绑定初始化严格客户端本地复审通过（web 868 / 全量 2068）；
   C1-B-D-D-D-A 绑定状态只读 API 本地复审通过（web 878 / 全量 2078）；
-  下一步 C1-B-D-D-D-B 绑定状态严格客户端；
+  C1-B-D-D-D-B 绑定状态严格客户端本地实现，待复审；
+  下一步等待 C1-B-D-D-D-B 复审；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1375,7 +1376,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A 本地复审通过；下一步 D-D-D-B |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A 本地复审通过；D-D-D-B 本地实现待复审 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
 | C1-B-D-C | Story Bible 编辑版本历史 | A–H-C-A REV-01 本地复审通过；结构编辑链完成 |
@@ -1401,7 +1402,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-B | 绑定与初始化 HTTP API | 本地复审通过：`POST /api/novel-runs/:runId/bind-work`，会话身份 + 仅 `{workId}`、6 字段 DTO、201/200、401/403/400/404/409；14 条 route handler，web 852 / 全量 2052 |
 | C1-B-D-D-C | 绑定初始化客户端 | 本地复审通过：严格本地 UUID 校验零请求、6 字段 parser（`versionNo=1`、`nodeCount` 正整数）、仅 200/201 与稳定错误码；16 条 client 测试，web 868 / 全量 2068 |
 | C1-B-D-D-D-A | 绑定状态只读 API | 本地复审通过：`GET /api/novel-runs/:runId/binding` 6 字段白名单、401 / 403、统一 404、no-store、零写入；10 条 route handler，web 878 / 全量 2078 |
-| C1-B-D-D-D-B | 绑定状态客户端 | 待 Trae：严格 6 字段 parser、稳定 404 与可选 signal；不含 UI / E2E |
+| C1-B-D-D-D-B | 绑定状态客户端 | 本地实现待复审：严格 6 字段 parser、本地 UUID 校验零请求、仅接受 200、401 / 403 / 404 稳定码、可选 signal；14 条 client，web 892 / 全量 2092 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1634,7 +1635,7 @@ C1-B-D-D-C 卡：
 C1-B-D-D-D-A 卡：
 `docs/tasks/C1-B-D-D-D-A-binding-read-api.md`（本地复审通过）。
 C1-B-D-D-D-B 卡：
-`docs/tasks/C1-B-D-D-D-B-binding-read-client.md`（待 Trae）。
+`docs/tasks/C1-B-D-D-D-B-binding-read-client.md`（本地实现待复审）。
 
 当前下一步：
 
@@ -1752,8 +1753,14 @@ C1-B-D-D-D-B 卡：
   `apps/web/test/novel-binding-read-api.test.ts` 10 条；web 868 → 878、
   全量 2068 → 2078；Codex 独立重跑定点 10 / 全量 2078 / 七段 E2E 241 /
   空库 24 / 33 / 35 / 101 与全部静态检查；无 migration；
-- 下一阶段：`C1-B-D-D-D-B` 只新增绑定状态严格客户端 parser / fetch；
-  跨父拖拽 / 触摸手势暂不立项；
+- `C1-B-D-D-D-B` 本地实现待复审：`apps/web/src/lib/api.ts` 新增
+  `NovelRunWorkBinding` / `parseNovelRunWorkBinding` /
+  `fetchNovelRunWorkBinding`；只 GET `/api/novel-runs/:runId/binding`，同源、
+  无 body / query、可选 signal；runId 本地 UUID 校验不发请求；成功只接受 200
+  且恰好 6 字段（四个 UUID、revision 正整数、`boundAt` 可解析），
+  畸形收敛 `INTERNAL_ERROR`；新增 `apps/web/test/novel-binding-read-client.test.ts`
+  14 条；web 878 → 892、全量 2078 → 2092；无 migration，空库 24 / 33 / 35 / 101；
+- 下一阶段：等待 `C1-B-D-D-D-B` 复审；跨父拖拽 / 触摸手势暂不立项；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

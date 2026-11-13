@@ -4943,3 +4943,27 @@ scene / foreshadowing / question`。
   **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
   全部 exit 0；未发现实现缺陷。灵敏度：移除 author 过滤 → 跨作者 1 条失败；
   响应注入 `authorId` → DTO 白名单 2 条失败；恢复后 10/10。
+
+**C1-B-D-D-D-B 绑定状态严格客户端（本地实现，待复审）**
+
+- `apps/web/src/lib/api.ts` 新增并导出 `NovelRunWorkBinding`、
+  `parseNovelRunWorkBinding`、`fetchNovelRunWorkBinding`；
+- `fetchNovelRunWorkBinding` 只 GET `/api/novel-runs/:runId/binding`，同源
+  Cookie、`Accept: application/json`、`cache: no-store`，不带 body / query /
+  content-type，可选 `AbortSignal` 原样透传；
+- 请求前本地校验：runId 必须是 UUID，缺失、非字符串、畸形一律
+  `ApiError('VALIDATION_FAILED', 400)`，不调用 `fetch`；
+- 响应严格 parser：恰好 6 字段（`bindingId` / `runId` / `workId` /
+  `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `boundAt`）；
+  四个 id 必须 UUID，revision 必须正整数，`boundAt` 必须可解析时间戳字符串；
+  未知 / 缺失 / 数组 / null / 非 object 全部拒绝；只返回白名单字段；
+- 成功只接受 HTTP **200**；201 / 202 / 204 / 206 等其它 2xx 不按成功解析；
+  畸形成功响应收敛 `ApiError('INTERNAL_ERROR', status)`，不回显正文；
+- 错误映射：`NOVEL_RUN_WORK_BINDING_NOT_FOUND` 404、`UNAUTHENTICATED` 401、
+  `FORBIDDEN` 403 原样保留；未知错误码与畸形错误体收敛 `INTERNAL_ERROR`；
+- 不新增 UI / 页面 / 浏览器 E2E，不改 HTTP API / workflow 服务 / DB /
+  migration，不写正式 Entity / WorkSetting / Chapter / 正文；
+- 测试：`apps/web/test/novel-binding-read-client.test.ts`（14 条，覆盖 200 严格
+  6 字段、GET 形态与无 body / query、signal、本地 400 零请求、401 / 403 / 404、
+  未知错误码、未知 / 缺失 / UUID / revision / 时间戳畸形、非 200 的 2xx 与正文
+  不回显）。

@@ -1507,3 +1507,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-520 | 权限与统一 404 | 未登录 401；管理员 403；随机 runId、畸形 runId、跨作者 run、合法 run 无 binding 一律 404 `NOVEL_RUN_WORK_BINDING_NOT_FOUND`，错误体只有 `error` | 同上 |
 | AT-WF-521 | 零写入与回归 | 读取前后 binding / artifact / revision / decision / run / Story Bible / audit 计数与状态不变；web 868 → **878**、全量 2068 → **2078**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① 去掉按 run 读取的 `authorId` 过滤（重建 workflow 后生效）→ 跨作者用例 1 条失败；② 响应临时加 `authorId` → 6 字段与白名单 2 条失败；均还原后 10/10 | 全量 / E2E 日志 |
 | AT-WF-522 | D-D-D-A 本地复审通过 | Codex 独立重跑定点 10/10、全量 **2078**（15 / 10 / 95 / 132 / 882 / 878 / 66）、七段 E2E **241**（160 / 10 / 12 / 14 / 14 / 17 / 14）、空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build / whitespace check 全部 exit 0。会话作者隔离、6 字段 DTO、401 / 403、统一 404、no-store 与零写入均成立；两项灵敏度分别准确失败 1 条和 2 条，恢复后 10/10。未发现实现缺陷 | 同上 |
+
+## 62. C1-B-D-D-D-B 绑定状态严格客户端
+
+> 对应 `docs/07` C1-B-D-D-D-B 与任务卡
+> `docs/tasks/C1-B-D-D-D-B-binding-read-client.md`。
+> 只新增 web client 的类型、严格 parser 与 GET fetch；**不改** API、workflow
+> 服务、数据库或正式设定写回，不新增 UI / 页面 / 浏览器 E2E。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-523 | 请求构造与本地校验 | `fetchNovelRunWorkBinding` 只 GET `/api/novel-runs/:runId/binding`，同源、`Accept: application/json`、no-store、无 body / query / content-type，可选 `AbortSignal` 原样透传；runId 缺失、非字符串、非 UUID 时本地 `VALIDATION_FAILED` 400 且 fetch 0 次 | `apps/web/test/novel-binding-read-client.test.ts` |
+| AT-WF-524 | 严格 6 字段与错误映射 | 200 只回 `bindingId` / `runId` / `workId` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `boundAt`；未知 / 缺失 / 数组 / null / 非 object、非 UUID、revision 非正整数、时间戳不可解析一律 `INTERNAL_ERROR` 且保留状态；401 / 403 / 404 `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 原样保留，未知错误码收敛；畸形响应不回显正文 | 同上 |
+| AT-WF-525 | 状态边界与回归 | 成功只接受 200，201 / 202 / 204 / 206 一律不按成功解析；web 878 → **892**、全量 2078 → **2092**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① parser 忽略未知字段 → 2 条失败；② 临时接受任意 2xx → 非 200 的 2xx 1 条失败；均还原后 14/14 | 全量 / E2E 日志 |
