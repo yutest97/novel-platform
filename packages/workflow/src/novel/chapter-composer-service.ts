@@ -45,7 +45,7 @@ const COMPLETED_RUN_STATUS = 'completed';
 const APPROVED_STATUS = 'approved';
 const CHAPTER_OUTLINE_ARTIFACT_TYPE = 'chapter_outline';
 
-const SOURCE_KEYS = [
+export const COMPOSER_SOURCE_KEYS = [
   'concept',
   'world',
   'characters',
@@ -55,7 +55,15 @@ const SOURCE_KEYS = [
   'chapter_outline',
 ] as const;
 
-type SourceKey = (typeof SOURCE_KEYS)[number];
+export type ComposerSourceKey = (typeof COMPOSER_SOURCE_KEYS)[number];
+
+/** 七类 approved 当前 revision 的精确快照（内部使用，不进公开 DTO）。 */
+export interface ComposerSourceRef {
+  readonly artifactId: string;
+  readonly revisionNo: number;
+}
+
+export type ComposerSourceRefs = Readonly<Record<ComposerSourceKey, ComposerSourceRef>>;
 
 const NODE_TYPES = new Set<string>(STORY_BIBLE_NODE_TYPES);
 
@@ -104,6 +112,7 @@ export interface ComposerSources {
   readonly storyBibleVersionNo: number;
   readonly nodes: readonly NovelComposerStoryBibleNode[];
   readonly priorChapterSummaries: readonly string[];
+  readonly sourceRefs: ComposerSourceRefs;
 }
 
 function dependencyInvalid(): AuthError {
@@ -382,7 +391,7 @@ export async function loadComposerSources(
     throw dependencyInvalid();
   }
 
-  const sourceRefs: Record<SourceKey, { artifactId: string; revisionNo: number }> = {
+  const sourceRefs: Record<ComposerSourceKey, ComposerSourceRef> = {
     concept: { artifactId: version.conceptArtifactId, revisionNo: version.conceptRevisionNo },
     world: { artifactId: version.worldArtifactId, revisionNo: version.worldRevisionNo },
     characters: {
@@ -406,7 +415,7 @@ export async function loadComposerSources(
 
   // 七类 source refs 必须仍指向同一 run / author 的 approved 当前 revision。
   const artifacts = await tx.novelArtifact.findMany({
-    where: { id: { in: SOURCE_KEYS.map((key) => sourceRefs[key].artifactId) } },
+    where: { id: { in: COMPOSER_SOURCE_KEYS.map((key) => sourceRefs[key].artifactId) } },
     select: {
       id: true,
       runId: true,
@@ -417,7 +426,7 @@ export async function loadComposerSources(
     },
   });
   const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
-  for (const key of SOURCE_KEYS) {
+  for (const key of COMPOSER_SOURCE_KEYS) {
     const ref = sourceRefs[key];
     const artifact = byId.get(ref.artifactId);
     if (
@@ -470,18 +479,30 @@ export async function loadComposerSources(
     storyBibleVersionNo: version.versionNo,
     nodes,
     priorChapterSummaries,
+    sourceRefs,
   };
 }
 
 /**
- * 装配 Composer 的数据库输入，调用现有 Composer，返回安全合同与引用。
+ * 内部结果：公开合同 DTO + 七类 source refs 精确快照（不进入公开 DTO）。
+ *
+ * 持久化服务用它做 Provider 返回后的逐组精确比对；其他调用方仍使用
+ * `composeNovelChapterContract`。
+ */
+export interface ComposeNovelChapterContractWithSnapshotResult {
+  readonly result: ComposeNovelChapterContractResult;
+  readonly sourceRefs: ComposerSourceRefs;
+}
+
+/**
+ * 装配 Composer 的数据库输入，调用现有 Composer，返回安全合同、引用与内部快照。
  *
  * Provider 调用在只读事务之后进行；模型失败 / 超时原样传播，不写任何行。
  */
-export async function composeNovelChapterContract(
+export async function composeNovelChapterContractWithSnapshot(
   db: PrismaClient,
   input: ComposeNovelChapterContractInput,
-): Promise<ComposeNovelChapterContractResult> {
+): Promise<ComposeNovelChapterContractWithSnapshotResult> {
   const runId = normalizeRunId(input.runId);
   const chapterNo = normalizeChapterNo(input.chapterNo);
   const authorFocus = normalizeAuthorFocus(input.authorFocus);
@@ -514,15 +535,26 @@ export async function composeNovelChapterContract(
   });
 
   return {
-    contract: result.output,
-    runId,
-    chapterNo,
-    chapterOutlineArtifactId: sources.chapterOutlineArtifactId,
-    chapterOutlineRevisionNo: sources.chapterOutlineRevisionNo,
-    storyBibleId: sources.storyBibleId,
-    storyBibleVersionNo: sources.storyBibleVersionNo,
-    provider: result.provider,
-    model: result.model,
-    usage: result.usage,
+    result: {
+      contract: result.output,
+      runId,
+      chapterNo,
+      chapterOutlineArtifactId: sources.chapterOutlineArtifactId,
+      chapterOutlineRevisionNo: sources.chapterOutlineRevisionNo,
+      storyBibleId: sources.storyBibleId,
+      storyBibleVersionNo: sources.storyBibleVersionNo,
+      provider: result.provider,
+      model: result.model,
+      usage: result.usage,
+    },
+    sourceRefs: sources.sourceRefs,
   };
+}
+
+/** 公开入口：只返回 C1-C-C 约定的 10 字段安全 DTO，不暴露内部快照。 */
+export async function composeNovelChapterContract(
+  db: PrismaClient,
+  input: ComposeNovelChapterContractInput,
+): Promise<ComposeNovelChapterContractResult> {
+  return (await composeNovelChapterContractWithSnapshot(db, input)).result;
 }

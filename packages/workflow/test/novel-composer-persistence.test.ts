@@ -481,6 +481,110 @@ async function chapterStatus(chapterId: string): Promise<string> {
   return (await db.chapter.findUniqueOrThrow({ where: { id: chapterId } })).status;
 }
 
+const SOURCE_FIELDS = {
+  concept: ['conceptArtifactId', 'conceptRevisionNo'],
+  world: ['worldArtifactId', 'worldRevisionNo'],
+  characters: ['charactersArtifactId', 'charactersRevisionNo'],
+  plot: ['plotArtifactId', 'plotRevisionNo'],
+  master_outline: ['masterOutlineArtifactId', 'masterOutlineRevisionNo'],
+  volume_outline: ['volumeOutlineArtifactId', 'volumeOutlineRevisionNo'],
+  chapter_outline: ['chapterOutlineArtifactId', 'chapterOutlineRevisionNo'],
+} as const;
+
+type SwappableSource = 'concept' | 'world' | 'characters' | 'plot';
+
+/**
+ * 模拟复审失败实验：某类 artifact 当前 revision 1 → 2，Story Bible 同步指向 2，
+ * 两边都仍是 approved 当前 revision，且 Story Bible 版本号不变。
+ */
+async function swapSourceRevision(fixture: Fixture, key: SwappableSource): Promise<void> {
+  const [artifactIdField, revisionField] = SOURCE_FIELDS[key];
+  await tamperWithDisabledTriggers(
+    ['novel_artifacts', 'novel_artifact_revisions', 'story_bible_versions'],
+    async (tx) => {
+      const header = await tx.storyBible.findUniqueOrThrow({
+        where: { id: fixture.storyBibleId },
+        select: { currentVersion: true },
+      });
+      const version = await tx.storyBibleVersion.findUniqueOrThrow({
+        where: {
+          storyBibleId_versionNo: {
+            storyBibleId: fixture.storyBibleId,
+            versionNo: header.currentVersion,
+          },
+        },
+        select: {
+          conceptArtifactId: true,
+          conceptRevisionNo: true,
+          worldArtifactId: true,
+          worldRevisionNo: true,
+          charactersArtifactId: true,
+          charactersRevisionNo: true,
+          plotArtifactId: true,
+          plotRevisionNo: true,
+          masterOutlineArtifactId: true,
+          masterOutlineRevisionNo: true,
+          volumeOutlineArtifactId: true,
+          volumeOutlineRevisionNo: true,
+          chapterOutlineArtifactId: true,
+          chapterOutlineRevisionNo: true,
+        },
+      });
+      const artifactId = version[artifactIdField];
+      const oldRevisionNo = version[revisionField];
+      const artifact = await tx.novelArtifact.findUniqueOrThrow({
+        where: { id: artifactId },
+        select: { status: true, currentRevision: true },
+      });
+      expect(artifact.status).toBe('approved');
+      expect(artifact.currentRevision).toBe(oldRevisionNo);
+      const newRevisionNo = oldRevisionNo + 1;
+      const revision = await tx.novelArtifactRevision.findUniqueOrThrow({
+        where: { artifactId_revisionNo: { artifactId, revisionNo: oldRevisionNo } },
+      });
+      await tx.novelArtifactRevision.create({
+        data: {
+          artifactId,
+          runId: revision.runId,
+          authorId: revision.authorId,
+          revisionNo: newRevisionNo,
+          schemaVersion: revision.schemaVersion,
+          content: revision.content as Prisma.InputJsonValue,
+          sourceAgent: revision.sourceAgent,
+          sourceAgentVersion: revision.sourceAgentVersion,
+          sourceStepId: revision.sourceStepId,
+          dependsOnArtifactId: revision.dependsOnArtifactId,
+          dependsOnRevisionNo: revision.dependsOnRevisionNo,
+        },
+      });
+      await tx.novelArtifact.update({
+        where: { id: artifactId },
+        data: { currentRevision: newRevisionNo },
+      });
+      await tx.storyBibleVersion.update({
+        where: {
+          storyBibleId_versionNo: {
+            storyBibleId: fixture.storyBibleId,
+            versionNo: header.currentVersion,
+          },
+        },
+        data: { [revisionField]: newRevisionNo },
+      });
+    },
+  );
+}
+
+async function expectSourceRefsMismatch(promise: Promise<unknown>): Promise<void> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toMatchObject({ code: 'TASK_INPUT_INVALID' });
+    expect((error as Error).message).toContain('source refs 精确不匹配');
+    return;
+  }
+  throw new Error('预期 source refs 精确不匹配，实际成功');
+}
+
 describe('persistComposedChapterContract', () => {
   it('合法 task + completed bound run → 合同行、章节 outlined、审计成立', async () => {
     const fixture = await seedFixture();
@@ -785,5 +889,91 @@ describe('persistComposedChapterContract', () => {
     );
     expect(await contractRows(fixture.workId)).toHaveLength(0);
     expect(await chapterStatus(fixture.chapterId)).toBe('planned');
+  });
+
+  it('Composer 后 Concept revision 1→2 且两边仍 approved current → refs 精确不匹配、零写入', async () => {
+    const fixture = await seedFixture();
+    const { fence } = await createDraftTask(fixture);
+    const state = createMutatingProvider(() => swapSourceRevision(fixture, 'concept'));
+
+    await expectSourceRefsMismatch(persist(fixture, fence, state.provider));
+
+    expect(state.calls).toBe(1);
+    expect(await contractRows(fixture.workId)).toHaveLength(0);
+    expect(await contractAudits(fixture.chapterId)).toHaveLength(0);
+    expect(await chapterStatus(fixture.chapterId)).toBe('planned');
+  });
+
+  it.each(['world', 'characters', 'plot'] as const)(
+    'Composer 后 %s revision 变化且两边仍 approved current → refs 精确不匹配、零写入',
+    async (key) => {
+      const fixture = await seedFixture();
+      const { fence } = await createDraftTask(fixture);
+      const state = createMutatingProvider(() => swapSourceRevision(fixture, key));
+
+      await expectSourceRefsMismatch(persist(fixture, fence, state.provider));
+
+      expect(state.calls).toBe(1);
+      expect(await contractRows(fixture.workId)).toHaveLength(0);
+      expect(await contractAudits(fixture.chapterId)).toHaveLength(0);
+      expect(await chapterStatus(fixture.chapterId)).toBe('planned');
+    },
+  );
+
+  it('七个 source refs 均未变化 → 成功持久化且引用等于当前 revision', async () => {
+    const fixture = await seedFixture();
+    const { fence } = await createDraftTask(fixture);
+
+    const result = await persist(fixture, fence);
+    const header = await db.storyBible.findUniqueOrThrow({
+      where: { id: fixture.storyBibleId },
+      select: { currentVersion: true },
+    });
+    const version = await db.storyBibleVersion.findUniqueOrThrow({
+      where: {
+        storyBibleId_versionNo: {
+          storyBibleId: fixture.storyBibleId,
+          versionNo: header.currentVersion,
+        },
+      },
+      select: {
+        conceptArtifactId: true,
+        conceptRevisionNo: true,
+        worldArtifactId: true,
+        worldRevisionNo: true,
+        charactersArtifactId: true,
+        charactersRevisionNo: true,
+        plotArtifactId: true,
+        plotRevisionNo: true,
+        masterOutlineArtifactId: true,
+        masterOutlineRevisionNo: true,
+        volumeOutlineArtifactId: true,
+        volumeOutlineRevisionNo: true,
+        chapterOutlineArtifactId: true,
+        chapterOutlineRevisionNo: true,
+      },
+    });
+    const artifacts = await db.novelArtifact.findMany({
+      where: { runId: fixture.runId },
+      select: { id: true, currentRevision: true, status: true },
+    });
+    const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
+    const refs: [string, number][] = [
+      [version.conceptArtifactId, version.conceptRevisionNo],
+      [version.worldArtifactId, version.worldRevisionNo],
+      [version.charactersArtifactId, version.charactersRevisionNo],
+      [version.plotArtifactId, version.plotRevisionNo],
+      [version.masterOutlineArtifactId, version.masterOutlineRevisionNo],
+      [version.volumeOutlineArtifactId, version.volumeOutlineRevisionNo],
+      [version.chapterOutlineArtifactId, version.chapterOutlineRevisionNo],
+    ];
+    for (const [artifactId, revisionNo] of refs) {
+      const artifact = byId.get(artifactId);
+      expect(artifact?.status).toBe('approved');
+      expect(artifact?.currentRevision).toBe(revisionNo);
+    }
+    expect(result.storyBibleVersionNo).toBe(header.currentVersion);
+    expect(result.contractVersionNo).toBe(1);
+    expect(await contractRows(fixture.workId)).toHaveLength(1);
   });
 });

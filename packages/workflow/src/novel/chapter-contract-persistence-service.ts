@@ -19,7 +19,8 @@ import { assertTaskFence, freezeChapterContractInTransaction } from '../chapter/
 import { CHAPTER_DRAFT_TASK_TYPE } from '../chapter/types.js';
 import { NonRetryableTaskError } from '../errors.js';
 import {
-  composeNovelChapterContract,
+  COMPOSER_SOURCE_KEYS,
+  composeNovelChapterContractWithSnapshot,
   loadComposerSources,
   type ComposeNovelChapterContractInput,
 } from './chapter-composer-service.js';
@@ -50,6 +51,11 @@ function invalidTaskInput(message: string): NonRetryableTaskError {
 
 function staleComposerDependency(): NonRetryableTaskError {
   return invalidTaskInput('Composer 依赖已变化，拒绝写入章节合同');
+}
+
+/** 七类 source refs 精确快照不匹配（不是「artifact 非 approved」）。 */
+function sourceRefsMismatch(): NonRetryableTaskError {
+  return invalidTaskInput('Composer source refs 精确不匹配，拒绝写入章节合同');
 }
 
 /** fence 必须完整且与调用方 author 一致；不接受客户端自报的归属。 */
@@ -120,7 +126,8 @@ export async function persistComposedChapterContract(
   const fence = input.fence;
   await preflightTaskFence(db, fence);
 
-  const composed = await composeNovelChapterContract(db, input);
+  const { result: composed, sourceRefs: expectedSourceRefs } =
+    await composeNovelChapterContractWithSnapshot(db, input);
 
   const frozen = await runWorkWrite(db, fence.workId, async (tx) => {
     await assertTaskFence(tx, fence);
@@ -156,6 +163,17 @@ export async function persistComposedChapterContract(
       runId: composed.runId,
       chapterNo: composed.chapterNo,
     });
+
+    // 七类 source refs 逐组精确比对：即使 revision 变化后两边都仍是 approved
+    // 当前 revision，也必须按 Composer 调用时的 artifactId + revisionNo 拒绝。
+    for (const key of COMPOSER_SOURCE_KEYS) {
+      const expected = expectedSourceRefs[key];
+      const actual = sources.sourceRefs[key];
+      if (actual.artifactId !== expected.artifactId || actual.revisionNo !== expected.revisionNo) {
+        throw sourceRefsMismatch();
+      }
+    }
+
     if (
       sources.workId !== fence.workId ||
       sources.chapterOutlineArtifactId !== composed.chapterOutlineArtifactId ||

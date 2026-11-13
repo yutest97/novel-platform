@@ -5290,3 +5290,37 @@ scene / foreshadowing / question`。
 - 未做：Writer / 正文生成 / Reviser、Coordinator / ToolWorkflow / Runtime /
   API / UI、Chapter / Work 自动创建、Entity / WorkSetting / Story Bible 写回、
   migration、推送远端。
+
+**C1-C-D-REV-01 精确复核七类 source refs（本地实现，待复审）**
+
+- 失败根因：C1-C-D 的写锁事务只比较 `workId`、Chapter Outline
+  `artifactId + revisionNo` 与 Story Bible `id + versionNo`；七类 source refs
+  虽重新读取并验证“当前仍 approved”，但没有与 Provider 调用前的初次装配
+  快照逐组比较。Concept revision 1→2 且 Story Bible 同步指向 2 时，
+  `currentVersion` 不变、两边仍 approved 当前 revision，合同仍会写入。
+- 内部快照：`ComposerSources` 增加 `sourceRefs`，精确保存七类
+  `{ artifactId, revisionNo }`：`concept / world / characters / plot /
+  master_outline / volume_outline / chapter_outline`。
+- 内部接口：新增 `composeNovelChapterContractWithSnapshot(db, input)`，返回
+  `{ result, sourceRefs }`；公开 `composeNovelChapterContract` 只返回既有
+  10 字段 DTO，快照不进入公开返回。
+- 复核：`persistComposedChapterContract` 改用内部接口取得快照；Provider 返回后
+  在 Work 写锁事务内重新 `loadComposerSources`，并按 `COMPOSER_SOURCE_KEYS`
+  逐组比较 `artifactId + revisionNo`。不匹配抛
+  `TASK_INPUT_INVALID`，消息为「Composer source refs 精确不匹配，拒绝写入
+  章节合同」，而不是「artifact 非 approved」。
+- 保持不变：work / task fence、completed bound run、Chapter Outline、
+  Story Bible current version、provider / model / usage、合同版本分配、章节
+  `planned → outlined`、审计与整体回滚语义。
+- 测试：原有 14 条保留，新增 5 条真实 PostgreSQL：
+  Concept revision 1→2 精确拒绝；World / Characters / Plot 参数化 revision
+  变化拒绝（证明不是硬编码 Concept）；七个 refs 均不变时成功持久化且七组引用
+  等于当前 revision。revision 变化用例均断言 Provider 1 次、合同 / 章节状态 /
+  审计零变化、失败原因是 source refs 精确不匹配。
+- 回归：workflow 947 → **952**，全量 2172 → **2177**，八段 E2E **251** 不变；
+  空库 **24 / 33 / 35 / 101**；公开 Composer DTO 仍 10 字段；静态全 0。
+- 两项灵敏度：① 移除七组逐项比较 → 4 条 revision 变化用例失败；
+  ② 只比较 `artifactId`、忽略 `revisionNo` → 同样 4 条失败；均还原后 19/19。
+- 未做：改 Composer Agent Schema / Mock / 合同字段、Writer / 正文生成 /
+  Reviser、Coordinator / ToolWorkflow / Runtime / API / UI、Chapter / Work
+  自动创建、Entity / WorkSetting / Story Bible 写回、migration、推送远端。

@@ -1609,3 +1609,15 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-552 | 合同版本 / 审计 / 回滚 | 首次写入 `version_no = max + 1`、章节 `planned → outlined`、同事务 `chapter.contract_frozen` 审计；同 task 重试复用合同（不新增行 / 不重复审计）；不同 task 同 chapter 版本 +1；Provider 失败、章节被并发定稿或写合同失败整体回滚，不写合同 / 不写候选 / 不写正式版本 / 不改章节状态 | 同上 |
 | AT-WF-553 | DTO / 回归 / 灵敏度 | DTO 恰为 `contractId` / `chapterId` / `taskId` / `contractVersionNo` / `goal` / `targetWords` / `sceneCount` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo`，不含 prompt / raw / Key / Cookie / lease / 正文；成功不写 ChapterCandidate / ChapterVersion / Entity / WorkSetting。workflow 933 → **947**、全量 2158 → **2172**（15 / 10 / 95 / 132 / 947 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration、无新 API / UI / Runtime。灵敏度：① 移除持久化前 source refs 复核 → current version / source refs 2 条失败；② 去掉 Work / task fence 校验 → 错 fence 与非 `chapter.draft` 2 条失败；均还原后 14/14 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-554 | C1-C-D 首次本地复审不通过 | 现有 14 条真实 PostgreSQL 全绿，fence、合同版本、章节状态、审计、回滚与 DTO 白名单成立；但写锁事务只精确比较 Chapter Outline 和 Story Bible version，没有比较初次 Composer 装配的七组 `(artifactId, revisionNo)`。复审实验在 Provider 返回前把 Concept revision 1 改为 approved 当前 revision 2，并同步修改同一 Story Bible version 的 `conceptRevisionNo`；`currentVersion` 不变时合同仍成功写入。现有 source refs 用例只把 artifact 改为 rejected，未覆盖“仍 approved 但 revision 已变”。发 REV-01，内部保留七类 refs 快照并在落库前逐组比较；公开 DTO 不变 | `packages/workflow/src/novel/chapter-composer-service.ts`、`chapter-contract-persistence-service.ts`、`novel-composer-persistence.test.ts` |
+
+## 69. C1-C-D-REV-01 精确复核七类 source refs
+
+> 对应 `docs/tasks/C1-C-D-REV-01-source-ref-snapshot.md`。
+> 只修复合同持久化前的 source refs 精确复核；不改合同持久化业务、公开 DTO、
+> Runtime / Writer / API / UI，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-555 | 内部 refs 快照与逐组比较 | `ComposerSources` 内部保留 `concept / world / characters / plot / master_outline / volume_outline / chapter_outline` 七组 `{artifactId, revisionNo}`；公开 `composeNovelChapterContract` 仍只返回既有 10 字段 DTO。持久化改用内部 `composeNovelChapterContractWithSnapshot`；Provider 返回后在 Work 写锁事务内重新读取七类 refs，并逐组比较 `artifactId + revisionNo`，任一变化抛 `TASK_INPUT_INVALID`，消息为「Composer source refs 精确不匹配」而不是「artifact 非 approved」 | `packages/workflow/test/novel-composer-persistence.test.ts` |
+| AT-WF-556 | revision 变化零写入 / 正常路径 | Provider 返回前禁用触发器把 Concept revision 1 改为 2，并让同一 Story Bible version 的 `conceptRevisionNo` 指向 2（`currentVersion` 不变、两边仍 approved 当前 revision）→ 拒绝、Provider 1 次、合同 / 章节状态 / 审计零变化；World / Characters / Plot 参数化验证非硬编码 Concept；七个 refs 均不变时正常写入且七组引用等于当前 revision。原有 14 条全部保留 | 同上 |
+| AT-WF-557 | 回归 / 灵敏度 | workflow 947 → **952**、全量 2172 → **2177**（15 / 10 / 95 / 132 / 952 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；公开 Composer DTO 仍 10 字段；无 migration / API / UI / Runtime / Writer / 正文。灵敏度：① 移除七组逐项比较 → 4 条 revision 变化用例失败；② 只比较 `artifactId`、忽略 `revisionNo` → 同样 4 条失败；均还原后 19/19 | 同上 + 全量 / 静态 / E2E 日志 |

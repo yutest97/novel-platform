@@ -39,7 +39,9 @@
   C1-C-C Composer DB 输入装配与纯调用本地复审通过
   （workflow 933 / 全量 2158）；
   C1-C-D Composer 合同持久化首次复审不通过；
-  下一步执行 C1-C-D-REV-01，精确比较七类 source refs
+  C1-C-D-REV-01 精确复核七类 source refs 实现完成、待本地复审
+  （workflow 952 / 全量 2177）；
+  下一步复审 C1-C-D-REV-01
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1414,13 +1416,13 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-D 首次复审不通过；下一步 C1-C-D-REV-01 |
+| C1-C | 正文生产闭环 | C1-C-D-REV-01 实现完成、待本地复审 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
 | C1-C-C | Composer DB 输入装配与纯调用 | 本地复审通过：RepeatableRead 只读装配 + 全部门禁先于 Provider；17 条真实 PostgreSQL；workflow 933 / 全量 2158 |
 | C1-C-D | Composer 合同持久化 | 首次复审不通过：最终事务未保存并比较初次 Composer 的七组 source refs，批准状态相同但 revision 变化可漏过 |
-| C1-C-D-REV-01 | 精确复核七类 source refs | 待 Trae：内部保留七组 `(artifactId, revisionNo)`，Provider 后逐组比较；公开 DTO 与合同落库语义不变 |
+| C1-C-D-REV-01 | 精确复核七类 source refs | 实现完成、待本地复审：内部保留七组 `(artifactId, revisionNo)`，Provider 后逐组比较；公开 DTO 与合同落库语义不变；workflow 952 / 全量 2177 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1668,7 +1670,7 @@ C1-C-B 卡：
 C1-C-D 卡：
 `docs/tasks/C1-C-D-composer-contract-persistence.md`（首次复审不通过）。
 C1-C-D-REV-01 卡：
-`docs/tasks/C1-C-D-REV-01-source-ref-snapshot.md`（待 Trae）。
+`docs/tasks/C1-C-D-REV-01-source-ref-snapshot.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -1843,9 +1845,19 @@ C1-C-D-REV-01 卡：
   七组 `(artifactId, revisionNo)`。复审实验把 Concept revision 改为另一个
   approved 当前 revision、同步同一 Story Bible version 的 ref 后，合同仍成功
   写入；现有 source refs 用例只改为 rejected，不能覆盖该缺口；
-- 下一阶段：执行 `C1-C-D-REV-01`，内部保留七类 source refs 快照并在
-  Provider 后逐组比较；公开 DTO 与合同落库语义不变。修复通过前不生成正文、
-  不接 Runtime / API / UI；
+- `C1-C-D-REV-01` Trae 实现完成、待本地复审：C1-C-C 的
+  `ComposerSources` 内部保留七类 `{artifactId, revisionNo}` 精确快照（公开
+  10 字段 DTO 不变），持久化改走内部
+  `composeNovelChapterContractWithSnapshot`；Provider 返回后在 Work 写锁事务内
+  重新读取七类 refs，并按初次快照逐组比较 `artifactId + revisionNo`，任一变化
+  抛 `TASK_INPUT_INVALID`，消息为「Composer source refs 精确不匹配」而不是
+  「artifact 非 approved」。新增 5 条真实 PostgreSQL（Concept revision
+  1→2、World / Characters / Plot 参数化、七 refs 不变成功）；workflow
+  947 → **952**、全量 2172 → **2177**、八段 E2E **251**、空库
+  24 / 33 / 35 / 101；灵敏度：移除逐组比较失败 4 条，只比 artifactId 失败
+  4 条，恢复后 19/19；
+- 下一阶段：复审 `C1-C-D-REV-01` 的七类 refs 精确快照；通过后再决定 Writer /
+  Runtime 接线。复审前不生成正文、不接 Runtime / API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
