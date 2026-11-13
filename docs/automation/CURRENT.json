@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-D-REV-01",
-  "card": "docs/tasks/C1-C-D-REV-01-source-ref-snapshot.md",
-  "status": "passed",
-  "baseCommit": "49b63fe",
-  "traeCommit": "97ee744",
+  "taskId": "C1-C-E",
+  "card": "docs/tasks/C1-C-E-writer-input-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "97ee744",
+  "traeCommit": "9777d11",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-C-E",
-  "updatedAt": "2026-11-14T00:00:16.8234193+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-14T00:42:06.0983065+08:00"
 }
