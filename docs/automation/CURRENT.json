@@ -1,11 +1,11 @@
 {
   "taskId": "C1-B-D-D-D-B",
   "card": "docs/tasks/C1-B-D-D-D-B-binding-read-client.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "9771a17",
   "traeCommit": "c4d1043",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T14:09:01.2530158+08:00"
+  "nextTask": "C1-B-D-D-D-C",
+  "updatedAt": "2026-11-13T14:33:23.5124724+08:00"
 }

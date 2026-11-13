@@ -4944,7 +4944,7 @@ scene / foreshadowing / question`。
   全部 exit 0；未发现实现缺陷。灵敏度：移除 author 过滤 → 跨作者 1 条失败；
   响应注入 `authorId` → DTO 白名单 2 条失败；恢复后 10/10。
 
-**C1-B-D-D-D-B 绑定状态严格客户端（本地实现，待复审）**
+**C1-B-D-D-D-B 绑定状态严格客户端（本地复审通过）**
 
 - `apps/web/src/lib/api.ts` 新增并导出 `NovelRunWorkBinding`、
   `parseNovelRunWorkBinding`、`fetchNovelRunWorkBinding`；
@@ -4967,3 +4967,7 @@ scene / foreshadowing / question`。
   6 字段、GET 形态与无 body / query、signal、本地 400 零请求、401 / 403 / 404、
   未知错误码、未知 / 缺失 / UUID / revision / 时间戳畸形、非 200 的 2xx 与正文
   不回显）。
+- Codex 独立重跑 14 条定点、全量 **2092**、七段 E2E **241**、空库
+  **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
+  全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；接受任意
+  2xx → 非 200 的 2xx 1 条失败；恢复后 14/14。
