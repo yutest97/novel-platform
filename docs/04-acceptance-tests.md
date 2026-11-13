@@ -1521,3 +1521,16 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-524 | 严格 6 字段与错误映射 | 200 只回 `bindingId` / `runId` / `workId` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `boundAt`；未知 / 缺失 / 数组 / null / 非 object、非 UUID、revision 非正整数、时间戳不可解析一律 `INTERNAL_ERROR` 且保留状态；401 / 403 / 404 `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 原样保留，未知错误码收敛；畸形响应不回显正文 | 同上 |
 | AT-WF-525 | 状态边界与回归 | 成功只接受 200，201 / 202 / 204 / 206 一律不按成功解析；web 878 → **892**、全量 2078 → **2092**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① parser 忽略未知字段 → 2 条失败；② 临时接受任意 2xx → 非 200 的 2xx 1 条失败；均还原后 14/14 | 全量 / E2E 日志 |
 | AT-WF-526 | D-D-D-B 本地复审通过 | Codex 独立重跑定点 14/14、全量 **2092**（15 / 10 / 95 / 132 / 882 / 892 / 66）、七段 E2E **241**（160 / 10 / 12 / 14 / 14 / 17 / 14）、空库 **24 / 33 / 35 / 101**、format / lint / typecheck / build / whitespace check 全部 exit 0。GET 形态、本地 UUID 零请求、严格 6 字段、200-only、401 / 403 / 404 稳定码与安全错误均成立；两项灵敏度分别准确失败 2 条和 1 条，恢复后 14/14。未发现实现缺陷 | 同上 |
+
+## 63. C1-B-D-D-D-C Work 绑定初始化 UI
+
+> 对应 `docs/07` C1-B-D-D-D-C 与任务卡
+> `docs/tasks/C1-B-D-D-D-C-binding-ui.md`。
+> 只接 run 页的绑定状态、Work 选择与一次初始化；**不改** API、workflow
+> 服务、DB / migration，不新增浏览器 E2E，不创建 Work、不改绑 / 删除 binding。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-527 | 绑定区状态与权限 | 未完成 run 显示固定等待文案且不请求 binding / Work；已完成并行读取 binding + Work；binding 200 显示 Work、章节结构版本、绑定时间与「打开故事圣经」；404 仅在 `NOVEL_RUN_WORK_BINDING_NOT_FOUND` 时视为未绑定，其它读取失败只影响本区并给「重新读取」；Work 列表失败 / 为空分别给局部错误与创建提示，不伪造空列表 | `apps/web/test/novel-binding-view.test.ts` |
+| AT-WF-528 | 初始化门禁与隔离 | 只能选 `fetchWorks()` 返回的 Work；门禁同时要求 completed + 未绑定 + 列表已加载 + 选中合法 Work + loading / in-flight 均为空；请求中禁用选择器与按钮，重复点击只发一次；201 / 200 后重读 binding；409 等稳定错误固定文案并保留选择与已有摘要；binding 用独立 AbortController + 单调序号，卸载后不写状态 | 同上 + `apps/web/app/novel-runs/[runId]/page.tsx` |
+| AT-WF-529 | 回归与安全 | 页面使用三个现有 client、AbortController、in-flight ref，无 `dangerouslySetInnerHTML`、不写 localStorage，Story Bible 链接只使用 `binding.workId`；web 892 → **905**、全量 2092 → **2105**、workflow **882** 不变、七段 E2E **241**、空库 **24 / 33 / 35 / 101**，静态检查与 build 全部 exit 0。灵敏度：① 门禁忽略 in-flight → 1 条失败；② 404 误判为普通错误 → 2 条失败；均还原后 13/13 | 全量 / E2E 日志 |

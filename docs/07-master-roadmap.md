@@ -79,7 +79,7 @@
 | **C1-B-C-C** | Chapter Outline artifact 与 Agent | 章节结构候选、approved Volume Outline 依赖；严格 Schema / Mock / 服务层；不接 Runtime/API/UI | 本地复审通过 |
 | **C1-B-C-D** | 三级大纲 Runtime 与 API | Coordinator 1.5、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与只读 API；不含 UI | 本地复审通过 |
 | **C1-B-C-E** | 三级大纲候选 UI 与 E2E | Master / Volume / Chapter 候选展示、批准退回、八路请求隔离与浏览器闭环 | 本地复审通过 |
-| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A / D-D-D-B 本地复审通过；下一步 D-D-D-C |
+| **C1-B-D** | 故事圣经编辑与 Work 绑定 | 作者编辑、revision 历史、确认投影、受控一次性 Work 绑定与完整 UI | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A / D-D-D-B 本地复审通过；D-D-D-C 本地实现待复审 |
 | **C1-B-D-A** | 一次性 Work 绑定核心 | approved Chapter Outline → append-only run/work 绑定；不投影 Story Bible / Entity | 本地复审通过 |
 | **C1-B-D-B** | Story Bible 初始投影核心 | 从绑定快照生成规范化 Story Bible v1 / 节点；不接编辑、Entity 写回或 UI | 本地复审通过 |
 | **C1-B-D-C** | Story Bible 编辑版本历史 | 已拆分为 revision 服务、只读 API、写入 API、client、只读 UI、文本编辑 UI、结构编辑草稿模型、结构 UI、E2E | A–H-C-A REV-01 本地复审通过；结构编辑链完成 |
@@ -110,7 +110,7 @@
 | **C1-B-D-D-C** | 绑定初始化客户端 | 严格请求 / 6 字段响应 parser、稳定错误码与信号取消；不含 UI / E2E | 本地复审通过：16 条 client 测试，web 868 / 全量 2068 |
 | **C1-B-D-D-D-A** | 绑定状态只读 API | 按 run 读取当前作者绑定，6 字段白名单、统一 404；不含 client / UI / E2E | 本地复审通过：10 条 route handler 测试，web 878 / 全量 2078 |
 | **C1-B-D-D-D-B** | 绑定状态客户端 | 严格 6 字段 parser、稳定 404 与可选 signal；不含 UI / E2E | 本地复审通过：14 条 client 测试，web 892 / 全量 2092 |
-| **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | 待 Trae |
+| **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | 本地实现待复审：13 条 view / 静态测试，web 905 / 全量 2105 |
 | **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | 待 C1-B |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
@@ -311,4 +311,5 @@
 | 2026-11-13 | C1-B-D-D-C 本地复审通过：Codex 独立重跑 16 条 client 测试、全量 2068、七段 E2E 241、空库 24 / 33 / 35 / 101 与 format / lint / typecheck / production build / whitespace check；严格 6 字段 parser、UUID / 状态 / 错误码边界成立。两项灵敏度均真实失败并恢复，16/16。下一步 D-D-D-A 绑定状态只读 API，不含 client / UI / E2E |
 | 2026-11-13 | C1-B-D-D-D-A 本地复审通过：Codex 独立重跑 10 条真实 PostgreSQL route handler、全量 2078、七段 E2E 241、空库 24 / 33 / 35 / 101 与 format / lint / typecheck / production build / whitespace check；身份只取会话，6 字段 DTO、统一 404、no-store 与零写入成立。两项灵敏度分别捕获缺失 author 过滤与敏感字段注入，恢复后 10/10。下一步 D-D-D-B 绑定状态严格 client，不含 UI / E2E |
 | 2026-11-13 | C1-B-D-D-D-B 本地复审通过：Codex 独立重跑 14 条 client 测试、全量 2092、七段 E2E 241、空库 24 / 33 / 35 / 101 与 format / lint / typecheck / production build / whitespace check；GET 形态、严格 6 字段、200-only 与稳定错误码成立。两项灵敏度分别失败 2 / 1 条，恢复后 14/14。下一步 D-D-D-C Work 绑定初始化 UI，不含新 E2E |
+| 2026-11-13 | C1-B-D-D-D-C 本地实现：run 页新增「绑定作品与故事圣经」区（`NovelBindingSection`），未完成 run 只显示等待文案且不请求；完成后并行读 binding + Work，200 显示 Work / 版本 / 时间 / Story Bible 入口，`NOVEL_RUN_WORK_BINDING_NOT_FOUND` 视为未绑定，其它失败局部可重试；Work 选择 + 一次初始化，独立 AbortController + 单调序号、单独 in-flight ref、卸载不写状态；新增 `apps/web/src/lib/novel-binding-view.ts` 与 13 条纯 / 静态测试；web 892 → **905**、全量 2092 → **2105**、workflow 882 不变、七段 E2E **241**、空库 24 / 33 / 35 / 101；灵敏度：门禁忽略 in-flight 失败 1 条、404 误判失败 2 条，恢复后 13/13；无 migration / 新 E2E |
 | 2026-11-13 | C1-B-D-D-D-B 本地实现：`apps/web/src/lib/api.ts` 新增 `NovelRunWorkBinding` / `parseNovelRunWorkBinding` / `fetchNovelRunWorkBinding`；只 GET `/api/novel-runs/:runId/binding`，同源、无 body / query、可选 signal；runId 本地 UUID 校验不发请求；成功只接受 200 且恰好 6 字段（四个 UUID、revision 正整数、`boundAt` 可解析），畸形收敛 `INTERNAL_ERROR`；新增 14 条 client 测试；web 878 → **892**、全量 2078 → **2092**、workflow 882 不变、七段 E2E **241**、空库 24 / 33 / 35 / 101；灵敏度：忽略未知字段失败 2 条、接受任意 2xx 失败 1 条，还原后 14/14；无 migration / UI / E2E |

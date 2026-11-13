@@ -4971,3 +4971,31 @@ scene / foreshadowing / question`。
   **24 / 33 / 35 / 101**，format / lint / typecheck / build / whitespace check
   全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；接受任意
   2xx → 非 200 的 2xx 1 条失败；恢复后 14/14。
+
+**C1-B-D-D-D-C Work 绑定初始化 UI（本地实现，待复审）**
+
+- run 页新增「绑定作品与故事圣经」区（`NovelBindingSection`，含在
+  `apps/web/app/novel-runs/[runId]/page.tsx`）；
+- run 未完成：只显示固定等待文案，不请求 binding / Work 列表，不显示选择器
+  与初始化按钮；
+- run 已完成：并行 `fetchNovelRunWorkBinding(runId)` + `fetchWorks()`；
+  binding 200 显示 Work 标题、章节结构候选版本、绑定时间与「打开故事圣经」
+  入口（只使用 `binding.workId`）；`NOVEL_RUN_WORK_BINDING_NOT_FOUND` 视为
+  未绑定；其它读取失败只影响本区并给「重新读取」；Work 列表失败 / 为空分别
+  显示局部错误与创建提示，不伪造空列表；
+- 初始化：只能选 `fetchWorks()` 返回的 Work，调用 `initializeNovelRunWork`；
+  门禁同时要求 run completed、未绑定、列表已加载、选中合法 Work、非 loading、
+  非 in-flight；请求中禁用选择器与按钮，双击只发一个请求；201 / 200 后重读
+  binding；409 等稳定错误固定文案并保留选择、列表与已有摘要；
+- 请求隔离：binding 使用独立 AbortController + 单调序号，cleanup / runId 变化
+  / 手动重试后的迟到响应不覆盖新状态；初始化使用单独 in-flight ref，卸载后
+  不再写状态；身份只来自 same-origin 会话；
+- 安全：全部文本按 React 文本节点 / `pre-wrap`，不使用
+  `dangerouslySetInnerHTML`，不把正文 / prompt / token 写入 URL、localStorage
+  或日志；Concept / World / Characters / Plot / Outline 行为不变；
+- 新增纯 helper `apps/web/src/lib/novel-binding-view.ts`（区域状态、门禁、
+  404 判定、标题回退、版本 / 时间文案、错误兜底）；
+- 不改 HTTP API / workflow 服务 / DB / migration，不新增浏览器 E2E，不创建
+  Work、不改绑 / 删除 binding、不写正式 Entity / WorkSetting / Chapter / 正文；
+- 测试：`apps/web/test/novel-binding-view.test.ts`（13 条纯单测 / 页面静态
+  断言）。

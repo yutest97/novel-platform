@@ -36,10 +36,13 @@ import {
   fetchConceptArtifact,
   fetchMasterOutlineArtifact,
   fetchNovelRun,
+  fetchNovelRunWorkBinding,
   fetchPlotArtifact,
   fetchVolumeOutlineArtifact,
+  fetchWorks,
   fetchWorldArtifact,
   formatDateTime,
+  initializeNovelRunWork,
   messageOf,
   submitNovelRunAnswer,
   type ChapterCharactersArtifact,
@@ -53,8 +56,10 @@ import {
   type ChapterWorldDecisionValue,
   type MasterOutlineArtifact,
   type NovelRunView,
+  type NovelRunWorkBinding,
   type OutlineDecisionValue,
   type VolumeOutlineArtifact,
+  type WorkSummary,
 } from '@/lib/api';
 import {
   CHARACTERS_WAITING_NOTICE,
@@ -152,6 +157,19 @@ import {
 } from '@/lib/novel-run-view';
 import { handleSessionError } from '@/lib/session-errors';
 import { useRequireSession } from '@/lib/use-session';
+import {
+  NOVEL_BINDING_READ_ERROR,
+  NOVEL_BINDING_WAITING_NOTICE,
+  NOVEL_BINDING_WORKS_EMPTY,
+  NOVEL_BINDING_WORKS_ERROR,
+  canInitializeNovelBinding,
+  isNovelBindingMissingError,
+  novelBindingBoundAtText,
+  novelBindingErrorText,
+  novelBindingRevisionText,
+  novelBindingWorkTitle,
+  resolveNovelBindingAreaState,
+} from '@/lib/novel-binding-view';
 
 const MAX_ANSWER_LENGTH = 2000;
 /** 候选 / 问题统一按纯文本渲染：保留换行，长串在窄屏允许断行。 */
@@ -3138,8 +3156,303 @@ export default function NovelRunPage(): React.ReactElement {
               <p>{novelStatusNotice(run.status)}</p>
             </div>
           ) : null}
+
+          <NovelBindingSection runId={runId} runCompleted={run.status === 'completed'} />
         </>
       )}
     </main>
+  );
+}
+
+interface NovelBindingSectionProps {
+  readonly runId: string;
+  readonly runCompleted: boolean;
+}
+
+/**
+ * Work 绑定与 Story Bible 初始化区（C1-B-D-D-D-C）。
+ *
+ * 只读 binding + Work 列表；初始化走现有 client。binding 用独立
+ * AbortController + 单调序号，迟到响应不覆盖新状态；初始化用单独 in-flight
+ * ref，重复点击只发一个请求，卸载后不再写状态。
+ */
+function NovelBindingSection({
+  runId,
+  runCompleted,
+}: NovelBindingSectionProps): React.ReactElement {
+  const router = useRouter();
+
+  const [binding, setBinding] = useState<NovelRunWorkBinding | null>(null);
+  const [bindingLoading, setBindingLoading] = useState(runCompleted);
+  const [bindingFailed, setBindingFailed] = useState(false);
+  const [bindingError, setBindingError] = useState('');
+  const [works, setWorks] = useState<WorkSummary[] | null>(null);
+  const [worksError, setWorksError] = useState('');
+  const [selectedWorkId, setSelectedWorkId] = useState('');
+  const [initializing, setInitializing] = useState(false);
+  const [initError, setInitError] = useState('');
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const bindingSeqRef = useRef(0);
+  const bindingControllerRef = useRef<AbortController | null>(null);
+  const initInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      bindingControllerRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    bindingSeqRef.current += 1;
+    const seq = bindingSeqRef.current;
+    bindingControllerRef.current?.abort();
+
+    if (!runCompleted) {
+      setBinding(null);
+      setBindingLoading(false);
+      setBindingFailed(false);
+      setBindingError('');
+      setWorks(null);
+      setWorksError('');
+      setSelectedWorkId('');
+      return;
+    }
+
+    let disposed = false;
+    const controller = new AbortController();
+    bindingControllerRef.current = controller;
+    setBindingLoading(true);
+    setBindingFailed(false);
+    setBindingError('');
+    setWorksError('');
+
+    void (async () => {
+      const [bindingResult, worksResult] = await Promise.allSettled([
+        fetchNovelRunWorkBinding(runId, { signal: controller.signal }),
+        fetchWorks(),
+      ]);
+      // 单调序号 + 卸载标记：cleanup / runId 变化 / 手动重试后的迟到响应整体丢弃。
+      if (disposed || seq !== bindingSeqRef.current || !mountedRef.current) {
+        return;
+      }
+
+      setBindingLoading(false);
+
+      if (bindingResult.status === 'fulfilled') {
+        setBinding(bindingResult.value);
+        setBindingFailed(false);
+        setBindingError('');
+      } else if (
+        bindingResult.reason instanceof Error &&
+        bindingResult.reason.name === 'AbortError'
+      ) {
+        return;
+      } else if (isNovelBindingMissingError(bindingResult.reason)) {
+        // 404 只在稳定码命中时视为“未绑定”，不是红色错误。
+        setBinding(null);
+        setBindingFailed(false);
+        setBindingError('');
+      } else if (!handleSessionError(bindingResult.reason, router)) {
+        setBinding(null);
+        setBindingFailed(true);
+        setBindingError(NOVEL_BINDING_READ_ERROR);
+      } else {
+        return;
+      }
+
+      if (worksResult.status === 'fulfilled') {
+        setWorks(worksResult.value);
+        setWorksError('');
+      } else if (!handleSessionError(worksResult.reason, router)) {
+        // 列表读取失败保留已有列表，不用空数组伪造。
+        setWorksError(NOVEL_BINDING_WORKS_ERROR);
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      controller.abort();
+    };
+  }, [runCompleted, runId, reloadNonce, router]);
+
+  const bound = binding !== null;
+  const areaState = resolveNovelBindingAreaState({
+    runCompleted,
+    loading: bindingLoading,
+    bound,
+    failed: bindingFailed,
+  });
+  const canInitialize = canInitializeNovelBinding({
+    runCompleted,
+    bound,
+    loading: bindingLoading,
+    inFlight: initializing,
+    selectedWorkId,
+    works,
+  });
+
+  const handleInitialize = async (): Promise<void> => {
+    if (initInFlightRef.current || !canInitialize) {
+      return;
+    }
+    initInFlightRef.current = true;
+    setInitializing(true);
+    setInitError('');
+    try {
+      await initializeNovelRunWork(runId, selectedWorkId);
+      if (!mountedRef.current) {
+        return;
+      }
+      // 201 / 200 成功后重读 binding：新摘要与 Story Bible 入口由同一读取路径产出。
+      setReloadNonce((value) => value + 1);
+    } catch (error) {
+      if (!mountedRef.current) {
+        return;
+      }
+      if (handleSessionError(error, router)) {
+        return;
+      }
+      // 稳定错误固定文案；保留当前选择、作品列表与已有绑定摘要。
+      setInitError(novelBindingErrorText(error));
+    } finally {
+      initInFlightRef.current = false;
+      if (mountedRef.current) {
+        setInitializing(false);
+      }
+    }
+  };
+
+  return (
+    <section className="card" data-testid="novel-binding-card">
+      <h2>绑定作品与故事圣经</h2>
+
+      {areaState === 'waiting' ? (
+        <p className="hint" role="status" data-testid="novel-binding-waiting">
+          {NOVEL_BINDING_WAITING_NOTICE}
+        </p>
+      ) : null}
+
+      {areaState === 'loading' ? (
+        <p className="hint" role="status" data-testid="novel-binding-loading">
+          正在读取绑定状态…
+        </p>
+      ) : null}
+
+      {areaState === 'unavailable' ? (
+        <div>
+          <p className="error" role="alert" data-testid="novel-binding-error">
+            {bindingError === '' ? NOVEL_BINDING_READ_ERROR : bindingError}
+          </p>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setReloadNonce((value) => value + 1);
+            }}
+            data-testid="novel-binding-retry"
+          >
+            重新读取
+          </button>
+        </div>
+      ) : null}
+
+      {areaState === 'bound' && binding !== null ? (
+        <div data-testid="novel-binding-summary">
+          <p data-testid="novel-binding-work">
+            作品：{novelBindingWorkTitle(works, binding.workId)}
+          </p>
+          <p className="hint" data-testid="novel-binding-revision">
+            {novelBindingRevisionText(binding)}
+          </p>
+          <p className="hint" data-testid="novel-binding-bound-at">
+            {novelBindingBoundAtText(binding.boundAt)}
+          </p>
+          <Link
+            className="btn-secondary"
+            href={`/works/${binding.workId}/story-bible`}
+            data-testid="novel-binding-story-bible"
+          >
+            打开故事圣经
+          </Link>
+        </div>
+      ) : null}
+
+      {areaState === 'unbound' ? (
+        <div data-testid="novel-binding-unbound">
+          {worksError === '' ? null : (
+            <div>
+              <p className="error" role="alert" data-testid="novel-binding-works-error">
+                {worksError}
+              </p>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setReloadNonce((value) => value + 1);
+                }}
+                data-testid="novel-binding-works-retry"
+              >
+                重新读取
+              </button>
+            </div>
+          )}
+
+          {worksError !== '' ? null : works === null ? (
+            <p className="hint" role="status" data-testid="novel-binding-works-loading">
+              正在读取作品列表…
+            </p>
+          ) : works.length === 0 ? (
+            <p className="hint" data-testid="novel-binding-works-empty">
+              {NOVEL_BINDING_WORKS_EMPTY}
+            </p>
+          ) : (
+            <div>
+              <label className="hint" htmlFor="novel-binding-work-select">
+                选择作品
+              </label>
+              <select
+                id="novel-binding-work-select"
+                className="input"
+                value={selectedWorkId}
+                onChange={(event) => {
+                  setSelectedWorkId(event.target.value);
+                  setInitError('');
+                }}
+                disabled={initializing}
+                data-testid="novel-binding-work-select"
+              >
+                <option value="">请选择作品</option>
+                {works.map((work) => (
+                  <option key={work.id} value={work.id}>
+                    {novelBindingWorkTitle([work], work.id)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void handleInitialize();
+                }}
+                disabled={!canInitialize}
+                data-testid="novel-binding-initialize"
+              >
+                {initializing ? '初始化中…' : '绑定并初始化故事圣经'}
+              </button>
+            </div>
+          )}
+
+          {initError === '' ? null : (
+            <p className="error" role="alert" data-testid="novel-binding-init-error">
+              {initError}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </section>
   );
 }
