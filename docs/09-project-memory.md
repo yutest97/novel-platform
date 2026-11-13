@@ -31,8 +31,8 @@
   C1-B-D-D-C 绑定初始化严格客户端本地复审通过（web 868 / 全量 2068）；
   C1-B-D-D-D-A 绑定状态只读 API 本地复审通过（web 878 / 全量 2078）；
   C1-B-D-D-D-B 绑定状态严格客户端本地复审通过（web 892 / 全量 2092）；
-  C1-B-D-D-D-C Work 绑定初始化 UI 本地实现，待复审；
-  下一步等待 C1-B-D-D-D-C 复审；
+  C1-B-D-D-D-C Work 绑定初始化 UI 首次复审不通过；
+  下一步执行 C1-B-D-D-D-C-REV-01，补 chapter outline artifact 身份；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1377,7 +1377,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-C-C | Chapter Outline artifact 与 Agent | 本地复审通过：章节结构候选、approved Volume Outline 依赖、严格 Schema / Mock / 服务层；不接 Runtime/API/UI |
 | C1-B-C-D | 三级大纲 Runtime 与 API | 本地复审通过：Coordinator 1.5、1.4 工具集合冻结、三个 outline 工具、七层动态 allowedTools、事务提交、七类通用审批与三个只读 API；不含 UI / 浏览器 E2E |
 | C1-B-C-E | 三级大纲候选 UI 与 E2E | 本地复审通过：三类候选卡片、依赖链与按钮双门禁、八路隔离、17 条 `@outlines` E2E；全量 1775 / E2E 227 |
-| C1-B-D | 故事圣经编辑与 Work 绑定 | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A / D-D-D-B 本地复审通过；D-D-D-C 本地实现待复审 |
+| C1-B-D | 故事圣经编辑与 Work 绑定 | H-B-A REV-01 / H-B-B-A / H-B-B-B / H-B-B-C-A / H-C-A REV-01 / D-D-A / D-D-B / D-D-C / D-D-D-A / D-D-D-B 本地复审通过；D-D-D-C 首次复审不通过，REV-01 待执行 |
 | C1-B-D-A | 一次性 Work 绑定核心 | 本地复审通过：approved Chapter Outline → append-only run/work 绑定；16 条真实 PostgreSQL 测试；不投影 Story Bible / Entity |
 | C1-B-D-B | Story Bible 初始投影核心 | 本地复审通过：七类 approved 当前 revision → 规范化 Story Bible v1 / 节点；13 条真实 PostgreSQL 测试；不接编辑、Entity 写回或 UI |
 | C1-B-D-C | Story Bible 编辑版本历史 | A–H-C-A REV-01 本地复审通过；结构编辑链完成 |
@@ -1404,7 +1404,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-C | 绑定初始化客户端 | 本地复审通过：严格本地 UUID 校验零请求、6 字段 parser（`versionNo=1`、`nodeCount` 正整数）、仅 200/201 与稳定错误码；16 条 client 测试，web 868 / 全量 2068 |
 | C1-B-D-D-D-A | 绑定状态只读 API | 本地复审通过：`GET /api/novel-runs/:runId/binding` 6 字段白名单、401 / 403、统一 404、no-store、零写入；10 条 route handler，web 878 / 全量 2078 |
 | C1-B-D-D-D-B | 绑定状态客户端 | 本地复审通过：严格 6 字段 parser、本地 UUID 校验零请求、仅接受 200、401 / 403 / 404 稳定码、可选 signal；14 条 client，web 892 / 全量 2092 |
-| C1-B-D-D-D-C | Work 绑定初始化 UI | 本地实现待复审：未完成只等待文案不请求；完成后并行 binding + Work，404 视为未绑定；Work 选择 + 一次初始化，AbortController + 单调序号、独立 in-flight ref；13 条 view / 静态测试，web 905 / 全量 2105 |
+| C1-B-D-D-D-C | Work 绑定初始化 UI | 首次复审不通过：初始化主流程成立，但已绑定摘要缺 chapter outline artifact 身份 |
+| C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 待 Trae：绑定摘要同时显示 chapter outline artifact 短 id、revision 与时间；补测试 |
 | C1-C | 正文生产闭环 | 待 C1-B：Composer/Writer/Reviser，复用 Reviewer/Summarizer/FactExtractor，确认大纲后写作 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
@@ -1639,7 +1640,9 @@ C1-B-D-D-D-A 卡：
 C1-B-D-D-D-B 卡：
 `docs/tasks/C1-B-D-D-D-B-binding-read-client.md`（本地复审通过）。
 C1-B-D-D-D-C 卡：
-`docs/tasks/C1-B-D-D-D-C-binding-ui.md`（本地实现待复审）。
+`docs/tasks/C1-B-D-D-D-C-binding-ui.md`（首次复审不通过）。
+C1-B-D-D-D-C-REV-01 卡：
+`docs/tasks/C1-B-D-D-D-C-REV-01-binding-artifact-identity.md`（待 Trae）。
 
 当前下一步：
 
@@ -1765,14 +1768,15 @@ C1-B-D-D-D-C 卡：
   畸形收敛 `INTERNAL_ERROR`；新增 `apps/web/test/novel-binding-read-client.test.ts`
   14 条；web 878 → 892、全量 2078 → 2092；Codex 独立重跑定点 14 / 全量 2092 /
   七段 E2E 241 / 空库 24 / 33 / 35 / 101 与全部静态检查；无 migration；
-- `C1-B-D-D-D-C` 本地实现待复审：run 页新增「绑定作品与故事圣经」区，未完成
+- `C1-B-D-D-D-C` 首次复审不通过：run 页新增「绑定作品与故事圣经」区，未完成
   run 只显示等待文案且不请求；完成后并行读 binding + Work，200 显示 Work /
   版本 / 时间 / Story Bible 入口，`NOVEL_RUN_WORK_BINDING_NOT_FOUND` 视为未绑定，
   其它失败局部可重试；Work 选择 + 一次初始化，binding 用独立 AbortController
   + 单调序号、初始化用单独 in-flight ref、卸载不写状态；新增
   `apps/web/src/lib/novel-binding-view.ts` 与 13 条测试；web 892 → 905、
   全量 2092 → 2105；无 migration，空库 24 / 33 / 35 / 101；
-- 下一阶段：等待 `C1-B-D-D-D-C` 复审；跨父拖拽 / 触摸手势暂不立项；
+- 下一阶段：执行 `C1-B-D-D-D-C-REV-01`，只补 chapter outline artifact
+  短 id 展示与测试；跨父拖拽 / 触摸手势暂不立项；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2650,6 +2654,10 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
     接受 200 与恰好 6 字段；本地 UUID 校验零请求，404 / 401 / 403 稳定码保留，
     畸形响应收敛 INTERNAL_ERROR。已完成并本地复审通过（14 条 client，
     web 892 / 全量 2092）。~~
+97. （C1-B-D-D-D-C-REV-01）绑定摘要必须同时展示 chapter outline artifact
+    身份与 revision，不能只用“章节结构候选版本：vN”代替 artifact /
+    revision 二元信息。页面静态断言必须确认 artifact helper / test id 接线，
+    helper 测试必须使用已知 artifact UUID 验证短 id。
 
 ---
 
@@ -2951,6 +2959,9 @@ D-093 D-D-D-B 只增加绑定状态严格客户端 parser / fetch：本地校验
 D-094 D-D-D-C 只接 run 页 Work 绑定 UI：完成 run 才读取绑定状态；未绑定时
       从作者 Work 列表选择并调用一次初始化，已绑定时显示只读摘要与 Story Bible
       入口；不在页面自动创建 Work、不回滚 binding；不含新 E2E。
+D-095 D-D-D-C-REV-01 只补绑定摘要中的 chapter outline artifact 身份：
+      使用 artifact 安全短 id 与现有 revision、时间并列展示；不改初始化流程、
+      API / client / DB，不新增 E2E。
 ```
 
 ---

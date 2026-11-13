@@ -4972,7 +4972,7 @@ scene / foreshadowing / question`。
   全部 exit 0；未发现实现缺陷。灵敏度：忽略未知字段 → 2 条失败；接受任意
   2xx → 非 200 的 2xx 1 条失败；恢复后 14/14。
 
-**C1-B-D-D-D-C Work 绑定初始化 UI（本地实现，待复审）**
+**C1-B-D-D-D-C Work 绑定初始化 UI（首次复审不通过，REV-01 待执行）**
 
 - run 页新增「绑定作品与故事圣经」区（`NovelBindingSection`，含在
   `apps/web/app/novel-runs/[runId]/page.tsx`）；
@@ -4999,3 +4999,8 @@ scene / foreshadowing / question`。
   Work、不改绑 / 删除 binding、不写正式 Entity / WorkSetting / Chapter / 正文；
 - 测试：`apps/web/test/novel-binding-view.test.ts`（13 条纯单测 / 页面静态
   断言）。
+- **首次 Codex 本地复审不通过**：未完成等待、404 未绑定、Work 选择、一次
+  初始化、请求隔离与 Story Bible 链接成立；但 binding 200 摘要只显示 revision，
+  没有展示 `chapterOutlineArtifactId`，未满足任务卡的 chapter outline
+  artifact / revision 摘要要求。现有测试把验收口径弱化成“章节结构版本”，
+  因而没有捕获该缺口。发 REV-01，只补 artifact 身份展示与测试。
