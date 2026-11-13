@@ -1,11 +1,11 @@
 {
   "taskId": "C1-C-D-REV-01",
   "card": "docs/tasks/C1-C-D-REV-01-source-ref-snapshot.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "49b63fe",
   "traeCommit": "97ee744",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-13T23:37:22.8122218+08:00"
+  "nextTask": "C1-C-E",
+  "updatedAt": "2026-11-14T00:00:16.8234193+08:00"
 }

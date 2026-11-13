@@ -5291,7 +5291,7 @@ scene / foreshadowing / question`。
   API / UI、Chapter / Work 自动创建、Entity / WorkSetting / Story Bible 写回、
   migration、推送远端。
 
-**C1-C-D-REV-01 精确复核七类 source refs（本地实现，待复审）**
+**C1-C-D-REV-01 精确复核七类 source refs（本地复审通过）**
 
 - 失败根因：C1-C-D 的写锁事务只比较 `workId`、Chapter Outline
   `artifactId + revisionNo` 与 Story Bible `id + versionNo`；七类 source refs
@@ -5321,6 +5321,18 @@ scene / foreshadowing / question`。
   空库 **24 / 33 / 35 / 101**；公开 Composer DTO 仍 10 字段；静态全 0。
 - 两项灵敏度：① 移除七组逐项比较 → 4 条 revision 变化用例失败；
   ② 只比较 `artifactId`、忽略 `revisionNo` → 同样 4 条失败；均还原后 19/19。
+- Codex 独立复审：19 条真实 PostgreSQL、全量 **2177**、八段 E2E **251**、
+  空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check
+  均通过；format 首次命中运行中 PostgreSQL 数据目录瞬时 ENOENT，原样重跑通过。
+- 上一轮绕过已关闭：Concept revision 1→2、同一 Story Bible version 指向 2，
+  且两边仍为 approved 当前 revision 时，持久化在 Work 写锁事务内返回
+  `TASK_INPUT_INVALID`，合同 / 章节状态 / 审计零写入。
+- 独立灵敏度：只保留 `artifactId` 比较、忽略 `revisionNo` →
+  Concept / World / Characters / Plot 四条 revision 变化用例全部失败；
+  源码恢复为零差异后 19/19 全绿。
+- 结论：七类 refs 快照在 Provider 调用前确定，Provider 后在写锁事务内逐组
+  精确比较；公开 Composer DTO 仍为 10 字段。C1-C-D 可以关闭，下一步
+  C1-C-E 才读取 frozen contract 并执行 Writer 纯调用。
 - 未做：改 Composer Agent Schema / Mock / 合同字段、Writer / 正文生成 /
   Reviser、Coordinator / ToolWorkflow / Runtime / API / UI、Chapter / Work
   自动创建、Entity / WorkSetting / Story Bible 写回、migration、推送远端。
