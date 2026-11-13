@@ -164,6 +164,7 @@ import {
   NOVEL_BINDING_WORKS_ERROR,
   canInitializeNovelBinding,
   isNovelBindingMissingError,
+  novelBindingArtifactText,
   novelBindingBoundAtText,
   novelBindingErrorText,
   novelBindingRevisionText,
@@ -3364,6 +3365,9 @@ function NovelBindingSection({
         <div data-testid="novel-binding-summary">
           <p data-testid="novel-binding-work">
             作品：{novelBindingWorkTitle(works, binding.workId)}
+          </p>
+          <p className="hint" data-testid="novel-binding-artifact">
+            {novelBindingArtifactText(binding)}
           </p>
           <p className="hint" data-testid="novel-binding-revision">
             {novelBindingRevisionText(binding)}

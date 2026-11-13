@@ -5004,3 +5004,14 @@ scene / foreshadowing / question`。
   没有展示 `chapterOutlineArtifactId`，未满足任务卡的 chapter outline
   artifact / revision 摘要要求。现有测试把验收口径弱化成“章节结构版本”，
   因而没有捕获该缺口。发 REV-01，只补 artifact 身份展示与测试。
+
+**C1-B-D-D-D-C-REV-01 绑定摘要 artifact 身份（本地实现，待复审）**
+
+- `novel-binding-view.ts` 新增 `novelBindingArtifactText(binding)`：只读
+  `chapterOutlineArtifactId`，输出「章节结构候选：abcd1234…」安全短 id，
+  不复用 Work / run id，不含 prompt / provider / model / 正文；
+- run 页绑定摘要新增 `data-testid="novel-binding-artifact"` 行，与 revision、
+  绑定时间并列展示；
+- 测试新增 2 条（helper 已知 UUID → 短 id；页面静态断言 artifact test id /
+  helper 接线且不误用 workId / runId），原 13 条全部保留，共 15 条；
+- 不改 API / client / 初始化流程 / workflow / DB / migration，不新增浏览器 E2E。

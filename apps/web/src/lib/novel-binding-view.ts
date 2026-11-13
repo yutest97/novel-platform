@@ -88,6 +88,17 @@ export function novelBindingRevisionText(
   return `章节结构候选版本：v${binding.chapterOutlineRevisionNo}`;
 }
 
+/**
+ * 绑定摘要的章节结构候选 artifact 文案（固定中文 + 安全短 id）。
+ *
+ * 只使用 `chapterOutlineArtifactId`，不复用 Work / run id 冒充 artifact。
+ */
+export function novelBindingArtifactText(
+  binding: Pick<NovelRunWorkBinding, 'chapterOutlineArtifactId'>,
+): string {
+  return `章节结构候选：${binding.chapterOutlineArtifactId.slice(0, 8)}…`;
+}
+
 /** 绑定摘要的时间文案（固定中文；畸形时间显示占位）。 */
 export function novelBindingBoundAtText(boundAt: string): string {
   return `绑定时间：${formatDateTime(boundAt)}`;

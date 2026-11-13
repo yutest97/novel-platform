@@ -14,6 +14,7 @@ import {
   NOVEL_BINDING_UNKNOWN_ERROR,
   canInitializeNovelBinding,
   isNovelBindingMissingError,
+  novelBindingArtifactText,
   novelBindingBoundAtText,
   novelBindingErrorText,
   novelBindingRevisionText,
@@ -22,6 +23,7 @@ import {
 } from '../src/lib/novel-binding-view.js';
 
 const WORK_ID = '22222222-2222-4222-8222-222222222222';
+const ARTIFACT_ID = 'abcd1234-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER_WORK_ID = '33333333-3333-4333-8333-333333333333';
 
 const PAGE_SOURCE = readFileSync(
@@ -152,6 +154,18 @@ describe('novelBindingWorkTitle', () => {
 });
 
 describe('绑定摘要固定文案', () => {
+  it('artifact 文案只使用 chapterOutlineArtifactId 的安全短 id', () => {
+    expect(novelBindingArtifactText({ chapterOutlineArtifactId: ARTIFACT_ID })).toBe(
+      '章节结构候选：abcd1234…',
+    );
+    expect(novelBindingArtifactText({ chapterOutlineArtifactId: ARTIFACT_ID })).not.toContain(
+      WORK_ID,
+    );
+    expect(novelBindingArtifactText({ chapterOutlineArtifactId: ARTIFACT_ID })).not.toContain(
+      ARTIFACT_ID,
+    );
+  });
+
   it('revision 使用固定中文', () => {
     expect(novelBindingRevisionText({ chapterOutlineRevisionNo: 3 })).toBe('章节结构候选版本：v3');
   });
@@ -203,5 +217,12 @@ describe('run 页静态约束', () => {
   it('Story Bible 入口只使用 binding.workId', () => {
     expect(PAGE_SOURCE).toContain('`/works/${binding.workId}/story-bible`');
     expect(PAGE_SOURCE).not.toContain('/works/${run.');
+  });
+
+  it('绑定摘要渲染 artifact 短 id，且不复用 Work / run id 冒充', () => {
+    expect(PAGE_SOURCE).toContain('data-testid="novel-binding-artifact"');
+    expect(PAGE_SOURCE).toContain('novelBindingArtifactText(binding)');
+    expect(PAGE_SOURCE).not.toMatch(/novel-binding-artifact[\s\S]{0,120}binding\.workId/);
+    expect(PAGE_SOURCE).not.toMatch(/novel-binding-artifact[\s\S]{0,120}binding\.runId/);
   });
 });
