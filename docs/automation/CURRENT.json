@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-H",
-  "card": "docs/tasks/C1-C-H-bound-work-chapter-e2e.md",
-  "status": "passed",
-  "baseCommit": "92444ce",
-  "traeCommit": "56df6b7fd292cf2b4172cd098f303eedc1eec187",
+  "taskId": "C1-D-A",
+  "card": "docs/tasks/C1-D-A-story-memory-snapshot.md",
+  "status": "ready_for_review",
+  "baseCommit": "56df6b7",
+  "traeCommit": "42181585e7e46c2550bccbd199059cf3654c513d",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-A",
-  "updatedAt": "2026-11-15T20:12:45.5594675+08:00"
+  "nextTask": "C1-D",
+  "updatedAt": "2026-11-15T20:59:17.2315640+08:00"
 }
