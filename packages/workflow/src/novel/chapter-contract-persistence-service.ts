@@ -16,6 +16,7 @@ import { isUuid, runWorkWrite } from '@novel/works';
 
 import type { TaskFence } from '../chapter/persistence.js';
 import { assertTaskFence, freezeChapterContractInTransaction } from '../chapter/persistence.js';
+import type { AgentCallTelemetry } from '../chapter/c1-telemetry.js';
 import { CHAPTER_DRAFT_TASK_TYPE } from '../chapter/types.js';
 import { NonRetryableTaskError } from '../errors.js';
 import {
@@ -121,13 +122,14 @@ async function preflightTaskFence(db: PrismaClient, fence: TaskFence): Promise<v
 export async function persistComposedChapterContract(
   db: PrismaClient,
   input: PersistComposedChapterContractInput,
+  telemetry?: AgentCallTelemetry,
 ): Promise<PersistComposedChapterContractResult> {
   assertFenceShape(input.fence, input.authorId);
   const fence = input.fence;
   await preflightTaskFence(db, fence);
 
   const { result: composed, sourceRefs: expectedSourceRefs } =
-    await composeNovelChapterContractWithSnapshot(db, input);
+    await composeNovelChapterContractWithSnapshot(db, input, telemetry);
 
   const frozen = await runWorkWrite(db, fence.workId, async (tx) => {
     await assertTaskFence(tx, fence);

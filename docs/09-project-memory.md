@@ -45,8 +45,9 @@
   C1-C-F Writer 候选持久化与 Reviewer 入队本地复审通过
   （workflow 990 / 全量 2215）；
   C1-C-G C1 chapter.draft 路由首次复审不通过；
-  C1-C-G-REV-01 复审不通过；下一步执行 C1-C-G-REV-02，
-  修 Agent 校验边界计量
+  C1-C-G-REV-01 复审不通过；
+  C1-C-G-REV-02 本地实现完成，待复审（workflow 1020 / 全量 2245）；
+  下一步 C1-C-G 复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1421,7 +1422,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-G-REV-01 复审不通过；下一步 C1-C-G-REV-02 |
+| C1-C | 正文生产闭环 | C1-C-G-REV-02 本地实现完成，待复审 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
@@ -1433,7 +1434,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-F | Writer 候选持久化与 Reviewer 入队 | 本地复审通过：Provider 后写锁重验 fence / 合同 / 章节 / run / Story Bible / 七类 refs / 人物；candidate、`in_review`、审计、review task 同事务；16 条真实 PostgreSQL |
 | C1-C-G | C1 chapter.draft 路由 | 首次复审不通过：C1 实际两次模型调用未写 llm_call_logs；task_contexts 记录 legacy 来源而非实际 C1 输入 |
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 复审不通过：task_contexts 正确，正常 Provider 计量正确；但 Provider 层提前写 success，Agent Schema / 语义 / 正文校验失败仍记成功 |
-| C1-C-G-REV-02 | Agent 校验边界计量 | 待 Trae：以完整 AgentRunner + 业务 accepted 校验为日志边界；校验失败写 failure 并保留 callMetadata |
+| C1-C-G-REV-02 | Agent 校验边界计量 | 本地实现完成，待复审：收集器 Provider 不写日志，Composer / Writer 在 AgentRunner + 业务校验后提交；失败写 failure 保 callMetadata；30 条（24 + 6），workflow 1020 / 全量 2245 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1693,7 +1694,7 @@ C1-C-G 卡：
 C1-C-G-REV-01 卡：
 `docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md`（复审不通过）。
 C1-C-G-REV-02 卡：
-`docs/tasks/C1-C-G-REV-02-agent-boundary-telemetry.md`（待 Trae）。
+`docs/tasks/C1-C-G-REV-02-agent-boundary-telemetry.md`（本地实现完成，待复审）。
 
 当前下一步：
 
@@ -1959,9 +1960,22 @@ C1-C-G-REV-02 卡：
   但计量包装位于裸 Provider 层，Provider 返回后立即写 success；随后 Agent
   Schema / 语义或 `prepareDraftText` 失败时，任务实际 `AGENT_OUTPUT_INVALID`，
   日志却为 success；
-- 下一阶段：执行 `C1-C-G-REV-02`，把计量边界移到完整 AgentRunner + 业务
-  accepted 校验之后；校验失败写 failure 并保留 `callMetadata`。仍不接
-  Coordinator / ToolWorkflow / HTTP API / UI；
+- `C1-C-G-REV-02` 本地实现完成，待复审：`withLlmCallTelemetry` 改为
+  `createAgentCallTelemetry` 调用收集器，包装 Provider 只收集每次实际调用的
+  stage / provider / model / usage / latency，不写日志；Composer 在
+  `runNovelChapterComposer`（JSON / Schema + 语义校验）后、Writer 在
+  AgentRunner 与 `prepareDraftText` 都通过后 `commitSuccess()`，失败
+  `commitFailure(error)`（`AgentOutputInvalidError` / 业务
+  `AGENT_OUTPUT_INVALID` / Provider error 统一 failure，保留 `callMetadata`；
+  Provider 未返回时 usage 0、latency 本地测量）。每次实际调用恰好一条日志，
+  输入在 Provider 前失败时不写；已有合同 / 候选 Provider 0 次不新增；
+  telemetry 通过可选第三参数传入 Composer / Writer 与两个持久化服务，公开
+  DTO、路由、合同、candidate、Reviewer 与 task_contexts 均未改。原 24 条保留
+  + 新增 6 条；workflow 1014 → **1020**、全量 2239 → **2245**（15 / 10 / 95 /
+  132 / 1020 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；
+  三项灵敏度分别命中 5 / 4 / 3 条，恢复后 30/30；
+- 下一步：进入 `C1-C-G` 复审；仍不接 Coordinator / ToolWorkflow / HTTP API /
+  UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2882,11 +2896,12 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
      每个姓名都必须命中 approved Story Bible 当前 character 节点；只有空列表
      才能回落全部人物。REV-01 已修复并独立复审 22/22 通过，两条绕过均 Provider
      0 次拒绝。~~
-104. （C1-C-G-REV-02）接入 Worker 后，C1 Composer / Writer 每次实际模型调用
+104. ~~（C1-C-G-REV-02）接入 Worker 后，C1 Composer / Writer 每次实际模型调用
      必须写安全的 `llm_call_logs`，且计量边界必须包住 AgentRunner Schema /
      语义校验与 `prepareDraftText`。REV-01 已修复调用缺失与 task_contexts
      来源，但 Provider 层提前写 success；Agent 校验失败仍会记成功。REV-02
-     修复前不得进入 Runtime / Coordinator 接线。
+     已用调用收集器 + 服务 accepted 边界提交修复，新增 6 条校验失败路径用例；
+     修复前不得进入 Runtime / Coordinator 接线。~~
 
 ---
 

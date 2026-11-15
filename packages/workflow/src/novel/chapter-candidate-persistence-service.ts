@@ -35,6 +35,7 @@ import {
   type PlannerOutput,
   type ValidatedDraft,
 } from '../chapter/types.js';
+import type { AgentCallTelemetry } from '../chapter/c1-telemetry.js';
 import { NonRetryableTaskError } from '../errors.js';
 import type { ModelProvider } from '../model-types.js';
 import { canonicalJsonStringify } from '../request-hash.js';
@@ -337,6 +338,7 @@ async function revalidateInWriteLock(
 export async function persistNovelChapterCandidate(
   db: PrismaClient,
   input: PersistNovelChapterCandidateInput,
+  telemetry?: AgentCallTelemetry,
 ): Promise<PersistNovelChapterCandidateResult> {
   const { authorId, fence } = input;
   assertFenceShape(fence, authorId);
@@ -355,12 +357,16 @@ export async function persistNovelChapterCandidate(
   let snapshot: { contract: WriterContract; sourceRefs: ComposerSourceRefs } | null = null;
   let draft: ValidatedDraft;
   if (existing === null) {
-    const composedWithSnapshot = await composeNovelChapterDraftWithSnapshot(db, {
-      authorId,
-      fence,
-      style: input.style,
-      provider: input.provider,
-    });
+    const composedWithSnapshot = await composeNovelChapterDraftWithSnapshot(
+      db,
+      {
+        authorId,
+        fence,
+        style: input.style,
+        provider: input.provider,
+      },
+      telemetry,
+    );
     composed = composedWithSnapshot.result;
     snapshot = {
       contract: composedWithSnapshot.contract,

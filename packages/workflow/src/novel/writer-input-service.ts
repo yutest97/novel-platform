@@ -17,6 +17,7 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { isUuid } from '@novel/works';
 
 import { AgentRunner } from '../agent.js';
+import type { AgentCallTelemetry } from '../chapter/c1-telemetry.js';
 import { prepareDraftText, WRITER_CHAPTER_AGENT } from '../chapter/agents.js';
 import type { TaskFence } from '../chapter/persistence.js';
 import {
@@ -417,6 +418,7 @@ export interface ComposeNovelChapterDraftWithSnapshotResult {
 export async function composeNovelChapterDraftWithSnapshot(
   db: PrismaClient,
   input: ComposeNovelChapterDraftInput,
+  telemetry?: AgentCallTelemetry,
 ): Promise<ComposeNovelChapterDraftWithSnapshotResult> {
   assertFenceShape(input.fence, input.authorId);
   assertProvider(input.provider);
@@ -431,13 +433,25 @@ export async function composeNovelChapterDraftWithSnapshot(
     { isolationLevel: 'RepeatableRead' },
   );
 
-  const result = await new AgentRunner(input.provider).run<{ text: string }>(
-    WRITER_CHAPTER_AGENT,
-    buildWriterInput(sources, style),
-    { temperature: 0 },
-  );
+  // 计量边界：AgentRunner Schema 校验与 `prepareDraftText` 业务校验都通过后才
+  // 写 success；Provider 抛错、Schema / 正文长度失败都写 failure。
+  const result = await new AgentRunner(input.provider)
+    .run<{ text: string }>(WRITER_CHAPTER_AGENT, buildWriterInput(sources, style), {
+      temperature: 0,
+    })
+    .catch(async (error: unknown) => {
+      await telemetry?.commitFailure(error);
+      throw error;
+    });
 
-  const draft: ValidatedDraft = prepareDraftText(result.output.text);
+  let draft: ValidatedDraft;
+  try {
+    draft = prepareDraftText(result.output.text);
+  } catch (error) {
+    await telemetry?.commitFailure(error);
+    throw error;
+  }
+  await telemetry?.commitSuccess();
 
   return {
     result: {

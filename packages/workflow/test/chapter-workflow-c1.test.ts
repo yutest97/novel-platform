@@ -17,7 +17,11 @@ import type { PrismaClient } from '@novel/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { countWords } from '../src/chapter/agents.js';
-import { CHAPTER_DRAFT_TASK_TYPE, CHAPTER_REVIEW_TASK_TYPE } from '../src/chapter/types.js';
+import {
+  CHAPTER_DRAFT_TASK_TYPE,
+  CHAPTER_REVIEW_TASK_TYPE,
+  MAX_DRAFT_CHARS,
+} from '../src/chapter/types.js';
 import { createChapterDraftWorkflow } from '../src/chapter/workflow.js';
 import { WorkflowKernel, WorkflowRegistry } from '../src/kernel.js';
 import { ModelProviderError, type ModelJsonInput, type ModelProvider } from '../src/model-types.js';
@@ -110,6 +114,7 @@ function createC1Provider(options: {
   readonly onComposer?: () => Promise<void>;
   readonly onWriter?: () => Promise<void>;
   readonly composerError?: ModelProviderError;
+  readonly composerOutput?: (input: ModelJsonInput) => unknown;
   readonly writerError?: ModelProviderError;
   readonly text?: string;
 }): { provider: ModelProvider; calls: C1Calls } {
@@ -132,6 +137,9 @@ function createC1Provider(options: {
           throw options.composerError;
         }
         await options.onComposer?.();
+        if (options.composerOutput !== undefined) {
+          return result(options.composerOutput(input), input.model);
+        }
         return result(buildNovelChapterComposerMockOutput(parseComposerInput(input)), input.model);
       }
       if (system.includes('writer.chapter')) {
@@ -956,6 +964,171 @@ describe('C1 模型调用计量（llm_call_logs）', () => {
     expect(calls.composer).toHaveLength(0);
     expect(calls.writer).toHaveLength(0);
     expect(await llmLogs(taskId)).toHaveLength(0);
+  });
+});
+
+describe('Agent 校验边界的计量（REV-02）', () => {
+  it('Composer 返回非法 JSON → 1 条 failure，不写 success', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider, calls } = createC1Provider({
+      composerOutput: () => ({ invalid: true }),
+    });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    expect(calls.composer).toHaveLength(1);
+    expect((await taskRow(taskId)).errorCode).toBe('AGENT_OUTPUT_INVALID');
+    const logs = await llmLogs(taskId);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      stage: 'agent:novel.composer@1.0.0',
+      success: false,
+      errorCode: 'AGENT_OUTPUT_INVALID',
+    });
+    // Provider 已返回结果，metadata 必须保留（不是 0）。
+    expect(logs[0]?.promptTokens).toBe(10);
+    expect(await db.chapterContract.count({ where: { workId: chain.workId } })).toBe(0);
+  });
+
+  it('Composer Schema 通过但语义校验失败 → 1 条 failure', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider } = createC1Provider({
+      composerOutput: (input) => ({
+        ...buildNovelChapterComposerMockOutput(parseComposerInput(input)),
+        targetWords: C1_TARGET_WORDS + 1,
+      }),
+    });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    expect((await taskRow(taskId)).errorCode).toBe('AGENT_OUTPUT_INVALID');
+    const logs = await llmLogs(taskId);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      stage: 'agent:novel.composer@1.0.0',
+      success: false,
+      errorCode: 'AGENT_OUTPUT_INVALID',
+    });
+    expect(await db.chapterContract.count({ where: { workId: chain.workId } })).toBe(0);
+  });
+
+  it('Writer 正文过短 → Composer success + Writer failure，无候选 / review', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider } = createC1Provider({ text: '太短了' });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    expect((await taskRow(taskId)).errorCode).toBe('AGENT_OUTPUT_INVALID');
+    const logs = await llmLogs(taskId);
+    expect(logs.map((log) => [log.stage, log.success, log.errorCode])).toEqual([
+      ['agent:novel.composer@1.0.0', true, null],
+      ['agent:writer.chapter@1.0.0', false, 'AGENT_OUTPUT_INVALID'],
+    ]);
+    expect(await db.chapterCandidate.count({ where: { workId: chain.workId } })).toBe(0);
+    expect(await reviewTasks(chain.workId)).toHaveLength(0);
+  });
+
+  it('Writer 正文超长 → Composer success + Writer failure，无候选 / review', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider } = createC1Provider({ text: 'a'.repeat(MAX_DRAFT_CHARS + 1) });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    expect((await taskRow(taskId)).errorCode).toBe('AGENT_OUTPUT_INVALID');
+    const logs = await llmLogs(taskId);
+    expect(logs.map((log) => [log.stage, log.success, log.errorCode])).toEqual([
+      ['agent:novel.composer@1.0.0', true, null],
+      ['agent:writer.chapter@1.0.0', false, 'AGENT_OUTPUT_INVALID'],
+    ]);
+    expect(await db.chapterCandidate.count({ where: { workId: chain.workId } })).toBe(0);
+    expect(await reviewTasks(chain.workId)).toHaveLength(0);
+  });
+
+  it('Agent 输入在 Provider 前失败 → 0 次调用且 0 条日志', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    await breakStoryBibleVersion(chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider, calls } = createC1Provider({});
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    expect(calls.composer).toHaveLength(0);
+    expect(calls.writer).toHaveLength(0);
+    expect(await llmLogs(taskId)).toHaveLength(0);
+  });
+
+  it('Writer Provider 超时 → 1 条 failure 并保留 callMetadata', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider } = createC1Provider({
+      writerError: new ModelProviderError('MODEL_TIMEOUT', '模型服务超时', {
+        retryable: false,
+        callMetadata: {
+          provider: 'mock',
+          model: 'mock-model',
+          usage: { promptTokens: 21, completionTokens: 5 },
+          latencyMs: 9,
+        },
+      }),
+    });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    const logs = await llmLogs(taskId);
+    expect(logs.map((log) => [log.stage, log.success])).toEqual([
+      ['agent:novel.composer@1.0.0', true],
+      ['agent:writer.chapter@1.0.0', false],
+    ]);
+    expect(logs[1]).toMatchObject({
+      provider: 'mock',
+      model: 'mock-model',
+      promptTokens: 21,
+      completionTokens: 5,
+      latencyMs: 9,
+      errorCode: 'MODEL_TIMEOUT',
+    });
+    expect(await db.chapterContract.count({ where: { workId: chain.workId } })).toBe(1);
+    expect(await db.chapterCandidate.count({ where: { workId: chain.workId } })).toBe(0);
   });
 });
 

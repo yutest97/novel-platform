@@ -5567,3 +5567,35 @@ scene / foreshadowing / question`。
 - 发 REV-02：计量边界改为完整 AgentRunner + 业务 accepted 校验；成功才写
   success，Agent / 业务校验失败写 failure 并保留 callMetadata；仍保证每次实际
   Provider 调用恰好一条日志，不改变已通过的 task_contexts。
+
+**C1-C-G-REV-02 Agent 校验边界计量（本地实现完成，待复审）**
+
+- `withLlmCallTelemetry` 改为 `createAgentCallTelemetry({ provider, db, taskId })`
+  （`packages/workflow/src/chapter/c1-telemetry.ts`）。包装后的 Provider 只把每次
+  实际 `generateJson` 的 stage / provider / model / usage / latency / 是否 accepted
+  收集到内存，**不写日志**；日志由服务的 accepted 边界提交：
+  - Composer：`composeNovelChapterContractWithSnapshot` 在
+    `runNovelChapterComposer`（AgentRunner JSON / Schema 校验 + Composer 语义
+    校验）成功后 `commitSuccess()`，抛错时 `commitFailure(error)`；
+  - Writer：`composeNovelChapterDraftWithSnapshot` 在 AgentRunner 与
+    `prepareDraftText` 都成功后 `commitSuccess()`，任一失败 `commitFailure(error)`；
+  - `AgentOutputInvalidError`、业务 `AGENT_OUTPUT_INVALID`、Provider error 统一
+    `success=false` + 稳定 errorCode；失败沿用收集到的 Provider metadata
+    （usage / latency），Provider 未返回时 usage 0、latency 本地测量；
+  - 每次实际 Provider 调用恰好一条日志：Provider 层不写，服务边界只提交一次；
+    输入校验在 Provider 前失败时收集为空，不写日志；已有合同 / 候选 Provider
+    0 次时同样不新增；
+  - telemetry 以可选第三参数传入 Composer / Writer 与两个持久化服务，公开输出
+    DTO、路由、合同、candidate、Reviewer 入队与 task_contexts 均未改。
+- 测试：原 24 条保留，新增 6 条真实 PostgreSQL / workflow：Composer 返回
+  `{invalid:true}` → 1 条 failure `AGENT_OUTPUT_INVALID` 且 metadata 非 0；
+  Schema 通过但语义无效 → 1 条 failure；Writer 正文过短 / 超长 → Composer
+  success + Writer failure，无 candidate / review；Story Bible 链在 Provider 前
+  损坏 → Provider 0 次、0 条日志；Writer Provider 超时 → 1 条 failure 且
+  `callMetadata` 的 usage / latency 原样保留。
+- 回归：workflow 1014 → **1020**，全量 2239 → **2245**（15 / 10 / 95 / 132 /
+  1020 / 907 / 66），八段 E2E **251**，空库 **24 / 33 / 35 / 101**；
+  无 migration / API / UI / Coordinator / ToolWorkflow。
+- 灵敏度：① 恢复 Provider 层提前 success → 新增边界用例 5 条失败；② 删除
+  `AGENT_OUTPUT_INVALID` 的 failure 日志 → 4 条失败；③ Provider 与服务边界同时
+  写 → 日志数量唯一性用例 3 条失败；均还原后 30/30。

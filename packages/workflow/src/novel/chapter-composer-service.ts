@@ -17,6 +17,7 @@ import type { Prisma, PrismaClient } from '@novel/db';
 import { isUuid } from '@novel/works';
 
 import { AgentRunner } from '../agent.js';
+import type { AgentCallTelemetry } from '../chapter/c1-telemetry.js';
 import {
   MAX_CONTRACT_TARGET_WORDS,
   MIN_CONTRACT_TARGET_WORDS,
@@ -502,6 +503,7 @@ export interface ComposeNovelChapterContractWithSnapshotResult {
 export async function composeNovelChapterContractWithSnapshot(
   db: PrismaClient,
   input: ComposeNovelChapterContractInput,
+  telemetry?: AgentCallTelemetry,
 ): Promise<ComposeNovelChapterContractWithSnapshotResult> {
   const runId = normalizeRunId(input.runId);
   const chapterNo = normalizeChapterNo(input.chapterNo);
@@ -530,9 +532,15 @@ export async function composeNovelChapterContractWithSnapshot(
     targetWords,
   };
 
+  // 计量边界：AgentRunner 输出 Schema 与 Composer 语义校验都通过后才写 success；
+  // Provider 抛错、Schema / 语义失败都写 failure。
   const result = await runNovelChapterComposer(new AgentRunner(input.provider), composerInput, {
     temperature: 0,
+  }).catch(async (error: unknown) => {
+    await telemetry?.commitFailure(error);
+    throw error;
   });
+  await telemetry?.commitSuccess();
 
   return {
     result: {

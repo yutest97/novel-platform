@@ -28,7 +28,7 @@ import {
   WRITER_CHAPTER_AGENT,
 } from './agents.js';
 import { buildC1TaskContextSources } from './c1-task-context.js';
-import { withLlmCallTelemetry } from './c1-telemetry.js';
+import { createAgentCallTelemetry } from './c1-telemetry.js';
 import { buildChapterDraftContext } from './context.js';
 import {
   freezeChapterContract,
@@ -403,16 +403,25 @@ export function createChapterDraftWorkflow(
             const existing = await loadExistingContract(db, fence.taskId);
             if (existing === null) {
               // C1 服务直接调用 AgentRunner，不经 `callAgent`：
-              // 这里套一层透明计量包装，每次实际 Composer 调用各写一条日志。
-              await persistComposedChapterContract(db, {
-                authorId: fence.authorId,
-                fence,
-                runId,
-                chapterNo: chapterContext.chapter.chapterNo,
-                style: chapterContext.style,
-                targetWords: chapterContext.targetWords,
-                provider: withLlmCallTelemetry(provider, { db, taskId: fence.taskId }),
+              // 计量器包住「AgentRunner + 服务 accepted 校验」，由服务边界提交。
+              const telemetry = createAgentCallTelemetry({
+                db,
+                taskId: fence.taskId,
+                provider,
               });
+              await persistComposedChapterContract(
+                db,
+                {
+                  authorId: fence.authorId,
+                  fence,
+                  runId,
+                  chapterNo: chapterContext.chapter.chapterNo,
+                  style: chapterContext.style,
+                  targetWords: chapterContext.targetWords,
+                  provider: telemetry.provider,
+                },
+                telemetry,
+              );
             }
             return;
           }
@@ -477,14 +486,23 @@ export function createChapterDraftWorkflow(
           if (c1RunId(context) !== null) {
             const chapterContext = requireState<ChapterDraftContext>(context, STATE_CONTEXT);
             // 失败不外泄为 legacy：C1 服务各自带写锁重验与幂等。
-            // 同样套计量包装：每次实际 Writer 调用各写一条日志。
-            await persistNovelChapterCandidate(db, {
-              authorId: fence.authorId,
-              fence,
-              style: chapterContext.style,
-              provider: withLlmCallTelemetry(provider, { db, taskId: fence.taskId }),
-              reviewTaskSpec: reviewTask,
+            // 计量器只在 Writer Agent + `prepareDraftText` 都通过后提交 success。
+            const telemetry = createAgentCallTelemetry({
+              db,
+              taskId: fence.taskId,
+              provider,
             });
+            await persistNovelChapterCandidate(
+              db,
+              {
+                authorId: fence.authorId,
+                fence,
+                style: chapterContext.style,
+                provider: telemetry.provider,
+                reviewTaskSpec: reviewTask,
+              },
+              telemetry,
+            );
             return;
           }
           const contract = requireState<FrozenContract>(context, STATE_CONTRACT);
