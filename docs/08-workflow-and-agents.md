@@ -5673,5 +5673,57 @@ scene / foreshadowing / question`。
   全部通过。独立 Worker 使用 `mock-c1-chapters`，默认 A1 mode 未改变。
 - 绑定 Work 的真实用户路径、Reviewer UI、幂等复用、C1 失败无 legacy 假成功、
   未绑定 legacy、安全与移动端均成立。E2E 新增截图和临时凭据已清理。
-- C1-C 完成。下一步 C1-D-A：Story Memory 只读快照，先统一 Story Bible /
-  current summaries / accepted current-version facts 的读取语义。
+
+**C1-D-A Work 级 Story Memory 只读快照（Trae 实现完成，待本地复审）**
+
+- 入口：`packages/workflow/src/novel/story-memory-snapshot.ts` 的
+  `buildStoryMemorySnapshot(db, { authorId, workId, maxChapters })`。
+  只读服务：不开 Agent、不写 Story Bible / Entity / WorkSetting、不接
+  Coordinator / HTTP / UI，无 migration。
+- 同一快照：所有读取放在**同一个** `RepeatableRead` 事务内，依次校验 /
+  读取 Work（`id + authorId`）、Story Bible header（同 Work / author）、
+  `currentVersion` 对应版本、`novel_run_work_bindings`、七类 approved source
+  refs、当前版本 nodes、当前版本摘要、accepted current-version facts；
+  不先读 header 再另开事务读 summaries / facts。
+- 返回 8 字段白名单：
+  `workId / storyBibleId / storyBibleVersionNo / storyBibleNodes /
+  sourceRevisions / finalizedChapters / acceptedFacts / truncated`。
+  不含 prompt、模型原始响应、Key / Cookie、正文全文或租约。
+- 节点：按 `nodeType / ordinal / nodeKey` 升序；`metadata` 只透传对象，
+  非对象归一为空对象；未知 nodeType 视为链损坏。
+- source refs：七类 `(artifactId, revisionNo)` 必须仍指向同一 run / author 的
+  approved 当前 revision，顺序固定为 concept / world / characters / plot /
+  master_outline / volume_outline / chapter_outline。
+- finalizedChapters：同一 Work 且 `status='finalized'`，`chapterNo` 升序
+  （`chapterNo` 相同再按章节 id）；INNER JOIN 该章最大 `version_no` 的正式
+  版本摘要，所以旧摘要、只有旧版本摘要的章节、未定稿章节与候选正文都不进入；
+  DTO 只含 `chapterId / chapterNo / title / versionId / versionNo / summaryId /
+  summary / summaryCreatedAt`。
+- acceptedFacts：`decision='accepted'`（rejected / undecided / 无决定不进）、
+  决定与候选 source version 一致、候选 run succeeded 且同 Work / 章节、
+  fact 来源版本等于该章当前最新正式版本（stale 不进）、章节必须落在同一
+  `included` CTE（已定稿 + 当前版本有摘要 + 未被截断）。排序
+  `chapterNo / createdAt / candidateId` 升序。
+- 截断：`maxChapters` 必须安全正整数（否则 `VALIDATION_FAILED`），超过
+  `MAX_STORY_MEMORY_CHAPTERS = 100` 时 clamp；facts 上限
+  `MAX_STORY_MEMORY_FACTS = 500`；`COUNT(*) OVER()` 在 LIMIT 前统计，
+  任一被截断即 `truncated=true`，章节与 facts 使用同一稳定顺序，重复调用一致。
+- 错误语义：非法 UUID / 跨作者 / Work 不存在 / 无 Story Bible →
+  `NOVEL_STORY_BIBLE_NOT_FOUND`；`currentVersion` 不是最大版本、版本行缺失、
+  binding 归属不符、七类 refs 漂移 / 非 approved / 非当前 revision、
+  当前版本无节点、nodeType 非法 → `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`。
+- 零写入：成功与失败路径都不写 `task_contexts` / audit / 任何数据库行。
+- 测试：`packages/workflow/test/story-memory-snapshot.test.ts` 13 条真实
+  PostgreSQL，覆盖白名单、accepted / rejected / undecided、stale fact、
+  未定稿、旧摘要、跨 Work、稳定排序、显式截断、截断稳定 / clamp、
+  版本与 refs 损坏、跨作者 404、零写入与 DTO 泄漏、`maxChapters` 校验。
+- 回归：workflow 1023 → **1036**、全量 2249 → **2262**
+  （15 / 10 / 95 / 132 / 1036 / 907 / 67）、九段 E2E **261** 回归、
+  空库 **24 / 33 / 35 / 101**；lint / typecheck / format / build 全 0。
+- 灵敏度：① 删除 `decision='accepted'` 过滤 → 第 2 条失败；
+  ② 去掉"当前最新正式版本" → 第 3 / 5 条失败；
+  ③ 颠倒章节 / facts 稳定排序 → 第 7 / 8 条失败；均还原后 13/13。
+- 未做：Continuity / Librarian / Reviewer Agent、Story Bible 写回、
+  Entity / WorkSetting 投影、Coordinator / ToolWorkflow / HTTP API / UI。
+- C1-D-A 实现完成，待本地复审。下一步 C1-D 后续卡（Continuity 等），
+  仍不接 Coordinator / ToolWorkflow。

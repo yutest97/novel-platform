@@ -49,7 +49,10 @@
   C1-C-G 经 REV-02 本地复审通过（workflow 1020 / 全量 2245）；
   C1-C-H 绑定作品章节工作台 E2E 本地复审通过
   （workflow 1023 / 全量 2249 / 九段 E2E 261）；
-  C1-C 完成；下一步 C1-D-A Story Memory 快照
+  C1-C 完成；
+  C1-D-A Story Memory 只读快照 Trae 实现完成、待本地复审
+  （workflow 1036 / 全量 2262 / 九段 E2E 261）；
+  下一步 C1-D 后续卡
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1439,7 +1442,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
 | C1-D | 连续性与故事记忆 | 已拆分，C1-D-A Story Memory 快照 |
-| C1-D-A | Story Memory 只读快照 | 待 Trae：统一 Story Bible / current summaries / accepted current-version facts；零写入 |
+| C1-D-A | Story Memory 只读快照 | Trae 实现完成、待本地复审：同一 RepeatableRead 快照读 Story Bible / current summaries / accepted current-version facts，13 条真实 PostgreSQL；workflow 1036 / 全量 2262 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1702,7 +1705,7 @@ C1-C-G-REV-02 卡：
 C1-C-H 卡：
 `docs/tasks/C1-C-H-bound-work-chapter-e2e.md`（本地复审通过）。
 C1-D-A 卡：
-`docs/tasks/C1-D-A-story-memory-snapshot.md`（待 Trae）。
+`docs/tasks/C1-D-A-story-memory-snapshot.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -1994,9 +1997,21 @@ C1-D-A 卡：
   Codex 独立复跑全量 **2249**、九段 E2E **261**（`@c1-writing` 10/10）、
   空库 24 / 33 / 35 / 101 与 lint / typecheck / build / whitespace check；
   默认 A1 legacy mode 未变，C1 / legacy 浏览器路径均成立；
-- C1-C 完成。下一步执行 `C1-D-A`：新增 Story Memory 只读快照，统一读取
-  Story Bible 当前版本、current summaries、accepted current-version facts 与
-  source revisions；稳定排序、显式截断、零写入。仍不接 Coordinator /
+- C1-C 完成；
+- `C1-D-A` Trae 实现完成、待本地复审：新增
+  `packages/workflow/src/novel/story-memory-snapshot.ts`，
+  `buildStoryMemorySnapshot(db, { authorId, workId, maxChapters })` 在同一个
+  `RepeatableRead` 事务内读取 Work / Story Bible header 与当前版本 / binding /
+  七类 approved source refs / nodes / 当前版本摘要 / accepted current-version
+  facts，返回 8 字段白名单 DTO。nodes 按 `nodeType / ordinal / nodeKey`、
+  章节按 `chapterNo`、facts 按 `chapterNo / createdAt / candidateId` 稳定排序；
+  `maxChapters` clamp 100、facts 上限 500，超限显式 `truncated=true`；
+  跨作者 / 不存在 / 无 Story Bible 统一 404，版本 / refs / 节点损坏统一
+  dependency invalid；成功与失败都零写入。新增 13 条真实 PostgreSQL 测试；
+  workflow 1023 → **1036**、全量 2249 → **2262**（15 / 10 / 95 / 132 / 1036 /
+  907 / 67）、九段 E2E **261** 回归、空库 24 / 33 / 35 / 101 与 lint /
+  typecheck / format / build 全 0；三项灵敏度分别命中第 2 / 第 3+5 /
+  第 7+8 条，恢复后 13/13。下一步 C1-D 后续卡，仍不接 Coordinator /
   ToolWorkflow；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。

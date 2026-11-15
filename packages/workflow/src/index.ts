@@ -895,3 +895,17 @@ export {
   type PreparedCharactersCandidate,
   type RequestCharactersApprovalInput,
 } from './novel/characters-service.js';
+
+export {
+  MAX_STORY_MEMORY_CHAPTERS,
+  MAX_STORY_MEMORY_FACTS,
+  STORY_MEMORY_SOURCE_KEYS,
+  buildStoryMemorySnapshot,
+  type BuildStoryMemorySnapshotInput,
+  type StoryMemorySnapshot,
+  type StoryMemorySnapshotChapter,
+  type StoryMemorySnapshotFact,
+  type StoryMemorySnapshotNode,
+  type StoryMemorySnapshotSourceRevision,
+  type StoryMemorySourceKey,
+} from './novel/story-memory-snapshot.js';
