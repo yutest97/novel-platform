@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-F",
-  "card": "docs/tasks/C1-C-F-writer-candidate-persistence.md",
-  "status": "passed",
-  "baseCommit": "d06693a",
-  "traeCommit": "d821253",
+  "taskId": "C1-C-G",
+  "card": "docs/tasks/C1-C-G-c1-chapter-draft-workflow.md",
+  "status": "ready_for_review",
+  "baseCommit": "d821253",
+  "traeCommit": "51cb77b",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-C-G",
-  "updatedAt": "2026-11-15T13:01:13.5243181+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-15T13:45:00.0000000+08:00"
 }
