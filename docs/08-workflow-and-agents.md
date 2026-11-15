@@ -5608,7 +5608,7 @@ scene / foreshadowing / question`。
   不再提前记 success。C1 task_contexts 与 legacy 路径回归保持通过。
 - 下一步 C1-C-H：通过现有章节工作台做绑定 Work 的真实浏览器用户路径 E2E。
 
-**C1-C-H 绑定作品章节写作浏览器 E2E（本卡）**
+**C1-C-H 绑定作品章节写作浏览器 E2E（本地复审通过）**
 
 - 范围：只补浏览器 E2E 与测试夹具 / mock 模式；不新增生产 API / 页面 /
   Coordinator / ToolWorkflow，不生成正式 ChapterVersion，无 migration。
@@ -5668,4 +5668,10 @@ scene / foreshadowing / question`。
   ② C1 失败自动回退 legacy → 第 5 条失败，第 6 条保持通过（回退仍复用已冻结
   C1 合同，确定性 Writer 失败在 legacy Writer 上同样触发，无可观察假成功）；
   ③ 删除 Reviewer task 自动入队 → 第 3 条失败；均还原后 10/10。
-- 下一步 C1-D：连续性与故事记忆（Continuity、设定 / 文风审查、伏笔、Librarian 受控写回）。
+- Codex 独立复审：全量 **2249**、九段 E2E **261**（`@c1-writing` 10/10）、
+  空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check
+  全部通过。独立 Worker 使用 `mock-c1-chapters`，默认 A1 mode 未改变。
+- 绑定 Work 的真实用户路径、Reviewer UI、幂等复用、C1 失败无 legacy 假成功、
+  未绑定 legacy、安全与移动端均成立。E2E 新增截图和临时凭据已清理。
+- C1-C 完成。下一步 C1-D-A：Story Memory 只读快照，先统一 Story Bible /
+  current summaries / accepted current-version facts 的读取语义。

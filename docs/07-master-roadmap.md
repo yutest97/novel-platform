@@ -113,7 +113,7 @@
 | **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | REV-01 本地复审通过；15 条 UI / 静态测试 |
 | **C1-B-D-D-D-C-REV-01** | 绑定摘要 artifact 身份 | 已绑定摘要同时展示 chapter outline artifact 短 id 与 revision；补 helper / 页面断言 | 本地复审通过：web 907 / 全量 2107 |
 | **C1-B-D-D-D-D** | Work 绑定初始化 E2E | 未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 | 本地复审通过：10 条 `@binding`，八段 E2E 251 |
-| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-G 经 REV-02 本地复审通过；下一步绑定作品章节 E2E |
+| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C 本地复审通过：完整 C1 写作链已接入现有章节工作台 |
 | **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | REV-01 本地复审通过；30 条测试 |
 | **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地复审通过：workflow 912 / 全量 2137 |
 | **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 本地复审通过：workflow 916 / 全量 2141 |
@@ -126,8 +126,9 @@
 | **C1-C-G** | C1 chapter.draft 路由 | 已绑定 Work 走 C1 contract + writer candidate；未绑定保留 A1 legacy；C1 失败不得悄悄回退 | 首次复审不通过：C1 调用未记 `llm_call_logs`；task_contexts 仍是 legacy 来源 |
 | **C1-C-G-REV-01** | C1 Worker 计量与上下文追溯 | 每次 Composer / Writer 实际调用安全计量；C1 task_contexts 反映 StoryBible / outline / refs / 摘要，legacy 保持不变 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | **C1-C-G-REV-02** | Agent 校验边界计量 | 以完整 AgentRunner + 业务 accepted 校验为计量边界；Schema / 语义 / 正文校验失败写 failure，保留 callMetadata | 本地复审通过：30 条 C1 tests |
-| **C1-C-H** | 绑定作品章节写作 E2E | 现有章节工作台触发绑定 Work 的 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy | Trae 实现完成、待本地复审：10 条 `@c1-writing`；E2E 九段 261 |
-| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
+| **C1-C-H** | 绑定作品章节写作 E2E | 现有章节工作台触发绑定 Work 的 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy | 本地复审通过：10 条 `@c1-writing`；九段 E2E 261 |
+| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 已开始拆分，C1-D-A Story Memory 快照 |
+| **C1-D-A** | Story Memory 只读快照 | 统一读取 Story Bible 当前版本、current summaries、accepted current-version facts 与 source revisions；稳定排序、显式截断、零写入 | 待 Trae 实施（基线 `56df6b7`） |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
 | **M2-B4** | 资源余额流水 | 表、API、UI、E2E | **暂停**（不删除） |
@@ -351,3 +352,4 @@
 | 2026-11-15 | C1-C-G-REV-02 Trae 实现完成、待本地复审：`withLlmCallTelemetry` 改为调用收集器，Provider 只记录每次实际调用的安全元数据；Composer 在 `runNovelChapterComposer`（JSON / Schema + 语义校验）后、Writer 在 `prepareDraftText` 后调用 `commitSuccess`，失败调用 `commitFailure`（`AgentOutputInvalidError` / 业务 `AGENT_OUTPUT_INVALID` / Provider error 统一 failure，保留 `callMetadata`）。原 24 条保留 + 新增 6 条（非法 JSON、语义无效、正文过短、超长、Provider 前失败 0 次 0 日志、Writer 超时保 metadata）；workflow 1014 → **1020**、全量 2239 → **2245**（15 / 10 / 95 / 132 / 1020 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Coordinator / ToolWorkflow；三项灵敏度分别命中 5 / 4 / 3 条，恢复后 30/30 |
 | 2026-11-15 | C1-C-G-REV-02 本地复审通过：调用收集器只在完整 Agent + 业务 accepted 校验后提交 success，AgentOutputInvalid / 正文长度 / Provider 错误均写 failure 并保留 callMetadata，输入前置失败 0 日志。独立复跑 30/30、全量 2245、八段 E2E 251、空库 24 / 33 / 35 / 101 与静态检查 / build；上一轮 invalid Composer 实验现正确记为 failure。下一步 C1-C-H 绑定作品章节工作台 E2E |
 | 2026-11-15 | C1-C-H Trae 实现完成、待本地复审：新增 `CHAPTER_MOCK_MODE`（默认 `a1-legacy` 不变，`mock-c1-chapters` 按 `novel.composer` / `writer.chapter` 身份分派，Writer 失败开关只对 C1 合同 + 固定 `style.tone` 生效）与 `apps/web/e2e/chapter-workbench-c1.spec.ts` 10 条 `@c1-writing`。浏览器路径覆盖已绑定 Work 成功合同 / 候选 / 计划 / 字数、Reviewer 自动入队与审阅区、同 task 复用、Composer / Writer / Story Bible 漂移失败不回退、未绑定 legacy、无泄漏、390×844。workflow 1020 → **1023**、worker 66 → **67**、全量 2245 → **2249**（15 / 10 / 95 / 132 / 1023 / 907 / 67）、E2E 八段 **251** → 九段 **261**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Runtime / ToolWorkflow；三项灵敏度分别命中第 1 / 第 5 / 第 3 条，恢复后 10/10。下一步 C1-D |
+| 2026-11-15 | C1-C-H 本地复审通过：独立 `mock-c1-chapters` Worker 驱动 10 条 `@c1-writing`，完成绑定 Work 的合同 / 候选 / Reviewer UI、幂等、失败无 legacy 回退、未绑定 legacy、安全与移动端路径。独立复跑全量 2249、九段 E2E 261、空库 24 / 33 / 35 / 101 与静态检查 / build。C1-C 完成，下一步 C1-D-A Story Memory 快照 |
