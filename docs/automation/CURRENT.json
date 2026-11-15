@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-B",
-  "card": "docs/tasks/C1-D-B-continuity-agent.md",
-  "status": "ready_for_review",
-  "baseCommit": "2324823",
-  "traeCommit": "b7fd6267bd6662b4a39d70adae2b0c6a0224ad64",
+  "taskId": "C1-D-B-REV-01",
+  "card": "docs/tasks/C1-D-B-REV-01-input-validation-order.md",
+  "status": "ready_for_trae",
+  "baseCommit": "b7fd626",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
-  "nextTask": "C1-D",
-  "updatedAt": "2026-11-15T22:41:00.0000000+08:00"
+  "attempt": 2,
+  "nextTask": null,
+  "updatedAt": "2026-11-15T22:27:05.6570807+08:00"
 }

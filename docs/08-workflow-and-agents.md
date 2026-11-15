@@ -5776,7 +5776,7 @@ scene / foreshadowing / question`。
   C1-D-B 只实现 `novel.continuity@1.0.0` 严格 Agent 契约与确定性 Mock，
   不接 DB 服务 / Runtime / ToolWorkflow / HTTP / UI。
 
-**C1-D-B Continuity Agent 契约与确定性 Mock（Trae 实现完成，待本地复审）**
+**C1-D-B Continuity Agent 契约与确定性 Mock（首次复审不通过；REV-01 待执行）**
 
 - 身份：`novel.continuity@1.0.0`；`continuity.review` 仅作常量
   `NOVEL_CONTINUITY_FUTURE_TOOL_NAME` 预留，不注册、不在
@@ -5836,3 +5836,12 @@ scene / foreshadowing / question`。
 - 未做：Continuity DB 输入装配 / 结果持久化 / Runtime 工具 / allowedTools、
   Librarian 与 Story Bible / Entity / WorkSetting 写回、自动改写与处置、
   API / UI / 新浏览器 E2E、RAG / 图谱、migration。
+- **首次 Codex 本地复审不通过**：合法输入、七类输出、语义门禁与确定性 Mock
+  成立，原 23 条测试通过；但 `runNovelContinuity` 在 `AgentRunner.run`
+  完成输入 Schema 校验前调用 `resolveNovelContinuityContext(input)`，直接
+  解引用 `input.storyMemory.acceptedFacts` 等字段。复审实验传入 `{}` 实际得到
+  `TypeError: Cannot read properties of undefined (reading 'acceptedFacts')`；
+  `storyMemory=null`、数组为 `null` 或缺少字段同样不会返回卡面要求的
+  `AGENT_INPUT_INVALID`。发 REV-01：先让 AgentRunner 校验输入，再构造语义
+  上下文；补缺失 / `null` / 畸形嵌套结构且 Provider 0 次的回归，其他输出门禁、
+  Mock、Runtime 边界不变。
