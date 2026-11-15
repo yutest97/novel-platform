@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-A-REV-01",
-  "card": "docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md",
-  "status": "passed",
-  "baseCommit": "4218158",
-  "traeCommit": "524e87f54f64f92b2d6baf090db0589678f750a0",
+  "taskId": "C1-D-B",
+  "card": "docs/tasks/C1-D-B-continuity-agent.md",
+  "status": "ready_for_review",
+  "baseCommit": "2324823",
+  "traeCommit": "b7fd6267bd6662b4a39d70adae2b0c6a0224ad64",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-B",
-  "updatedAt": "2026-11-15T21:57:15.7047565+08:00"
+  "attempt": 1,
+  "nextTask": "C1-D",
+  "updatedAt": "2026-11-15T22:41:00.0000000+08:00"
 }
