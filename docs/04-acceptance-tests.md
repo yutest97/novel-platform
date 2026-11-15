@@ -1760,3 +1760,15 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-598 | 十条代码侧语义门禁 | evidence trim 后非空且是本次 draft 真实连续子串；explanation / suggestion trim 后非空且拒绝 HTML / Markdown / SQL / Prisma / 路径 / shell / 工具名 / prompt / provider / model / 正式写入意图；`passed === (issues.length === 0)`；`memoryTruncated === storyMemory.truncated`；相同 `category + evidence.trim()` 不重复；三类引用逐个命中本次投影、各自去重，重复引用直接拒绝；任一失败统一 `AGENT_OUTPUT_INVALID`，错误只含路径与固定原因，不回显正文 / 引文 / 建议 / 事实内容；语义失败仍保留 provider / model / usage / latency 安全元数据 | `packages/workflow/test/novel-continuity-agent.test.ts`（8–17、21、23） |
 | AT-WF-599 | 确定性 Mock 与回归 | `createNovelContinuityMockProvider()` 不联网、不读 Key / 时钟 / 随机数，同一输入 byte-equivalent；evidence 取 draft 第一段非空白连续文本（≤120 字）；按 `chapterNo % 7` 七类全覆盖；引用只取投影首项、无则空数组；`memoryTruncated` 原样跟随；输出走同一 Schema 与语义校验；不进入生产 Provider 身份分派、不新增 Worker 环境变量。workflow 1042 → **1065**（新增 23 条纯内存）、全量 2268 → **2291**（15 / 10 / 95 / 132 / 1065 / 907 / 67）、九段 E2E **261** 回归、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Worker 模式 / Coordinator / Runtime / ToolWorkflow / DB 服务。灵敏度：① 去掉 evidence 子串校验 → 第 10（及依赖伪造引文的 21）条失败；② 去掉三类引用白名单 → 第 14 / 15 / 16 条失败；③ 去掉 `memoryTruncated` 一致性校验 → 第 12 条失败；均还原后 23/23 | `packages/workflow/test/novel-continuity-agent.test.ts`（18–20）、workflow / 全量 / 九段 E2E 日志 |
 | AT-WF-600 | C1-D-B 首次本地复审不通过 | 合法输入、七类输出、证据 / 引用门禁、Mock 与既有 23 条测试成立；但 `runNovelContinuity` 在 AgentRunner 校验输入前调用 `resolveNovelContinuityContext(input)`，会先解引用 `input.storyMemory.acceptedFacts` 等深层字段。复审实验传入 `{}` 实际得到 `TypeError: Cannot read properties of undefined (reading 'acceptedFacts')`，不是卡面要求的 `AGENT_INPUT_INVALID`；`storyMemory=null`、数组为 `null` 或缺少字段同样会绕过稳定输入错误。发 REV-01，只修校验顺序并补缺失 / `null` / 畸形嵌套结构与 Provider 0 次回归 | `continuity-agent.ts`、`novel-continuity-agent.test.ts` |
+
+## 80. C1-D-B-REV-01 输入校验顺序
+
+> 对应 `docs/tasks/C1-D-B-REV-01-input-validation-order.md`。
+> 只修运行入口顺序并补畸形输入回归；不改输入 / 输出 Schema、七类、Mock、
+> 工具名常量或 allowedTools，不新增 API / UI / Worker 模式 / Runtime，
+> 无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-601 | 畸形结构统一稳定输入错误且 Provider 0 次 | `runNovelContinuity` **先** `runner.run`：输入 Schema 失败由 AgentRunner 原生抛 `AGENT_INPUT_INVALID`，Provider `generateJson` 0 次；只有输入通过且输出符合 Schema 后才 `resolveNovelContinuityContext` / 语义校验。表驱动覆盖 `{}`、缺少 `storyMemory`、`storyMemory=null`、`acceptedFacts=null`、`storyBibleNodes=null`、缺少 `storyBibleNodes`、`finalizedChapters=null`、`acceptedFacts` 成员为 `null`、`storyBibleNodes` 成员为 `null`；每例断言错误码恰为 `AGENT_INPUT_INVALID`、`error.name !== 'TypeError'`、Provider 0 次，且错误信息不回显注入的哨兵字段值 | `packages/workflow/test/novel-continuity-agent.test.ts`（24） |
+| AT-WF-602 | 合法输入后的语义失败与回归 | 合法输入 + 伪造 evidence 仍为 `AGENT_OUTPUT_INVALID`，只报告 `$.issues[0].evidence`，保留 provider / model / usage / latency 元数据；原 23 条契约 / 七类 / 引用门禁 / Mock 用例全部保留并通过。workflow 1065 → **1067**、全量 2291 → **2293**（15 / 10 / 95 / 132 / 1067 / 907 / 67）、九段 E2E **261** 回归、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Worker 模式 / Coordinator / Runtime / ToolWorkflow / DB 服务。灵敏度：把 `resolveNovelContinuityContext` 挪回 `runner.run` 之前 → 第 24 条退回 TypeError 失败；恢复后 25/25 | `packages/workflow/test/novel-continuity-agent.test.ts`（25） |

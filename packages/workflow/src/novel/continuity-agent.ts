@@ -523,6 +523,9 @@ function normalizeUniqueValues<T>(
 /**
  * 运行 Continuity 并强制经过专用语义校验。
  *
+ * 顺序固定：先 `runner.run`（输入 Schema 失败由 AgentRunner 原生抛
+ * `AGENT_INPUT_INVALID`，Provider 0 次），只有输入通过且输出符合 Schema 后
+ * 才构造语义上下文并校验，避免畸形输入在 Schema 之前抛 TypeError。
  * 纯内存调用：不记录日志、不写数据库、不决定下一步；语义失败仍保留本次真实
  * 调用的安全元数据（provider / model / usage / latency）。
  */
@@ -531,9 +534,9 @@ export async function runNovelContinuity(
   input: NovelContinuityInput,
   options: AgentRunOptions = {},
 ): Promise<AgentRunResult<NovelContinuityOutput>> {
-  const context = resolveNovelContinuityContext(input);
   const result = await runner.run<NovelContinuityOutput>(NOVEL_CONTINUITY_AGENT, input, options);
   try {
+    const context = resolveNovelContinuityContext(input);
     return {
       ...result,
       output: validateNovelContinuityOutput(result.output, context),

@@ -5845,3 +5845,32 @@ scene / foreshadowing / question`。
   `AGENT_INPUT_INVALID`。发 REV-01：先让 AgentRunner 校验输入，再构造语义
   上下文；补缺失 / `null` / 畸形嵌套结构且 Provider 0 次的回归，其他输出门禁、
   Mock、Runtime 边界不变。
+
+**C1-D-B-REV-01 输入校验顺序（Trae 实现完成，待本地复审）**
+
+- 修复：`runNovelContinuity` 现在严格按顺序执行——
+  1. `runner.run(NOVEL_CONTINUITY_AGENT, input, options)`：输入 Schema 失败由
+     AgentRunner 原生抛 `AGENT_INPUT_INVALID`，Provider `generateJson` **0 次**；
+  2. 输入通过且 Provider 输出符合输出 Schema 后，才在 `try` 内调用
+     `resolveNovelContinuityContext(input)` 并执行 evidence / 引用 /
+     truncated 语义门禁；
+  3. 语义失败仍为 `AGENT_OUTPUT_INVALID`，错误只含路径与固定原因，并保留
+     provider / model / usage / latency。
+- 不变：`continuityInputSchema`、七类输出、Mock、`continuity.review` 常量与
+  `NOVEL_ALLOWED_TOOLS` 均未改动；公开签名不变，上下文构造仍可独立调用；
+  没有新增 catch 吞错、默认输入回退或 TypeError → 成功映射。
+- 回归：原 23 条全部保留；新增表驱动 9 类畸形输入——
+  `{}`、缺 `storyMemory`、`storyMemory=null`、`acceptedFacts=null`、
+  `storyBibleNodes=null`、缺 `storyBibleNodes`、`finalizedChapters=null`、
+  `acceptedFacts` 元素 `null`、`storyBibleNodes` 元素 `null`；
+  每例断言错误码恰为 `AGENT_INPUT_INVALID`、`error.name !== 'TypeError'`、
+  Provider 0 次、错误信息不含注入哨兵值；另加合法输入 + 伪造 evidence
+  仍 `AGENT_OUTPUT_INVALID` 且 `$.issues[0].evidence` + callMetadata 保留。
+- 回归数字：workflow 1065 → **1067**、全量 2291 → **2293**
+  （15 / 10 / 95 / 132 / 1067 / 907 / 67）、九段 E2E **261** 回归、
+  空库 **24 / 33 / 35 / 101**；lint / typecheck / format / build 全 0。
+- 灵敏度：把 `resolveNovelContinuityContext` 挪回 `runner.run` 之前 →
+  第 24 条退回 `TypeError` 失败；恢复后 25/25。
+- 未做：Continuity DB 输入装配 / 结果持久化 / Runtime 工具 / allowedTools、
+  Librarian 与写回、自动改写与处置、API / UI / 新浏览器 E2E、RAG / 图谱、
+  migration。

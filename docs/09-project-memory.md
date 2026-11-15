@@ -55,7 +55,9 @@
   （workflow 1042 / 全量 2268 / 九段 E2E 261）；
   C1-D-B Continuity Agent 契约与确定性 Mock 首次复审不通过
   （workflow 1065 / 全量 2291 / 九段 E2E 261）；
-  下一步 C1-D-B-REV-01 输入校验顺序
+  C1-D-B-REV-01 输入校验顺序 Trae 实现完成、待本地复审
+  （workflow 1067 / 全量 2293 / 九段 E2E 261）；
+  下一步 C1-D 后续卡
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1444,11 +1446,11 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A 经 REV-01 本地复审通过，C1-D-B 首次复审不通过，下一步 REV-01 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A 经 REV-01 本地复审通过，C1-D-B REV-01 实现完成待复审 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
-| C1-D-B-REV-01 | 输入校验顺序 | 待执行：先 AgentRunner 输入校验、后语义上下文；畸形结构统一 `AGENT_INPUT_INVALID` 且 Provider 0 次 |
+| C1-D-B-REV-01 | 输入校验顺序 | Trae 实现完成、待本地复审：先 `runner.run` 后语义上下文；畸形输入统一 `AGENT_INPUT_INVALID` 且 Provider 0 次；25 条纯内存，workflow 1067 / 全量 2293 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1717,7 +1719,7 @@ C1-D-A-REV-01 卡：
 C1-D-B 卡：
 `docs/tasks/C1-D-B-continuity-agent.md`（首次复审不通过）。
 C1-D-B-REV-01 卡：
-`docs/tasks/C1-D-B-REV-01-input-validation-order.md`（待执行）。
+`docs/tasks/C1-D-B-REV-01-input-validation-order.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2056,6 +2058,17 @@ C1-D-B-REV-01 卡：
   `TypeError: Cannot read properties of undefined (reading 'acceptedFacts')`；
   `storyMemory=null`、数组为 `null` 或缺少字段同样绕过稳定输入错误。下一步
   C1-D-B-REV-01 只修校验顺序并补 Provider 0 次回归；
+- `C1-D-B-REV-01` Trae 实现完成、待本地复审：`runNovelContinuity` 改为先
+  `runner.run`，输入 Schema 失败由 AgentRunner 原生抛 `AGENT_INPUT_INVALID`、
+  Provider 0 次；只有输入通过且输出符合 Schema 后才构造语义上下文并执行
+  evidence / 引用 / truncated 门禁。未改输入 / 输出 Schema、七类、Mock、
+  `continuity.review` 常量与 allowedTools。新增表驱动 9 类畸形输入回归并
+  断言稳定错误码、非 TypeError、Provider 0 次、不回显哨兵值；另加合法输入
+  + 伪造 evidence 保留 callMetadata。25 条纯内存；workflow 1065 → **1067**、
+  全量 2291 → **2293**（15 / 10 / 95 / 132 / 1067 / 907 / 67）、九段 E2E
+  **261** 回归、空库 24 / 33 / 35 / 101 与 lint / typecheck / format / build
+  全 0；灵敏度：把上下文构造挪回 `runner.run` 之前 → 第 24 条退回 TypeError，
+  恢复后 25/25。下一步 C1-D 后续卡；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

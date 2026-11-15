@@ -422,3 +422,133 @@ describe('novel.continuity 确定性 Mock', () => {
     expect(accepted.issues).toHaveLength(1);
   });
 });
+
+/** 计数 Provider：返回合法零问题输出，同时记录真实调用次数。 */
+function countingProvider(): { readonly provider: ModelProvider; readonly count: () => number } {
+  let calls = 0;
+  const result: ModelJsonResult = {
+    json: { passed: true, memoryTruncated: false, issues: [] },
+    provider: 'counting',
+    model: 'counting-model',
+    usage: { promptTokens: 3, completionTokens: 1 },
+    latencyMs: 0,
+  };
+  const provider: ModelProvider = {
+    name: 'counting',
+    defaultModel: 'counting-model',
+    generateJson() {
+      calls += 1;
+      return Promise.resolve(result);
+    },
+    generateText() {
+      calls += 1;
+      return Promise.reject(new Error('不应被调用'));
+    },
+  };
+  return { provider, count: () => calls };
+}
+
+describe('novel.continuity 输入校验顺序（C1-D-B-REV-01）', () => {
+  it('24. 缺失 / null / 畸形嵌套输入一律 AGENT_INPUT_INVALID 且 Provider 0 次', async () => {
+    const base = baseInput();
+    const cases: readonly { readonly name: string; readonly input: unknown }[] = [
+      { name: '{}', input: {} },
+      {
+        name: '缺少 storyMemory',
+        input: { chapter: base.chapter, draft: base.draft },
+      },
+      {
+        name: 'storyMemory = null',
+        input: { chapter: base.chapter, draft: base.draft, storyMemory: null },
+      },
+      {
+        name: 'acceptedFacts = null',
+        input: {
+          ...base,
+          storyMemory: { ...base.storyMemory, acceptedFacts: null },
+        },
+      },
+      {
+        name: 'storyBibleNodes = null',
+        input: {
+          ...base,
+          storyMemory: { ...base.storyMemory, storyBibleNodes: null },
+        },
+      },
+      {
+        name: '缺少 storyBibleNodes',
+        input: {
+          ...base,
+          storyMemory: {
+            storyBibleVersionNo: base.storyMemory.storyBibleVersionNo,
+            finalizedChapters: base.storyMemory.finalizedChapters,
+            acceptedFacts: base.storyMemory.acceptedFacts,
+            truncated: base.storyMemory.truncated,
+          },
+        },
+      },
+      {
+        name: 'finalizedChapters = null',
+        input: {
+          ...base,
+          storyMemory: { ...base.storyMemory, finalizedChapters: null },
+        },
+      },
+      {
+        name: 'acceptedFacts 成员为 null',
+        input: {
+          ...base,
+          storyMemory: { ...base.storyMemory, acceptedFacts: [null] },
+        },
+      },
+      {
+        name: 'storyBibleNodes 成员为 null',
+        input: {
+          ...base,
+          storyMemory: { ...base.storyMemory, storyBibleNodes: [null] },
+        },
+      },
+    ];
+
+    for (const item of cases) {
+      const { provider, count } = countingProvider();
+      // 注入哨兵值，证明错误信息不回显输入字段值。
+      const leakyInput = {
+        ...(item.input as Record<string, unknown>),
+        draft: 'SENTINEL-DRAFT',
+        chapter: { id: CHAPTER_ID, chapterNo: 1, title: 'SENTINEL-TITLE' },
+      };
+      const error = await expectCode(
+        runNovelContinuity(
+          new AgentRunner(provider),
+          leakyInput as unknown as NovelContinuityInput,
+        ),
+        'AGENT_INPUT_INVALID',
+      );
+      expect(error.name).not.toBe('TypeError');
+      expect(count()).toBe(0);
+      const issues = (error as { readonly issues?: readonly { readonly path: string }[] }).issues;
+      const serialized = `${error.message}${JSON.stringify(issues ?? [])}`;
+      expect(serialized).not.toContain('SENTINEL');
+    }
+  });
+
+  it('25. 合法输入 + 伪造 evidence 仍为 AGENT_OUTPUT_INVALID 且保留元数据', async () => {
+    const providerWithBadOutput = new MockProvider({
+      json: outputOf([issue({ evidence: '伪造引文 SENTINEL' })]) as unknown as MockJsonValue,
+      model: 'mock-continuity',
+      latencyMs: 5,
+    });
+    const error = await expectCode(
+      runNovelContinuity(new AgentRunner(providerWithBadOutput), baseInput()),
+      'AGENT_OUTPUT_INVALID',
+    );
+    expect(error.name).not.toBe('TypeError');
+    expect((error as AgentOutputInvalidError).callMetadata?.provider).toBe('mock');
+    expect((error as AgentOutputInvalidError).callMetadata?.model).toBe('mock-continuity');
+    expect((error as AgentOutputInvalidError).callMetadata?.latencyMs).toBe(5);
+    const issues = (error as { readonly issues?: readonly { readonly path: string }[] }).issues;
+    expect(issues?.map((item) => item.path)).toEqual(['$.issues[0].evidence']);
+    expect(JSON.stringify(issues)).not.toContain('SENTINEL');
+  });
+});
