@@ -909,3 +909,41 @@ export {
   type StoryMemorySnapshotSourceRevision,
   type StoryMemorySourceKey,
 } from './novel/story-memory-snapshot.js';
+
+export {
+  MAX_CONTINUITY_ACCEPTED_FACTS,
+  MAX_CONTINUITY_DRAFT_CHARS,
+  MAX_CONTINUITY_EVIDENCE_CHARS,
+  MAX_CONTINUITY_EXPLANATION_CHARS,
+  MAX_CONTINUITY_FINALIZED_CHAPTERS,
+  MAX_CONTINUITY_ISSUES,
+  MAX_CONTINUITY_NODE_BODY_CHARS,
+  MAX_CONTINUITY_REFS,
+  MAX_CONTINUITY_STORY_BIBLE_NODES,
+  MAX_CONTINUITY_SUGGESTION_CHARS,
+  NOVEL_CONTINUITY_AGENT,
+  NOVEL_CONTINUITY_AGENT_NAME,
+  NOVEL_CONTINUITY_CATEGORIES,
+  NOVEL_CONTINUITY_FUTURE_TOOL_NAME,
+  NOVEL_CONTINUITY_OUTPUT_SCHEMA,
+  NOVEL_CONTINUITY_PROMPT_VERSION,
+  NOVEL_CONTINUITY_SEVERITIES,
+  resolveNovelContinuityContext,
+  runNovelContinuity,
+  validateNovelContinuityOutput,
+  type NovelContinuityCategory,
+  type NovelContinuityInput,
+  type NovelContinuityIssue,
+  type NovelContinuityOutput,
+  type NovelContinuitySeverity,
+  type NovelContinuityValidationContext,
+} from './novel/continuity-agent.js';
+
+export {
+  NOVEL_CONTINUITY_MOCK_MAX_EVIDENCE_CHARS,
+  buildNovelContinuityMockOutput,
+  createNovelContinuityMockProvider,
+  pickContinuityMockCategory,
+  pickContinuityMockEvidence,
+  type NovelContinuityMockOptions,
+} from './novel/continuity-mock.js';

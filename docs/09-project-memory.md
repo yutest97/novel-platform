@@ -53,7 +53,9 @@
   C1-D-A Story Memory 快照首次复审不通过（accepted fact 被摘要存在性过滤）；
   C1-D-A-REV-01 facts / summaries 解耦本地复审通过
   （workflow 1042 / 全量 2268 / 九段 E2E 261）；
-  下一步 C1-D-B Continuity Agent 契约与确定性 Mock
+  C1-D-B Continuity Agent 契约与确定性 Mock Trae 实现完成、待本地复审
+  （workflow 1065 / 全量 2291 / 九段 E2E 261）；
+  下一步 C1-D 后续卡
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1445,7 +1447,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D | 连续性与故事记忆 | 已拆分；C1-D-A 经 REV-01 本地复审通过，下一步 C1-D-B |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
-| C1-D-B | Continuity Agent 契约 | 待执行：`novel.continuity@1.0.0` + 严格 Schema / 语义校验 + 确定性 Mock；只消费安全 Story Memory 投影，不接 DB / Runtime / API / UI |
+| C1-D-B | Continuity Agent 契约 | Trae 实现完成、待本地复审：`novel.continuity@1.0.0` + 严格 Schema / 10 条语义门禁 + 确定性 Mock；23 条纯内存；workflow 1065 / 全量 2291 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1712,7 +1714,7 @@ C1-D-A 卡：
 C1-D-A-REV-01 卡：
 `docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md`（本地复审通过）。
 C1-D-B 卡：
-`docs/tasks/C1-D-B-continuity-agent.md`（待执行）。
+`docs/tasks/C1-D-B-continuity-agent.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2029,6 +2031,24 @@ C1-D-B 卡：
   全 0；三项灵敏度分别命中第 14+16+18 / 第 8+17+18 / 第 5+14+15+16+18 条，
   恢复后 19/19。Codex 独立复跑无新缺陷；下一步只做 C1-D-B Continuity
   Agent 契约与确定性 Mock，仍不接 DB 服务 / Coordinator / ToolWorkflow / API / UI；
+- `C1-D-B` Trae 实现完成、待本地复审：新增
+  `packages/workflow/src/novel/continuity-agent.ts` 与 `continuity-mock.ts`。
+  `novel.continuity@1.0.0` 输入顶层恰好 `chapter / draft / storyMemory`
+  （Story Memory 严格复用快照安全投影），输出恰好
+  `passed / memoryTruncated / issues(0..20)`；七类 `realm / power / resource /
+  item / knowledge / timeline / foreshadow`。代码侧 10 条语义门禁：evidence
+  必须是本次 draft 真实连续子串、explanation / suggestion 危险文本拒绝、
+  passed 与 issues 一致、memoryTruncated 与输入一致、category+evidence 不重复、
+  三类引用逐个命中投影并各自去重（重复直接拒绝），失败统一
+  `AGENT_OUTPUT_INVALID` 且只含路径与固定原因，语义失败保留 provider / model /
+  usage / latency 元数据。`continuity.review` 只作常量预留，不在
+  `NOVEL_ALLOWED_TOOLS`、不进 Agent 定义。Mock 确定性、`chapterNo % 7` 七类
+  覆盖、evidence 取 draft 首段非空白连续文本（≤120 字）、引用取投影首项、
+  truncated 跟随。新增 23 条纯内存测试；workflow 1042 → **1065**、全量
+  2268 → **2291**（15 / 10 / 95 / 132 / 1065 / 907 / 67）、九段 E2E **261**
+  回归、空库 24 / 33 / 35 / 101 与 lint / typecheck / format / build 全 0；
+  三项灵敏度分别命中第 10（+21）/ 第 14+15+16 / 第 12 条，恢复后 23/23。
+  下一步 C1-D 后续卡；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

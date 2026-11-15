@@ -5775,3 +5775,64 @@ scene / foreshadowing / question`。
   rejected / undecided / stale 排除均符合契约；未发现新缺陷。下一步
   C1-D-B 只实现 `novel.continuity@1.0.0` 严格 Agent 契约与确定性 Mock，
   不接 DB 服务 / Runtime / ToolWorkflow / HTTP / UI。
+
+**C1-D-B Continuity Agent 契约与确定性 Mock（Trae 实现完成，待本地复审）**
+
+- 身份：`novel.continuity@1.0.0`；`continuity.review` 仅作常量
+  `NOVEL_CONTINUITY_FUTURE_TOOL_NAME` 预留，不注册、不在
+  `NOVEL_ALLOWED_TOOLS`、不进入 Agent 定义（Agent 无 `allowedTools` 字段）。
+- 输入（`NovelContinuityInput`）顶层恰好三字段：
+  `chapter{id, chapterNo, title}`、`draft(1..200000)`、
+  `storyMemory{storyBibleVersionNo, storyBibleNodes(1..10000),
+  finalizedChapters(0..100), acceptedFacts(0..500), truncated}`。
+  `storyMemory` 直接复用 Story Memory 快照的安全投影 DTO（节点 / 摘要 /
+  fact 字段一一对应）；顶层或嵌套未知字段、prompt / provider / model /
+  Key / Cookie / DB 行 / 租约 / source artifact UUID 一律按 Schema 拒绝。
+  `draft` 只存在于本次模型请求与返回校验上下文，不写 URL / localStorage /
+  日志 / 数据库。
+- 输出（`NovelContinuityOutput`）恰好三字段：
+  `passed`、`memoryTruncated`、`issues(0..20)`；每条问题含
+  `severity(high|medium|low)`、
+  `category(realm|power|resource|item|knowledge|timeline|foreshadow)`、
+  `evidence(1..300)`、`explanation(1..500)`、`suggestion(1..500)`、
+  `relatedFactIds(0..20)`、`relatedNodeKeys(0..20)`、
+  `relatedChapterNos(0..20)`。只报问题：不改写正文、不自动采纳、不新增事实、
+  不输出下一步动作。
+- 七类语义：realm 境界跳跃 / 降级无依据；power 战力与境界或力量规则不符；
+  resource 资源消耗 / 余额 / 来源不符；item 物品归属 / 获得前置 / 使用状态
+  矛盾；knowledge 人物知道其尚未获知的事实；timeline 因果 / 故事时间 /
+  叙事顺序矛盾；foreshadow 伏笔状态与计划回收进度矛盾。
+- 代码侧语义门禁（Schema 之外独立执行）：
+  1. `evidence.trim()` 非空且是本次 `draft` 的真实连续子串；
+  2. `explanation` / `suggestion` trim 非空，且走
+     `containsUnsafePlainText` 拒绝 HTML / Markdown / SQL / Prisma / 路径 /
+     shell / 工具名 / prompt / provider / model / 正式写入意图；
+  3. `passed === (issues.length === 0)`；
+  4. `memoryTruncated === storyMemory.truncated`；
+  5. 相同 `category + evidence.trim()` 不重复；
+  6–8. 三类引用分别逐个命中本次投影（`candidateId` / `nodeKey` /
+     `chapterNo`）；
+  9. 引用数组内部去重，重复引用视为越界直接拒绝，不静默去重；
+  10. 任一失败统一 `AGENT_OUTPUT_INVALID`，错误只含路径与固定原因，
+      不回显正文 / 引文 / 建议 / 事实内容；运行入口在语义失败时保留
+      provider / model / usage / latency 安全元数据。
+- 确定性 Mock（`createNovelContinuityMockProvider`）：
+  不联网、不读 Key / 时钟 / 随机数，同一输入 byte-equivalent；
+  evidence 取 draft 第一段非空白连续文本（≤120 字）；
+  按 `chapterNo % 7` 七类全覆盖输出一条问题；
+  引用只取本次投影首项，无则空数组；`memoryTruncated` 原样跟随；
+  输出必须通过同一 Schema 与语义校验；只是测试替身，不进入生产 Provider
+  分派，也不新增 Worker 环境变量。
+- 测试：`packages/workflow/test/novel-continuity-agent.test.ts` 23 条纯内存，
+  覆盖 Manifest / 输入未知字段 / 七类 / 伪造与空白 evidence / 危险文本 /
+  passed / truncated / 重复问题 / dangling 与重复引用 / Mock 确定性与七类
+  覆盖 / 安全元数据 / Provider 0 次调用。
+- 回归：workflow 1042 → **1065**、全量 2268 → **2291**
+  （15 / 10 / 95 / 132 / 1065 / 907 / 67）、九段 E2E **261** 回归、
+  空库 **24 / 33 / 35 / 101**；lint / typecheck / format / build 全 0。
+- 灵敏度：① 去掉 evidence 子串校验 → 第 10（及依赖伪造引文的 21）条失败；
+  ② 去掉三类引用白名单 → 第 14 / 15 / 16 条失败；
+  ③ 去掉 `memoryTruncated` 一致性校验 → 第 12 条失败；均还原后 23/23。
+- 未做：Continuity DB 输入装配 / 结果持久化 / Runtime 工具 / allowedTools、
+  Librarian 与 Story Bible / Entity / WorkSetting 写回、自动改写与处置、
+  API / UI / 新浏览器 E2E、RAG / 图谱、migration。
