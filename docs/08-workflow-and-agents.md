@@ -5846,7 +5846,7 @@ scene / foreshadowing / question`。
   上下文；补缺失 / `null` / 畸形嵌套结构且 Provider 0 次的回归，其他输出门禁、
   Mock、Runtime 边界不变。
 
-**C1-D-B-REV-01 输入校验顺序（Trae 实现完成，待本地复审）**
+**C1-D-B-REV-01 输入校验顺序（本地复审通过）**
 
 - 修复：`runNovelContinuity` 现在严格按顺序执行——
   1. `runner.run(NOVEL_CONTINUITY_AGENT, input, options)`：输入 Schema 失败由
@@ -5871,6 +5871,13 @@ scene / foreshadowing / question`。
   空库 **24 / 33 / 35 / 101**；lint / typecheck / format / build 全 0。
 - 灵敏度：把 `resolveNovelContinuityContext` 挪回 `runner.run` 之前 →
   第 24 条退回 `TypeError` 失败；恢复后 25/25。
+- **Codex 本地复审通过（2026-11-15）**：独立复跑 25/25、全量 **2293**、
+  九段 E2E **261**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck /
+  format / build / whitespace check。入口顺序为 `runner.run` →
+  `resolveNovelContinuityContext` → 语义校验；原 TypeError 实验现稳定返回
+  `AGENT_INPUT_INVALID` 且 Provider 0 次。未发现新缺陷。下一步 C1-D-C
+  只做 Continuity 候选只读输入装配与纯调用服务，不持久化问题结果、不接
+  Runtime / ToolWorkflow / API / UI。
 - 未做：Continuity DB 输入装配 / 结果持久化 / Runtime 工具 / allowedTools、
   Librarian 与写回、自动改写与处置、API / UI / 新浏览器 E2E、RAG / 图谱、
   migration。

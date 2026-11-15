@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-B-REV-01",
   "card": "docs/tasks/C1-D-B-REV-01-input-validation-order.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "b7fd626",
   "traeCommit": "2054f65c6dcc7176e7f37f1b9632726f79100142",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": "C1-D",
-  "updatedAt": "2026-11-15T23:58:00.0000000+08:00"
+  "nextTask": "C1-D-C",
+  "updatedAt": "2026-11-15T23:21:55.8977306+08:00"
 }
