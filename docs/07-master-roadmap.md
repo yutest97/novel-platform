@@ -113,15 +113,16 @@
 | **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | REV-01 本地复审通过；15 条 UI / 静态测试 |
 | **C1-B-D-D-D-C-REV-01** | 绑定摘要 artifact 身份 | 已绑定摘要同时展示 chapter outline artifact 短 id 与 revision；补 helper / 页面断言 | 本地复审通过：web 907 / 全量 2107 |
 | **C1-B-D-D-D-D** | Work 绑定初始化 E2E | 未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 | 本地复审通过：10 条 `@binding`，八段 E2E 251 |
-| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-E-REV-01 实现完成、待本地复审；下一步候选持久化 |
+| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-E-REV-01 本地复审通过；下一步 C1-C-F 候选持久化 |
 | **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | REV-01 本地复审通过；30 条测试 |
 | **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地复审通过：workflow 912 / 全量 2137 |
 | **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 本地复审通过：workflow 916 / 全量 2141 |
 | **C1-C-C** | Composer DB 输入装配与纯调用 | 从 completed bound run / 当前 approved 链 / Story Bible / 前章摘要装配并调用 Composer；不持久化合同 | 本地复审通过：17 条真实 PostgreSQL；workflow 933 / 全量 2158 |
 | **C1-C-D** | Composer 合同持久化 | 复用现有 `freezeChapterContract`，Provider 返回后重新校验 fence / approved 引用，只写合同、章节状态与审计；不生成正文 | REV-01 本地复审通过：workflow 952 / 全量 2177 |
 | **C1-C-D-REV-01** | 精确复核七类 source refs | 内部保存 Composer 初次装配的七组 artifact / revision，Provider 后逐组比较；保持公开 DTO 与落库语义不变 | 本地复审通过：19 条真实 PostgreSQL |
-| **C1-C-E** | Writer DB 输入装配与纯调用 | 读取 frozen contract / Story Bible / 前章摘要，复用 Writer Agent 生成并校验正文；不持久化候选、不接 Runtime/API/UI | 首次复审不通过：worker fence 未验证；合同人物缺失时错误回落为全部人物 |
-| **C1-C-E-REV-01** | Writer fence 与人物白名单 | 只读校验 task processing / locked_by / 取消标记；合同点名人物必须全部命中，空合同才可回落 | Trae 实现完成、待本地复审：22 条真实 PostgreSQL；workflow 974 / 全量 2199 |
+| **C1-C-E** | Writer DB 输入装配与纯调用 | 读取 frozen contract / Story Bible / 前章摘要，复用 Writer Agent 生成并校验正文；不持久化候选、不接 Runtime/API/UI | REV-01 本地复审通过：workflow 974 / 全量 2199 |
+| **C1-C-E-REV-01** | Writer fence 与人物白名单 | 只读校验 task processing / locked_by / 取消标记；合同点名人物必须全部命中，空合同才可回落 | 本地复审通过：22 条真实 PostgreSQL |
+| **C1-C-F** | Writer 候选持久化与 Reviewer 入队 | Provider 返回后写锁重验 fence / refs / 人物；复用 candidate 持久化，章节 in_review、审计与 review task 同事务 | 待 Trae 实施（基线 `d06693a`） |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
@@ -337,3 +338,4 @@
 | 2026-11-13 | C1-C-D-REV-01 Trae 实现完成、待本地复审：C1-C-C 内部新增七类 `{artifactId, revisionNo}` 快照（公开 10 字段 DTO 不变），持久化改走内部 `composeNovelChapterContractWithSnapshot`，Provider 后在写锁事务内逐组精确比较，失败消息为「Composer source refs 精确不匹配」。新增 5 条真实 PostgreSQL（Concept / World / Characters / Plot revision 变化 + 七 refs 不变成功）；workflow 947 → 952、全量 2172 → 2177、八段 E2E 251、空库 24 / 33 / 35 / 101；灵敏度分别命中 4 条与 4 条，恢复后 19/19 |
 | 2026-11-14 | C1-C-D-REV-01 本地复审通过：内部七类 source refs 快照与 Provider 后逐组 `artifactId + revisionNo` 比较成立，公开 Composer DTO 保持 10 字段。独立复跑 19/19、全量 2177、八段 E2E 251、空库 24 / 33 / 35 / 101 与静态检查 / build；format 首次命中 PG WAL 瞬时 ENOENT，原样重跑通过。上一轮 Concept revision 1→2 绕过已被精确拒绝且零写入；独立灵敏度忽略 `revisionNo` 时 Concept / World / Characters / Plot 4 条失败，恢复后 19/19。下一步 C1-C-E Writer DB 输入装配与纯调用 |
 | 2026-11-14 | C1-C-E 首次本地复审不通过：现有 16/16 与合同 / Story Bible / DTO / 零副作用主链成立；但伪造 `workerId` 仍成功调用 Writer，因为未校验 task `processing` / `locked_by` / 取消标记；合同点名人物在 Story Bible 全不匹配时仍回落到全部人物，冻结人物白名单被静默放宽。发 REV-01，只修两个 Provider 前门禁与对应回归 |
+| 2026-11-15 | C1-C-E-REV-01 本地复审通过：三条只读 task fence 与合同人物精确白名单均成立，Provider 前错误路径独立且零调用。独立复跑 22/22、全量 2199、八段 E2E 251、空库 24 / 33 / 35 / 101 与静态检查 / build；两项灵敏度分别命中 1 条和 2 条，恢复后 22/22。Provider 调用期间的状态变化留给 C1-C-F 在候选写锁事务内重验。下一步 Writer candidate 持久化与 Reviewer 入队 |

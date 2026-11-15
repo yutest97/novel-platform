@@ -5394,7 +5394,7 @@ scene / foreshadowing / question`。
   Reviser / 多稿 Writer、Runtime / ToolWorkflow / Coordinator / HTTP API / UI /
   E2E 新用例、Entity / WorkSetting / Story Bible 写回、migration、推送远端。
 
-**C1-C-E-REV-01 Writer fence 与人物白名单收紧（Trae 实现完成、待本地复审）**
+**C1-C-E-REV-01 Writer fence 与人物白名单收紧（本地复审通过）**
 
 - 只读 task fence：`loadWriterSources` 在 RepeatableRead 只读事务内读取
   `generation_tasks.status / locked_by / cancel_requested_at`（不取 `FOR UPDATE`），
@@ -5414,6 +5414,15 @@ scene / foreshadowing / question`。
 - 两项灵敏度：① 删除 `locked_by = fence.workerId` 校验 → worker mismatch 用例
   失败；② 恢复“匹配为空就回落全部人物” → 全不匹配 / 部分匹配两条用例失败；
   均还原后 22/22。
+- Codex 独立复审：22/22、全量 **2199**、八段 E2E **251**、空库
+  **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check 通过。
+  三条 task 状态门禁分别独立；合同人物全缺失、部分缺失均 Provider 0 次拒绝，
+  空合同回落正例保持通过。
+- 独立灵敏度与实现方报告一致：删除 worker 比对仅 worker mismatch 失败；
+  恢复旧回落同时全不匹配 / 部分匹配两条失败，源码还原后 22/22。
+- 边界确认：本卡 fence 是 Provider 前只读快照，模型调用期间若 task 被取消或
+  更换 worker 不在这里兜底；C1-C-F 必须在候选写锁事务内用 `assertTaskFence`
+  和最新 contract / Story Bible 来源重验，之后才能写 candidate。
 - 未做：候选持久化、章节状态迁移、Reviewer 入队、Reviser / 多稿 Writer、
   Runtime / ToolWorkflow / Coordinator / HTTP API / UI、Entity / WorkSetting /
   Story Bible 写回、migration、推送远端。

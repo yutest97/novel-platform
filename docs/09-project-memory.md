@@ -40,8 +40,8 @@
   （workflow 933 / 全量 2158）；
   C1-C-D Composer 合同持久化经 REV-01 本地复审通过
   （workflow 952 / 全量 2177）；
-  C1-C-E-REV-01 Writer fence 与人物白名单 Trae 实现完成、待本地复审
-  （workflow 974 / 全量 2199）；下一步候选持久化
+  C1-C-E Writer 输入服务经 REV-01 本地复审通过
+  （workflow 974 / 全量 2199）；下一步 C1-C-F 候选持久化
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1416,15 +1416,16 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-E-REV-01 实现完成、待本地复审；下一步候选持久化 |
+| C1-C | 正文生产闭环 | C1-C-E-REV-01 本地复审通过；下一步 C1-C-F 候选持久化 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
 | C1-C-C | Composer DB 输入装配与纯调用 | 本地复审通过：RepeatableRead 只读装配 + 全部门禁先于 Provider；17 条真实 PostgreSQL；workflow 933 / 全量 2158 |
 | C1-C-D | Composer 合同持久化 | REV-01 本地复审通过：Provider 后逐组比较七类 source refs 快照，合同 / 章节 / 审计语义成立；workflow 952 / 全量 2177 |
 | C1-C-D-REV-01 | 精确复核七类 source refs | 本地复审通过：内部七组 `(artifactId, revisionNo)` 快照 + 逐组比较；公开 DTO 不变；19 条真实 PostgreSQL |
-| C1-C-E | Writer DB 输入装配与纯调用 | 首次复审不通过：worker fence 未验证；合同点名人物全不匹配时错误回落为全部人物 |
-| C1-C-E-REV-01 | Writer fence 与人物白名单 | Trae 实现完成、待本地复审：只读校验 task processing / locked_by / 取消标记；合同人物非空时全部命中，空合同才允许回落；22 条真实 PostgreSQL |
+| C1-C-E | Writer DB 输入装配与纯调用 | REV-01 本地复审通过：Provider 前 task fence、合同人物白名单、正文校验与零副作用成立；workflow 974 / 全量 2199 |
+| C1-C-E-REV-01 | Writer fence 与人物白名单 | 本地复审通过：三条 task 状态门禁独立，合同人物精确解析，空合同才回落；22 条真实 PostgreSQL |
+| C1-C-F | Writer 候选持久化与 Reviewer 入队 | 待 Trae：Provider 后写锁重验 fence / refs / 人物，candidate、in_review、审计、review task 同事务 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1676,7 +1677,9 @@ C1-C-D-REV-01 卡：
 C1-C-E 卡：
 `docs/tasks/C1-C-E-writer-input-service.md`（首次复审不通过）。
 C1-C-E-REV-01 卡：
-`docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md`（Trae 实现完成、待本地复审）。
+`docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md`（本地复审通过）。
+C1-C-F 卡：
+`docs/tasks/C1-C-F-writer-candidate-persistence.md`（待 Trae）。
 
 当前下一步：
 
@@ -1877,21 +1880,22 @@ C1-C-E-REV-01 卡：
   Reviewer task，无 migration。现有 16 条真实 PostgreSQL 全绿，但复审实验
   证明 fence 的 `workerId` 仅校验非空，伪造 worker 仍调用 Writer；合同点名
   人物在 Story Bible 当前全不匹配时仍回落为全部人物，冻结白名单被放宽；
-- `C1-C-E-REV-01` Trae 实现完成、待本地复审：
+- `C1-C-E-REV-01` 本地复审通过：
   `writer-input-service.ts` 在 RepeatableRead 只读事务内读取
   `generation_tasks.status / locked_by / cancel_requested_at`（不取
   `FOR UPDATE`），要求 `processing`、`locked_by = fence.workerId`、未取消，
   任一不满足在 Provider 前抛 `TASK_INPUT_INVALID`；`contract.characters`
   非空时逐个精确命中 approved Story Bible 当前 `character` 节点标题，缺失任一
   即拒绝，命中节点按 Story Bible 稳定顺序进入 Writer，只有空人物合同才回落
-  全部人物。原有 16 条保留，新增 6 条真实 PostgreSQL（worker mismatch、
-  `succeeded`、取消时间戳、全不匹配、部分匹配、空合同回落）；workflow 968 →
-  **974**、全量 2193 → **2199**、八段 E2E **251**、空库 24 / 33 / 35 / 101；
-  灵敏度：删除 `locked_by` 校验 → worker 用例失败，恢复旧回落 → 两条人物用例
-  失败，均还原后 22/22；
-- 下一阶段：候选持久化留给后续卡（本卡只做装配 + 纯调用 + 正文校验 + fence /
-  人物白名单收紧，不写候选、不改章节状态、不创建 Reviewer task），之后再接
-  Runtime / API / UI；
+  全部人物。Codex 独立复跑 22/22、全量 **2199**、八段 E2E **251**、空库
+  24 / 33 / 35 / 101 与 lint / typecheck / build / whitespace check；独立
+  灵敏度删除 worker 比对仅 1 条失败、恢复旧回落同时 2 条失败，源码还原后
+  22/22；
+- 边界确认：Provider 前只读 fence 不拦截模型调用期间的状态变化；候选写锁
+  事务必须重新 `assertTaskFence`。下一阶段执行 `C1-C-F`：Provider 返回后重验
+  worker / cancel、frozen contract、Story Bible current/revision、合同人物与
+  Provider 返回 refs，再复用候选持久化写 candidate、`in_review`、审计和
+  `chapter.review` task；不接 Runtime / API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2806,11 +2810,12 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
      revision 2 时，合同仍会落库。REV-01 保存并逐组比较
      `(artifactId, revisionNo)`；独立复审 19/19 通过，revision 变化时零写入，
      风险关闭。~~
-103. （C1-C-E-REV-01）Writer 纯调用前必须校验 fence 对应的 task 当前仍为
+103. ~~（C1-C-E-REV-01）Writer 纯调用前必须校验 fence 对应的 task 当前仍为
      `processing`、`locked_by = fence.workerId` 且未请求取消；只检查 worker
      非空会让伪造 fence 触发模型调用。同时 frozen contract 的人物列表非空时，
      每个姓名都必须命中 approved Story Bible 当前 character 节点；只有空列表
-     才能回落全部人物。两项修复前不得进入候选持久化。
+     才能回落全部人物。REV-01 已修复并独立复审 22/22 通过，两条绕过均 Provider
+     0 次拒绝。~~
 
 ---
 
@@ -3143,6 +3148,10 @@ D-103 C1-C-E Writer 输入服务的 fence 必须与 task 当前 worker / process
       取消状态一致。frozen contract 的 characters 非空时，必须全部从 approved
       Story Bible 当前 character 节点精确解析；只有 characters 为空时才允许
       回落全部人物，任何缺失均在 Provider 前拒绝。
+D-104 C1-C-F 在 Provider 返回后必须进入 Work 写锁事务重新执行 task fence、
+frozen contract、Story Bible current/revision、合同人物和 Provider refs 校验；
+随后复用现有候选持久化，在同一事务写 chapter_candidate、章节 `in_review`、
+审计与 `chapter.review` task。Provider 前只读 fence 不能替代最终写锁重验。
 ```
 
 ---

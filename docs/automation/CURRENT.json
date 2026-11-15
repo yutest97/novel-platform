@@ -1,11 +1,11 @@
 {
   "taskId": "C1-C-E-REV-01",
   "card": "docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "9777d11",
   "traeCommit": "d06693a",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-14T03:11:20.0000000+08:00"
+  "nextTask": "C1-C-F",
+  "updatedAt": "2026-11-15T11:42:44.4816957+08:00"
 }
