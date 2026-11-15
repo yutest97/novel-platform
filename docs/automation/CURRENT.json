@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-G-REV-01",
-  "card": "docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md",
-  "status": "ready_for_review",
-  "baseCommit": "51cb77b",
-  "traeCommit": "2d649b47e577622e494e6f7c9252370ff42c2b90",
+  "taskId": "C1-C-G-REV-02",
+  "card": "docs/tasks/C1-C-G-REV-02-agent-boundary-telemetry.md",
+  "status": "ready_for_trae",
+  "baseCommit": "2d649b4",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 3,
   "nextTask": null,
-  "updatedAt": "2026-11-15T14:45:42.5631495+08:00"
+  "updatedAt": "2026-11-15T17:12:39.6344443+08:00"
 }

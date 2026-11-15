@@ -5520,7 +5520,7 @@ scene / foreshadowing / question`。
 - 发 REV-01：每次实际 Composer / Writer 调用（成功、失败、重试）写安全
   llm_call_logs；C1 task_contexts 记录实际 C1 来源，legacy 未绑定路径保持原样。
 
-**C1-C-G-REV-01 C1 Worker 计量与上下文追溯（本地实现完成，待复审）**
+**C1-C-G-REV-01 C1 Worker 计量与上下文追溯（复审不通过，REV-02 待执行）**
 
 - 调用计量：新增内部 `withLlmCallTelemetry(provider, { db, taskId })`
   （`packages/workflow/src/chapter/c1-telemetry.ts`），只在 Worker 把 Provider
@@ -5557,3 +5557,13 @@ scene / foreshadowing / question`。
 - 灵敏度：① 删除 telemetry 日志写入 → 计量 4 条失败；② C1 保留 legacy
   task_contexts → C1 上下文 2 条失败；③ legacy 路径删除 work_direction →
   legacy 上下文用例失败；均还原后 24/24。
+- **Codex 本地复审不通过**：C1 task_contexts 来源、正常 Provider success /
+  failure / retry 与 Provider 0 次计量成立；但 telemetry 包装位于裸
+  `Provider.generateJson`，Provider 返回后立即写 `success=true`，早于
+  AgentRunner JSON / Schema / 语义校验和服务层 `prepareDraftText`。
+- 复审实验：Composer 返回 `{ invalid: true }`，任务实际以
+  `AGENT_OUTPUT_INVALID` 失败；该调用日志实际为 `success=true /
+  errorCode=null`。Writer 文本过短 / 超长同样会落入此路径。
+- 发 REV-02：计量边界改为完整 AgentRunner + 业务 accepted 校验；成功才写
+  success，Agent / 业务校验失败写 failure 并保留 callMetadata；仍保证每次实际
+  Provider 调用恰好一条日志，不改变已通过的 task_contexts。

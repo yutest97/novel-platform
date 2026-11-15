@@ -45,8 +45,8 @@
   C1-C-F Writer 候选持久化与 Reviewer 入队本地复审通过
   （workflow 990 / 全量 2215）；
   C1-C-G C1 chapter.draft 路由首次复审不通过；
-  C1-C-G-REV-01 本地实现完成，待复审（workflow 1014 / 全量 2239）；
-  下一步进 C1-C-G 复审
+  C1-C-G-REV-01 复审不通过；下一步执行 C1-C-G-REV-02，
+  修 Agent 校验边界计量
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1421,7 +1421,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-G 经 REV-01 本地实现，待复审 |
+| C1-C | 正文生产闭环 | C1-C-G-REV-01 复审不通过；下一步 C1-C-G-REV-02 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
@@ -1432,7 +1432,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-E-REV-01 | Writer fence 与人物白名单 | 本地复审通过：三条 task 状态门禁独立，合同人物精确解析，空合同才回落；22 条真实 PostgreSQL |
 | C1-C-F | Writer 候选持久化与 Reviewer 入队 | 本地复审通过：Provider 后写锁重验 fence / 合同 / 章节 / run / Story Bible / 七类 refs / 人物；candidate、`in_review`、审计、review task 同事务；16 条真实 PostgreSQL |
 | C1-C-G | C1 chapter.draft 路由 | 首次复审不通过：C1 实际两次模型调用未写 llm_call_logs；task_contexts 记录 legacy 来源而非实际 C1 输入 |
-| C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 本地实现完成，待复审：透明 Provider 计量（成功 / 失败 / 重试均写安全 llm_call_logs，跳过 Provider 不新增）；C1 task_contexts 记录 StoryBible / outline / 七类 refs / 前章摘要，legacy 不变；24 条（16 + 8），workflow 1014 / 全量 2239 |
+| C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 复审不通过：task_contexts 正确，正常 Provider 计量正确；但 Provider 层提前写 success，Agent Schema / 语义 / 正文校验失败仍记成功 |
+| C1-C-G-REV-02 | Agent 校验边界计量 | 待 Trae：以完整 AgentRunner + 业务 accepted 校验为日志边界；校验失败写 failure 并保留 callMetadata |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1690,7 +1691,9 @@ C1-C-F 卡：
 C1-C-G 卡：
 `docs/tasks/C1-C-G-c1-chapter-draft-workflow.md`（首次复审不通过）。
 C1-C-G-REV-01 卡：
-`docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md`（本地实现完成，待复审）。
+`docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md`（复审不通过）。
+C1-C-G-REV-02 卡：
+`docs/tasks/C1-C-G-REV-02-agent-boundary-telemetry.md`（待 Trae）。
 
 当前下一步：
 
@@ -1939,7 +1942,7 @@ C1-C-G-REV-01 卡：
   但复审实验发现 C1 两次真实模型调用对应 `llm_call_logs=0`；同时
   task_contexts 在路由前记录 legacy Work / Entity，而实际 Composer / Writer
   使用 StoryBible / outline / refs / 前章摘要，导致调用计量与上下文追溯失真；
-- `C1-C-G-REV-01` 本地实现完成，待复审：Worker 在把 Provider 交给
+- `C1-C-G-REV-01` 复审不通过：Worker 在把 Provider 交给
   `persistComposedChapterContract` / `persistNovelChapterCandidate` 前套内部
   透明计量包装，每次实际 `generateJson` 写一条安全 `llm_call_logs`
   （stage 稳定映射 `agent:novel.composer@1.0.0` / `agent:writer.chapter@1.0.0`；
@@ -1952,10 +1955,13 @@ C1-C-G-REV-01 卡：
   `source_ref`、前章摘要序号，snippet ≤ 500，不写 prompt / 正文 / Key /
   Cookie；重试仍先删后插。原 16 条保留 + 新增 8 条；workflow 1006 → **1014**、
   全量 2231 → **2239**（15 / 10 / 95 / 132 / 1014 / 907 / 66）、八段 E2E
-  **251**、空库 **24 / 33 / 35 / 101**；三项灵敏度分别命中 4 / 2 / 1 条，
-  恢复后 24/24；
-- 下一阶段：进入 `C1-C-G` 复审；仍不接 Coordinator / ToolWorkflow / HTTP API /
-  UI；
+  **251**、空库 **24 / 33 / 35 / 101**。这些正常路径与 task_contexts 修复有效，
+  但计量包装位于裸 Provider 层，Provider 返回后立即写 success；随后 Agent
+  Schema / 语义或 `prepareDraftText` 失败时，任务实际 `AGENT_OUTPUT_INVALID`，
+  日志却为 success；
+- 下一阶段：执行 `C1-C-G-REV-02`，把计量边界移到完整 AgentRunner + 业务
+  accepted 校验之后；校验失败写 failure 并保留 `callMetadata`。仍不接
+  Coordinator / ToolWorkflow / HTTP API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2876,12 +2882,11 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
      每个姓名都必须命中 approved Story Bible 当前 character 节点；只有空列表
      才能回落全部人物。REV-01 已修复并独立复审 22/22 通过，两条绕过均 Provider
      0 次拒绝。~~
-104. ~~（C1-C-G-REV-01）接入 Worker 后，C1 Composer / Writer 每次实际模型调用
-     必须写安全的 `llm_call_logs`；当前两次真实调用实测为 0 条。C1
-     `task_contexts` 也必须记录实际 StoryBible / outline / source refs / 前章
-     摘要，而不是路由前写入的 legacy Work / Entity 来源。REV-01 已用透明
-     Provider 包装与 C1 专用来源行修复，新增 8 条测试覆盖成功 / 失败 / 重试 /
-     Provider 0 次与两套上下文；修复前不得进入 Runtime / Coordinator 接线。~~
+104. （C1-C-G-REV-02）接入 Worker 后，C1 Composer / Writer 每次实际模型调用
+     必须写安全的 `llm_call_logs`，且计量边界必须包住 AgentRunner Schema /
+     语义校验与 `prepareDraftText`。REV-01 已修复调用缺失与 task_contexts
+     来源，但 Provider 层提前写 success；Agent 校验失败仍会记成功。REV-02
+     修复前不得进入 Runtime / Coordinator 接线。
 
 ---
 
@@ -3225,6 +3230,10 @@ D-106 C1-C-G C1 路由中每次实际 Composer / Writer 调用都必须写安全
       llm_call_logs（success / failure / retry 均按实际调用计量）；C1
       task_contexts 必须记录实际 StoryBible / outline / refs / 摘要来源。
       legacy 未绑定 Work 的 task_contexts 行为保持不变。
+D-107 C1 模型调用日志的 success 只能在该次 AgentRunner 输出通过 Schema / 语义
+      校验且对应服务的正文 accepted 校验完成后写入；AgentOutputInvalidError /
+      AGENT_OUTPUT_INVALID 必须记 failure 并保留 callMetadata。裸 Provider 返回
+      不能作为最终成功边界，也不能与服务边界重复计量。
 ```
 
 ---
