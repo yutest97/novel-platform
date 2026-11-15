@@ -5674,7 +5674,7 @@ scene / foreshadowing / question`。
 - 绑定 Work 的真实用户路径、Reviewer UI、幂等复用、C1 失败无 legacy 假成功、
   未绑定 legacy、安全与移动端均成立。E2E 新增截图和临时凭据已清理。
 
-**C1-D-A Work 级 Story Memory 只读快照（Trae 实现完成，待本地复审）**
+**C1-D-A Work 级 Story Memory 只读快照（首次复审不通过，REV-01 待执行）**
 
 - 入口：`packages/workflow/src/novel/story-memory-snapshot.ts` 的
   `buildStoryMemorySnapshot(db, { authorId, workId, maxChapters })`。
@@ -5725,5 +5725,11 @@ scene / foreshadowing / question`。
   ③ 颠倒章节 / facts 稳定排序 → 第 7 / 8 条失败；均还原后 13/13。
 - 未做：Continuity / Librarian / Reviewer Agent、Story Bible 写回、
   Entity / WorkSetting 投影、Coordinator / ToolWorkflow / HTTP API / UI。
-- C1-D-A 实现完成，待本地复审。下一步 C1-D 后续卡（Continuity 等），
-  仍不接 Coordinator / ToolWorkflow。
+- **首次 Codex 本地复审不通过**：13/13、同 RepeatableRead 快照、Story Bible /
+  source refs / nodes、summary 投影和大部分 fact 过滤成立；但 facts 查询复用了
+  `JOIN chapter_summaries` 的 `included` CTE。复审实验构造“finalized chapter
+  v1 + accepted current-version fact + 暂无 summary”，实际 `finalizedChapters`
+  与 `acceptedFacts` 都为空，后者不符合卡面。
+- 发 REV-01：把 eligible finalized chapters、current summary projection、
+  accepted facts 三者解耦；facts 只用 selected eligible chapters，不要求 summary；
+  `truncated` 同时反映章节选择与事实上限。仍不接 Coordinator / ToolWorkflow。
