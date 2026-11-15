@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-G",
-  "card": "docs/tasks/C1-C-G-c1-chapter-draft-workflow.md",
-  "status": "ready_for_review",
+  "taskId": "C1-C-G-REV-01",
+  "card": "docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md",
+  "status": "ready_for_trae",
   "baseCommit": "d821253",
-  "traeCommit": "51cb77b",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-15T13:45:00.0000000+08:00"
+  "updatedAt": "2026-11-15T14:07:00.0000000+08:00"
 }

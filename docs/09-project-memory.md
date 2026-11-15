@@ -44,8 +44,8 @@
   （workflow 974 / 全量 2199）；
   C1-C-F Writer 候选持久化与 Reviewer 入队本地复审通过
   （workflow 990 / 全量 2215）；
-  C1-C-G C1 chapter.draft 路由 Trae 实现完成、待本地复审
-  （workflow 1006 / 全量 2231）；下一步 C1-C-G 本地复审
+  C1-C-G C1 chapter.draft 路由首次复审不通过；
+  下一步执行 C1-C-G-REV-01，修 C1 Worker 计量与上下文追溯
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1420,7 +1420,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-F 本地复审通过；下一步 C1-C-G 接 chapter.draft workflow |
+| C1-C | 正文生产闭环 | C1-C-G 首次复审不通过；下一步 C1-C-G-REV-01 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
@@ -1430,7 +1430,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-E | Writer DB 输入装配与纯调用 | REV-01 本地复审通过：Provider 前 task fence、合同人物白名单、正文校验与零副作用成立；workflow 974 / 全量 2199 |
 | C1-C-E-REV-01 | Writer fence 与人物白名单 | 本地复审通过：三条 task 状态门禁独立，合同人物精确解析，空合同才回落；22 条真实 PostgreSQL |
 | C1-C-F | Writer 候选持久化与 Reviewer 入队 | 本地复审通过：Provider 后写锁重验 fence / 合同 / 章节 / run / Story Bible / 七类 refs / 人物；candidate、`in_review`、审计、review task 同事务；16 条真实 PostgreSQL |
-| C1-C-G | C1 chapter.draft 路由 | Trae 实现完成、待本地复审：按 Work + binding 作者路由，已绑定走 C1 contract + candidate、未绑定保留 A1；C1 失败不回退；16 条真实 PostgreSQL / workflow；workflow 1006 / 全量 2231 |
+| C1-C-G | C1 chapter.draft 路由 | 首次复审不通过：C1 实际两次模型调用未写 llm_call_logs；task_contexts 记录 legacy 来源而非实际 C1 输入 |
+| C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 待 Trae：每次 Composer / Writer 调用安全计量；C1 task_contexts 反映实际 StoryBible 链；legacy 保持不变 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1686,7 +1687,9 @@ C1-C-E-REV-01 卡：
 C1-C-F 卡：
 `docs/tasks/C1-C-F-writer-candidate-persistence.md`（本地复审通过）。
 C1-C-G 卡：
-`docs/tasks/C1-C-G-c1-chapter-draft-workflow.md`（Trae 实现完成、待本地复审）。
+`docs/tasks/C1-C-G-c1-chapter-draft-workflow.md`（首次复审不通过）。
+C1-C-G-REV-01 卡：
+`docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md`（待 Trae）。
 
 当前下一步：
 
@@ -1921,7 +1924,7 @@ C1-C-G 卡：
   24 / 33 / 35 / 101 与 lint / typecheck / build / whitespace check；独立
   灵敏度删除写锁 fence 同时命中 stale worker / cancel 2 条，删除七类 refs
   快照循环命中 refs 漂移 1 条，源码还原后 16/16；
-- `C1-C-G` Trae 实现完成、待本地复审：`createChapterDraftWorkflow` 的
+- `C1-C-G` 首次复审不通过：`createChapterDraftWorkflow` 的
   `assemble_context` 按 `fence.workId` 读取 `novel_run_work_bindings` 并校验
   binding 作者与 Work 作者一致；存在正式 binding 才走 C1，缺 binding 保持 A1。
   C1 路径复用 `persistComposedChapterContract`（`runId` 取 binding、
@@ -1931,12 +1934,13 @@ C1-C-G 卡：
   在 C1 下 no-op，不新增 Coordinator / Runtime / tool 循环。C1 错误稳定失败，
   不 catch 后回退 legacy。合同步骤在 `loadExistingContract` 非空时跳过
   Composer Provider；候选步骤沿用 Provider 0 次复用与缺 Reviewer task 补齐；
-  迟到 Worker 由写锁 `assertTaskFence` 拒绝。新增 16 条真实 PostgreSQL /
-  workflow；workflow 990 → **1006**、全量 2215 → **2231**（15 / 10 / 95 /
-  132 / 1006 / 907 / 66）、八段 E2E **251**、空库 24 / 33 / 35 / 101；
-  三项灵敏度分别命中 C1 路由、不得回退、幂等复用，恢复后 16/16；
-- 下一阶段：`C1-C-G` 本地复审；仍不接 Coordinator / ToolWorkflow / HTTP API /
-  UI；
+  迟到 Worker 由写锁 `assertTaskFence` 拒绝。现有 16 条与全量 / E2E 全绿，
+  但复审实验发现 C1 两次真实模型调用对应 `llm_call_logs=0`；同时
+  task_contexts 在路由前记录 legacy Work / Entity，而实际 Composer / Writer
+  使用 StoryBible / outline / refs / 前章摘要，导致调用计量与上下文追溯失真；
+- 下一阶段：执行 `C1-C-G-REV-01`，为每次 Composer / Writer 实际调用写安全
+  llm_call_logs，并让 C1 task_contexts 反映实际 C1 来源；legacy 不绑定路径
+  保持原行为。仍不接 Coordinator / ToolWorkflow / HTTP API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2857,6 +2861,11 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
      每个姓名都必须命中 approved Story Bible 当前 character 节点；只有空列表
      才能回落全部人物。REV-01 已修复并独立复审 22/22 通过，两条绕过均 Provider
      0 次拒绝。~~
+104. （C1-C-G-REV-01）接入 Worker 后，C1 Composer / Writer 每次实际模型调用
+     必须写安全的 `llm_call_logs`；当前两次真实调用实测为 0 条。C1
+     `task_contexts` 也必须记录实际 StoryBible / outline / source refs / 前章
+     摘要，而不是路由前写入的 legacy Work / Entity 来源。修复前不得进入 Runtime
+     / Coordinator 接线。
 
 ---
 
@@ -3196,6 +3205,10 @@ frozen contract、Story Bible current/revision、合同人物和 Provider refs �
 D-105 C1-C-G 在现有 chapter.draft workflow 内按 Work 正式 binding 路由：已绑定
 Work 走 C1 contract + writer candidate，未绑定 Work 保留 A1 legacy；已绑定
 路径失败不得静默回退 A1，也不能用 legacy 成功掩盖 C1 数据或门禁错误。
+D-106 C1-C-G C1 路由中每次实际 Composer / Writer 调用都必须写安全
+      llm_call_logs（success / failure / retry 均按实际调用计量）；C1
+      task_contexts 必须记录实际 StoryBible / outline / refs / 摘要来源。
+      legacy 未绑定 Work 的 task_contexts 行为保持不变。
 ```
 
 ---

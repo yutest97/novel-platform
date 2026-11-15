@@ -5476,7 +5476,7 @@ scene / foreshadowing / question`。
   为已绑定 Work 路由到 C1、如何保留未绑定 Work 的 A1 legacy。下一卡 C1-C-G
   负责接现有 `chapter.draft` workflow，且禁止 C1 失败后静默回退。
 
-**C1-C-G 接入 chapter.draft 的 C1 合同与候选链（Trae 实现完成，待本地复审）**
+**C1-C-G 接入 chapter.draft 的 C1 合同与候选链（首次复审不通过，REV-01 待执行）**
 
 - 路由：`assemble_context` 按 `fence.workId` 读取 `novel_run_work_bindings`，
   并校验 binding 的 `authorId` 与 Work 作者一致；只有存在正式 binding 才把
@@ -5509,3 +5509,13 @@ scene / foreshadowing / question`。
 - 灵敏度：① 强制已绑定 Work 走 legacy → C1 路由用例失败；② C1 失败自动回退
   legacy → "不得回退"用例失败；③ 删除已有 candidate 的 Provider 0 次复用 →
   幂等用例失败；均还原后 16/16。
+- **首次 Codex 本地复审不通过**：现有 16/16、全量 2231、八段 E2E 251、
+  路由互斥、幂等、迟到 Worker 与失败终态成立；但 Worker 集成丢失两项 A1 契约：
+  - C1 合同 / Writer 服务内部直接调用 AgentRunner，绕过 workflow `callAgent`，
+    自身也不写 `llm_call_logs`。复审实验成功任务发生两次实际模型调用，
+    `llm_call_logs where taskId=...` 实际为 **0 条**。
+  - `assemble_context` 在 binding 路由前无条件写 legacy Work / Entity
+    `task_contexts`；C1 Composer / Writer 实际读取 StoryBible / outline /
+    source refs / 前章摘要，导致“模型实际看到了什么”追溯错误。
+- 发 REV-01：每次实际 Composer / Writer 调用（成功、失败、重试）写安全
+  llm_call_logs；C1 task_contexts 记录实际 C1 来源，legacy 未绑定路径保持原样。
