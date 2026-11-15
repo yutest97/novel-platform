@@ -5734,7 +5734,7 @@ scene / foreshadowing / question`。
   accepted facts 三者解耦；facts 只用 selected eligible chapters，不要求 summary；
   `truncated` 同时反映章节选择与事实上限。仍不接 Coordinator / ToolWorkflow。
 
-**C1-D-A-REV-01 facts / summaries 解耦（Trae 实现完成，待本地复审）**
+**C1-D-A-REV-01 facts / summaries 解耦（本地复审通过）**
 
 - 失败根因：`loadAcceptedFacts` 的 `included` CTE 复用了 `finalizedChapters`
   的 `JOIN chapter_summaries`，于是“已定稿 + 当前正式版本有 accepted fact +
@@ -5768,3 +5768,10 @@ scene / foreshadowing / question`。
   第 5 / 14 / 15 / 16 / 18 条失败；均还原后 19/19。
 - 未做：Continuity / Librarian / Reviewer Agent、Story Bible / Entity /
   WorkSetting 写回、Coordinator / ToolWorkflow / HTTP API / UI、migration。
+- **Codex 本地复审通过（2026-11-15）**：独立复跑 Story Memory **19/19**、
+  全量 **2268**（15 / 10 / 95 / 132 / 1042 / 907 / 67）、九段 E2E **261**、
+  空库 **24 / 33 / 35 / 101** 与 `format:check` / lint / typecheck / build /
+  whitespace check。无摘要 accepted fact、补摘要、部分无摘要、截断与
+  rejected / undecided / stale 排除均符合契约；未发现新缺陷。下一步
+  C1-D-B 只实现 `novel.continuity@1.0.0` 严格 Agent 契约与确定性 Mock，
+  不接 DB 服务 / Runtime / ToolWorkflow / HTTP / UI。

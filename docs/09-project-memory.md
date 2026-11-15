@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-13
+- 更新日期：2026-11-15
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -51,9 +51,9 @@
   （workflow 1023 / 全量 2249 / 九段 E2E 261）；
   C1-C 完成；
   C1-D-A Story Memory 快照首次复审不通过（accepted fact 被摘要存在性过滤）；
-  C1-D-A-REV-01 facts / summaries 解耦 Trae 实现完成、待本地复审
+  C1-D-A-REV-01 facts / summaries 解耦本地复审通过
   （workflow 1042 / 全量 2268 / 九段 E2E 261）；
-  下一步 C1-D 后续卡
+  下一步 C1-D-B Continuity Agent 契约与确定性 Mock
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1442,9 +1442,10 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A 首次复审不通过，REV-01 待执行 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A 经 REV-01 本地复审通过，下一步 C1-D-B |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
-| C1-D-A-REV-01 | facts / summaries 解耦 | Trae 实现完成、待本地复审：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
+| C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
+| C1-D-B | Continuity Agent 契约 | 待执行：`novel.continuity@1.0.0` + 严格 Schema / 语义校验 + 确定性 Mock；只消费安全 Story Memory 投影，不接 DB / Runtime / API / UI |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1709,7 +1710,9 @@ C1-C-H 卡：
 C1-D-A 卡：
 `docs/tasks/C1-D-A-story-memory-snapshot.md`（首次复审不通过）。
 C1-D-A-REV-01 卡：
-`docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md`（Trae 实现完成，待本地复审）。
+`docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md`（本地复审通过）。
+C1-D-B 卡：
+`docs/tasks/C1-D-B-continuity-agent.md`（待执行）。
 
 当前下一步：
 
@@ -2014,7 +2017,7 @@ C1-D-A-REV-01 卡：
 - 下一阶段执行 `C1-D-A-REV-01`：eligible finalized chapters、summary 投影、
   accepted facts 三者解耦；facts 不要求摘要存在，但仍要求 current version /
   accepted / succeeded run；`truncated` 同时反映章节与 facts 上限；
-- `C1-D-A-REV-01` Trae 实现完成、待本地复审：
+- `C1-D-A-REV-01` 本地复审通过：
   `loadAcceptedFacts` 改用不带 `chapter_summaries` JOIN 的 eligible finalized
   CTE，`finalizedChapters` 仍 INNER JOIN 当前最新正式版本摘要；两者共用
   `chapterNo / id` 顺序与前 `maxChapters` 章。新增 `countEligibleChapters`，
@@ -2024,7 +2027,8 @@ C1-D-A-REV-01 卡：
   全量 2262 → **2268**（15 / 10 / 95 / 132 / 1042 / 907 / 67）、九段 E2E
   **261** 回归、空库 24 / 33 / 35 / 101 与 lint / typecheck / format / build
   全 0；三项灵敏度分别命中第 14+16+18 / 第 8+17+18 / 第 5+14+15+16+18 条，
-  恢复后 19/19。仍不接 Coordinator / ToolWorkflow；
+  恢复后 19/19。Codex 独立复跑无新缺陷；下一步只做 C1-D-B Continuity
+  Agent 契约与确定性 Mock，仍不接 DB 服务 / Coordinator / ToolWorkflow / API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -2951,11 +2955,12 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
      来源，但 Provider 层提前写 success；Agent 校验失败仍会记成功。REV-02
      已用调用收集器 + 服务 accepted 边界提交修复，新增 6 条校验失败路径用例；
      修复前不得进入 Runtime / Coordinator 接线。~~
-105. （C1-D-A-REV-01）Story Memory 的 accepted facts 不能依赖章节是否已有
+105. ~~（C1-D-A-REV-01）Story Memory 的 accepted facts 不能依赖章节是否已有
      摘要。eligible finalized chapters、current summary projection 与 accepted
      facts 必须是独立集合；facts 仍需 accepted / current-version / succeeded run，
      章节截断使用稳定 eligible set，`truncated` 同时覆盖章节与 facts 上限。
-     修复前不得接 Continuity / Librarian。
+     REV-01 已修复并独立复审 19/19 通过，无新缺陷；现在才允许进入 Continuity
+     Agent 契约。~~
 
 ---
 
@@ -3315,6 +3320,11 @@ D-110 C1-D-A 的 accepted facts 与 summary 投影解耦：eligible finalized ch
       selection 不要求摘要存在，finalizedChapters 只投影有当前版本摘要的章节，
       facts 使用同一 selected eligible set 但独立于 summary join。`truncated`
       必须同时反映 eligible chapter 截断与 fact 上限。
+D-111 C1-D-B 先只实现 Continuity Agent 契约与确定性 Mock：Agent 消费目标
+      章节候选与安全 Story Memory 投影，输出七类结构化连续性问题；不访问
+      数据库、不改写正文、不决定下一步，也不提前接 Runtime / ToolWorkflow /
+      Librarian / HTTP / UI。问题引文必须是候选正文的真实连续片段，引用只允许
+      来自本次 Story Memory 投影。
 ```
 
 ---
