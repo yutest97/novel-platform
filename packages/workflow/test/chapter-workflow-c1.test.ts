@@ -23,6 +23,7 @@ import { WorkflowKernel, WorkflowRegistry } from '../src/kernel.js';
 import { ModelProviderError, type ModelJsonInput, type ModelProvider } from '../src/model-types.js';
 import { buildNovelChapterComposerMockOutput } from '../src/novel/chapter-composer-mock.js';
 import type { NovelChapterComposerInput } from '../src/novel/chapter-composer-agent.js';
+import { COMPOSER_SOURCE_KEYS } from '../src/novel/chapter-composer-service.js';
 import { createGenerationTask } from '../src/queue.js';
 import { WorkerRunner } from '../src/worker.js';
 import {
@@ -251,6 +252,72 @@ async function seedCandidate(
       status: 'candidate',
     },
   });
+}
+
+/** 读取任务的全部模型调用日志（按时间 / stage 稳定排序）。 */
+async function llmLogs(taskId: string) {
+  return db.llmCallLog.findMany({
+    where: { taskId },
+    orderBy: [{ createdAt: 'asc' }, { stage: 'asc' }],
+    select: {
+      stage: true,
+      provider: true,
+      model: true,
+      promptTokens: true,
+      completionTokens: true,
+      latencyMs: true,
+      success: true,
+      errorCode: true,
+    },
+  });
+}
+
+/** 读取任务的上下文来源（按 rank 升序）。 */
+async function taskContextRows(taskId: string) {
+  return db.taskContext.findMany({
+    where: { taskId },
+    orderBy: [{ rank: 'asc' }, { contextType: 'asc' }],
+    select: { contextType: true, refId: true, snippet: true, rank: true },
+  });
+}
+
+/** 造一条 finalized 前章 + 正式版本 + 对应当前版本的摘要。 */
+async function seedPriorFinalizedChapter(
+  chain: C1WorkChain,
+  chapterNo: number,
+): Promise<{ chapterId: string; summaryId: string }> {
+  const chapter = await db.chapter.create({
+    data: { workId: chain.workId, chapterNo, title: `第 ${chapterNo} 章` },
+    select: { id: true },
+  });
+  const content = longDraft(`前章-${chapterNo}`);
+  const version = await db.chapterVersion.create({
+    data: {
+      workId: chain.workId,
+      chapterId: chapter.id,
+      versionNo: 1,
+      content,
+      wordCount: countWords(content),
+      source: 'human',
+      createdBy: authorId,
+    },
+    select: { id: true },
+  });
+  await db.chapter.update({ where: { id: chapter.id }, data: { status: 'finalized' } });
+  const summary = await db.chapterSummary.create({
+    data: {
+      workId: chain.workId,
+      chapterId: chapter.id,
+      sourceVersionId: version.id,
+      agentName: 'summarizer.chapter',
+      agentVersion: '1.0.0',
+      provider: 'mock',
+      model: 'mock-model',
+      summary: `第${chapterNo}章摘要：主角在旧港灯塔确认了线索。`,
+    },
+    select: { id: true },
+  });
+  return { chapterId: chapter.id, summaryId: summary.id };
 }
 
 async function renameStoryBibleCharacters(chain: C1WorkChain): Promise<void> {
@@ -720,6 +787,299 @@ describe('零副作用与终态', () => {
       lockedBy: null,
       errorCode: 'MODEL_TIMEOUT',
     });
+  });
+});
+
+describe('C1 模型调用计量（llm_call_logs）', () => {
+  it('成功：Composer / Writer 各一条日志且 usage 非零', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+    });
+    const { provider, calls } = createC1Provider({});
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('succeeded');
+
+    expect(calls.composer).toHaveLength(1);
+    expect(calls.writer).toHaveLength(1);
+    const logs = await llmLogs(taskId);
+    expect(logs.map((log) => log.stage)).toEqual([
+      'agent:novel.composer@1.0.0',
+      'agent:writer.chapter@1.0.0',
+    ]);
+    for (const log of logs) {
+      expect(log.success).toBe(true);
+      expect(log.errorCode).toBeNull();
+      expect(log.provider).toBe('mock');
+      expect(log.model).toBe('mock-model');
+      expect(log.promptTokens + log.completionTokens).toBeGreaterThan(0);
+    }
+  });
+
+  it('Composer 失败：一条失败日志，保留 Provider 已返回的 usage', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider } = createC1Provider({
+      composerError: new ModelProviderError('MODEL_TIMEOUT', '模型服务超时', {
+        retryable: false,
+        callMetadata: {
+          provider: 'mock',
+          model: 'mock-model',
+          usage: { promptTokens: 13, completionTokens: 0 },
+          latencyMs: 7,
+        },
+      }),
+    });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    const logs = await llmLogs(taskId);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      stage: 'agent:novel.composer@1.0.0',
+      provider: 'mock',
+      model: 'mock-model',
+      promptTokens: 13,
+      completionTokens: 0,
+      latencyMs: 7,
+      success: false,
+      errorCode: 'MODEL_TIMEOUT',
+    });
+    expect(await db.chapterContract.count({ where: { workId: chain.workId } })).toBe(0);
+  });
+
+  it('Writer 失败：两条日志，合同保留且无候选', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      maxAttempts: 1,
+    });
+    const { provider } = createC1Provider({
+      writerError: new ModelProviderError('MODEL_HTTP_ERROR', '模型服务返回 HTTP 502', {
+        retryable: false,
+        status: 502,
+      }),
+    });
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('failed');
+
+    const logs = await llmLogs(taskId);
+    expect(logs.map((log) => log.stage)).toEqual([
+      'agent:novel.composer@1.0.0',
+      'agent:writer.chapter@1.0.0',
+    ]);
+    expect(logs[0]?.success).toBe(true);
+    expect(logs[1]).toMatchObject({
+      success: false,
+      errorCode: 'MODEL_HTTP_ERROR',
+      promptTokens: 0,
+      completionTokens: 0,
+    });
+    expect(await db.chapterContract.count({ where: { generationTaskId: taskId } })).toBe(1);
+    expect(await db.chapterCandidate.count({ where: { workId: chain.workId } })).toBe(0);
+  });
+
+  it('Writer 超时重试：Composer 1 条 + Writer 2 条（含一次失败）', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+    });
+    let writerAttempts = 0;
+    const { provider } = createC1Provider({
+      onWriter: async () => {
+        writerAttempts += 1;
+        if (writerAttempts === 1) {
+          throw new ModelProviderError('MODEL_TIMEOUT', '模型服务超时', { retryable: true });
+        }
+      },
+    });
+    const runner = runnerFor(provider);
+
+    await expect(runner.runOnce()).resolves.toBe('retried');
+    const firstAttempt = await llmLogs(taskId);
+    expect(firstAttempt.map((log) => [log.stage, log.success])).toEqual([
+      ['agent:novel.composer@1.0.0', true],
+      ['agent:writer.chapter@1.0.0', false],
+    ]);
+
+    await expect(runner.runOnce()).resolves.toBe('succeeded');
+    const all = await llmLogs(taskId);
+    const composerLogs = all.filter((log) => log.stage === 'agent:novel.composer@1.0.0');
+    const writerLogs = all.filter((log) => log.stage === 'agent:writer.chapter@1.0.0');
+    expect(composerLogs).toHaveLength(1);
+    expect(writerLogs).toHaveLength(2);
+    expect(writerLogs.filter((log) => log.success)).toHaveLength(1);
+    expect(writerLogs.filter((log) => !log.success)).toHaveLength(1);
+    expect(await db.chapterCandidate.count({ where: { generationTaskId: taskId } })).toBe(1);
+  });
+
+  it('已有合同与候选 → Provider 0 次，不新增任何日志', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+    });
+    const contract = await seedFrozenContract(taskId, chapter.chapterId, chain.workId);
+    const candidate = await seedCandidate(taskId, chapter.chapterId, chain.workId, contract.id);
+    await createGenerationTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+      requestId: `review:${candidate.id}`,
+      taskType: CHAPTER_REVIEW_TASK_TYPE,
+      inputSnapshot: { candidateId: candidate.id },
+      provider: 'mock',
+      model: 'mock-model',
+      maxAttempts: 1,
+    });
+    const { provider, calls } = createC1Provider({});
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('succeeded');
+
+    expect(calls.composer).toHaveLength(0);
+    expect(calls.writer).toHaveLength(0);
+    expect(await llmLogs(taskId)).toHaveLength(0);
+  });
+});
+
+describe('C1 task_contexts 记录实际来源', () => {
+  it('C1 上下文含 chapter / Story Bible / Outline / 七类 refs / 前章摘要', async () => {
+    const chain = await newChain();
+    const prior = await seedPriorFinalizedChapter(chain, 1);
+    const chapter = await db.chapter.create({
+      data: { workId: chain.workId, chapterNo: 2, title: '第 2 章' },
+      select: { id: true, chapterNo: true },
+    });
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.id,
+    });
+    const { provider } = createC1Provider({});
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('succeeded');
+
+    const rows = await taskContextRows(taskId);
+    const types = rows.map((row) => row.contextType);
+    expect(types).toContain('chapter');
+    expect(rows[0]).toMatchObject({ contextType: 'chapter', refId: chapter.id });
+
+    const storyBible = await db.storyBible.findUniqueOrThrow({
+      where: { id: chain.storyBibleId },
+      select: { currentVersion: true },
+    });
+    const bibleRow = rows.find((row) => row.contextType === 'story_bible');
+    expect(bibleRow?.refId).toBe(chain.storyBibleId);
+    expect(bibleRow?.snippet).toContain(`Story Bible v${storyBible.currentVersion}`);
+
+    const outline = await db.novelArtifact.findFirstOrThrow({
+      where: { runId: chain.runId, artifactType: 'chapter_outline' },
+      select: { id: true, currentRevision: true },
+    });
+    const outlineRow = rows.find((row) => row.contextType === 'chapter_outline');
+    expect(outlineRow).toMatchObject({ refId: outline.id });
+    expect(outlineRow?.snippet).toContain(`revision ${outline.currentRevision}`);
+
+    for (const key of COMPOSER_SOURCE_KEYS) {
+      const artifact = await db.novelArtifact.findFirstOrThrow({
+        where: { runId: chain.runId, artifactType: key },
+        select: { id: true, currentRevision: true },
+      });
+      const row = rows.find((item) => item.contextType === `source_ref:${key}`);
+      expect(row, `缺少 source_ref:${key}`).toBeDefined();
+      expect(row?.refId).toBe(artifact.id);
+      expect(row?.snippet).toContain(`revision ${artifact.currentRevision}`);
+    }
+
+    const summaryRow = rows.find((row) => row.contextType === 'prior_chapter_summary');
+    expect(summaryRow).toBeDefined();
+    expect(summaryRow?.snippet).toBe('前章摘要 1');
+    // 前章摘要正文不落 task_contexts。
+    expect(summaryRow?.snippet).not.toContain('摘要：');
+
+    // 只记安全引用：snippet ≤ 500，且不含正文 / prompt。
+    for (const row of rows) {
+      const snippet = row.snippet ?? '';
+      expect(snippet.length).toBeLessThanOrEqual(500);
+      expect(snippet).not.toContain(C1_LONG_TEXT);
+      expect(snippet).not.toContain('"messages"');
+    }
+    expect(prior.summaryId).toBeDefined();
+  });
+
+  it('C1 上下文不含 legacy Entity / work_direction 来源', async () => {
+    const chain = await newChain();
+    const chapter = await seedC1Chapter(db, chain);
+    const { taskId } = await createC1DraftTask(db, {
+      authorId,
+      workId: chain.workId,
+      chapterId: chapter.chapterId,
+    });
+    const { provider } = createC1Provider({});
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('succeeded');
+
+    const types = (await taskContextRows(taskId)).map((row) => row.contextType);
+    for (const legacyType of [
+      'character',
+      'realm_level',
+      'faction',
+      'work_direction',
+      'context.truncated',
+    ]) {
+      expect(types).not.toContain(legacyType);
+    }
+    expect(types.filter((type) => type.startsWith('source_ref:'))).toHaveLength(
+      COMPOSER_SOURCE_KEYS.length,
+    );
+  });
+
+  it('legacy 未绑定 Work 的 task_contexts 与旧行为一致', async () => {
+    const fixture = await newLegacyFixture();
+    const { provider } = createChapterProvider(
+      {},
+      { plan: defaultPlannerOutput(fixture), text: longDraft() },
+    );
+    const task = await createLegacyTask(fixture);
+
+    await expect(runnerFor(provider).runOnce()).resolves.toBe('succeeded');
+
+    const rows = await taskContextRows(task.id);
+    const types = rows.map((row) => row.contextType);
+    expect(types).toEqual([
+      'chapter',
+      'character',
+      'character',
+      'realm_level',
+      'realm_level',
+      'faction',
+      'work_direction',
+    ]);
+    expect(rows[0]?.refId).toBe(fixture.chapterId);
+    expect(rows.filter((row) => row.contextType === 'character').map((row) => row.refId)).toEqual(
+      fixture.characters.map((entity) => entity.id),
+    );
+    for (const legacyType of ['story_bible', 'chapter_outline', 'prior_chapter_summary']) {
+      expect(types).not.toContain(legacyType);
+    }
+    expect(types.some((type) => type.startsWith('source_ref:'))).toBe(false);
   });
 });
 

@@ -27,6 +27,8 @@ import {
   prepareDraftText,
   WRITER_CHAPTER_AGENT,
 } from './agents.js';
+import { buildC1TaskContextSources } from './c1-task-context.js';
+import { withLlmCallTelemetry } from './c1-telemetry.js';
 import { buildChapterDraftContext } from './context.js';
 import {
   freezeChapterContract,
@@ -304,14 +306,40 @@ export function createChapterDraftWorkflow(
             authorId: assembled.context.work.authorId,
           };
 
+          // 路由：只有同时命中 Work 与作者一致的正式 binding 才走 C1；
+          // 缺 binding 才回退 legacy。已绑定 Work 的 C1 错误必须稳定失败，
+          // 这里不做任何 catch / 自动回退，避免偷偷再生成一份合同。
+          const binding = await db.novelRunWorkBinding.findUnique({
+            where: { workId: context.task.workId },
+            select: { runId: true, authorId: true },
+          });
+          if (binding !== null && binding.authorId !== assembled.context.work.authorId) {
+            throw new NonRetryableTaskError('WORKFLOW_INTERNAL_ERROR', '正式绑定与作品作者不一致');
+          }
+          const c1RunId = binding?.runId ?? null;
+
           // 只记录来源与摘要，不记录正文 / prompt。
           // 先删后插（同事务）：重试时不会重复、也不会留下上一轮已失效的来源；
           // `context.truncated` 的 ref_id 为 NULL，不能依赖唯一键去重。
+          //
+          // C1 必须记录 C1 实际读取的来源（Story Bible / Chapter Outline /
+          // 七类 approved refs / 前章摘要），不能把 legacy direction / Entity
+          // 当成"模型实际看到的内容"。
           await db.$transaction(async (tx) => {
             await tx.taskContext.deleteMany({ where: { taskId: context.task.taskId } });
-            if (assembled.sources.length > 0) {
+            const sources =
+              c1RunId === null
+                ? assembled.sources
+                : await buildC1TaskContextSources(tx, {
+                    authorId: fence.authorId,
+                    runId: c1RunId,
+                    chapter: assembled.context.chapter,
+                    style: assembled.context.style,
+                    targetWords: assembled.context.targetWords,
+                  });
+            if (sources.length > 0) {
               await tx.taskContext.createMany({
-                data: assembled.sources.map((source) => ({
+                data: sources.map((source) => ({
                   taskId: context.task.taskId,
                   contextType: source.contextType,
                   refId: source.refId,
@@ -324,22 +352,8 @@ export function createChapterDraftWorkflow(
 
           context.state.set(STATE_CONTEXT, assembled.context);
           context.state.set(STATE_FENCE, fence);
-
-          // 路由：只有同时命中 Work 与作者一致的正式 binding 才走 C1；
-          // 缺 binding 才回退 legacy。已绑定 Work 的 C1 错误必须稳定失败，
-          // 这里不做任何 catch / 自动回退，避免偷偷再生成一份合同。
-          const binding = await db.novelRunWorkBinding.findUnique({
-            where: { workId: context.task.workId },
-            select: { runId: true, authorId: true },
-          });
-          if (binding !== null) {
-            if (binding.authorId !== assembled.context.work.authorId) {
-              throw new NonRetryableTaskError(
-                'WORKFLOW_INTERNAL_ERROR',
-                '正式绑定与作品作者不一致',
-              );
-            }
-            context.state.set(STATE_C1_RUN, binding.runId);
+          if (c1RunId !== null) {
+            context.state.set(STATE_C1_RUN, c1RunId);
           }
         },
       },
@@ -388,6 +402,8 @@ export function createChapterDraftWorkflow(
             // 重试复用：合同已冻结 → 不再调用 Composer Provider。
             const existing = await loadExistingContract(db, fence.taskId);
             if (existing === null) {
+              // C1 服务直接调用 AgentRunner，不经 `callAgent`：
+              // 这里套一层透明计量包装，每次实际 Composer 调用各写一条日志。
               await persistComposedChapterContract(db, {
                 authorId: fence.authorId,
                 fence,
@@ -395,7 +411,7 @@ export function createChapterDraftWorkflow(
                 chapterNo: chapterContext.chapter.chapterNo,
                 style: chapterContext.style,
                 targetWords: chapterContext.targetWords,
-                provider,
+                provider: withLlmCallTelemetry(provider, { db, taskId: fence.taskId }),
               });
             }
             return;
@@ -461,11 +477,12 @@ export function createChapterDraftWorkflow(
           if (c1RunId(context) !== null) {
             const chapterContext = requireState<ChapterDraftContext>(context, STATE_CONTEXT);
             // 失败不外泄为 legacy：C1 服务各自带写锁重验与幂等。
+            // 同样套计量包装：每次实际 Writer 调用各写一条日志。
             await persistNovelChapterCandidate(db, {
               authorId: fence.authorId,
               fence,
               style: chapterContext.style,
-              provider,
+              provider: withLlmCallTelemetry(provider, { db, taskId: fence.taskId }),
               reviewTaskSpec: reviewTask,
             });
             return;

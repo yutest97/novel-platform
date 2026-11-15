@@ -5476,7 +5476,7 @@ scene / foreshadowing / question`。
   为已绑定 Work 路由到 C1、如何保留未绑定 Work 的 A1 legacy。下一卡 C1-C-G
   负责接现有 `chapter.draft` workflow，且禁止 C1 失败后静默回退。
 
-**C1-C-G 接入 chapter.draft 的 C1 合同与候选链（首次复审不通过，REV-01 待执行）**
+**C1-C-G 接入 chapter.draft 的 C1 合同与候选链（首次复审不通过；REV-01 已实现待复审）**
 
 - 路由：`assemble_context` 按 `fence.workId` 读取 `novel_run_work_bindings`，
   并校验 binding 的 `authorId` 与 Work 作者一致；只有存在正式 binding 才把
@@ -5519,3 +5519,41 @@ scene / foreshadowing / question`。
     source refs / 前章摘要，导致“模型实际看到了什么”追溯错误。
 - 发 REV-01：每次实际 Composer / Writer 调用（成功、失败、重试）写安全
   llm_call_logs；C1 task_contexts 记录实际 C1 来源，legacy 未绑定路径保持原样。
+
+**C1-C-G-REV-01 C1 Worker 计量与上下文追溯（本地实现完成，待复审）**
+
+- 调用计量：新增内部 `withLlmCallTelemetry(provider, { db, taskId })`
+  （`packages/workflow/src/chapter/c1-telemetry.ts`），只在 Worker 把 Provider
+  交给 `persistComposedChapterContract` / `persistNovelChapterCandidate` 时套用，
+  不修改两个服务的业务与校验：
+  - 每次实际 `generateJson` 写一条 `llm_call_logs`，成功 stage 为
+    `agent:novel.composer@1.0.0` / `agent:writer.chapter@1.0.0`（依据 Agent 系统
+    提示稳定映射），失败同一 stage；
+  - 失败保留 `ModelProviderError.callMetadata` 的 provider / model / usage /
+    latency，Provider 未返回 usage 时记 0；`errorCode` 只写稳定错误码，非模型
+    错误统一 `MODEL_PROVIDER_ERROR`；不写 prompt / 正文 / Key / 原始异常；
+  - 已有合同跳过 Composer、已有候选跳过 Writer 时不触达 Provider，因此不新增
+    日志；Worker 重试按每次实际调用逐条计量（Composer 1 + Writer 2）。
+- 上下文追溯：`assemble_context` 先读 binding 并校验作者，再在同一事务内
+  `taskContext.deleteMany` 后按路由写来源：
+  - legacy 未绑定 Work：保持 `buildChapterDraftContext` 的
+    chapter / character / realm_level / faction / work_direction 行不变；
+  - C1 路由：新增内部 `buildC1TaskContextSources`
+    （`packages/workflow/src/chapter/c1-task-context.ts`），复用
+    `loadComposerSources` 读取实际输入并写 `chapter`（rank 1）、`story_bible`
+    （id + version + nodes / 摘要计数）、`chapter_outline`（artifact +
+    revision）、七类 `source_ref:<key>`（artifact + revision）与
+    `prior_chapter_summary`（仅序号，不写摘要正文）；snippet ≤ 500，不写
+    prompt / 正文 / Key / Cookie；内部 sources 不扩进公开
+    `composeNovelChapterDraft` DTO；
+  - 重试仍先删后插、rank 稳定，不残留上一轮已失效来源。
+- 测试：原 16 条保留，新增 8 条真实 PostgreSQL / workflow（成功 2 条日志且
+  usage 非零、Composer 失败保留 provider usage、Writer 失败合同保留且无候选、
+  Writer 超时重试 1 + 2、Provider 0 次不新增、C1 上下文含实际来源、C1 不含
+  legacy Entity、legacy task_contexts 不变）。
+- 回归：workflow 1006 → **1014**，全量 2231 → **2239**（15 / 10 / 95 / 132 /
+  1014 / 907 / 66），八段 E2E **251**，空库 **24 / 33 / 35 / 101**；
+  无 migration / API / UI / Coordinator / ToolWorkflow。
+- 灵敏度：① 删除 telemetry 日志写入 → 计量 4 条失败；② C1 保留 legacy
+  task_contexts → C1 上下文 2 条失败；③ legacy 路径删除 work_direction →
+  legacy 上下文用例失败；均还原后 24/24。
