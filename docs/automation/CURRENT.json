@@ -1,11 +1,11 @@
 {
   "taskId": "C1-C-G-REV-02",
   "card": "docs/tasks/C1-C-G-REV-02-agent-boundary-telemetry.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "2d649b4",
   "traeCommit": "92444ceb637eb256ec70c306a10da54ccedbfe3d",
   "reviewCommit": null,
   "attempt": 3,
-  "nextTask": null,
-  "updatedAt": "2026-11-15T17:42:57.6874740+08:00"
+  "nextTask": "C1-C-H",
+  "updatedAt": "2026-11-15T18:21:24.1371866+08:00"
 }

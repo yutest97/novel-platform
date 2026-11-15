@@ -5568,7 +5568,7 @@ scene / foreshadowing / question`。
   success，Agent / 业务校验失败写 failure 并保留 callMetadata；仍保证每次实际
   Provider 调用恰好一条日志，不改变已通过的 task_contexts。
 
-**C1-C-G-REV-02 Agent 校验边界计量（本地实现完成，待复审）**
+**C1-C-G-REV-02 Agent 校验边界计量（本地复审通过）**
 
 - `withLlmCallTelemetry` 改为 `createAgentCallTelemetry({ provider, db, taskId })`
   （`packages/workflow/src/chapter/c1-telemetry.ts`）。包装后的 Provider 只把每次
@@ -5599,3 +5599,11 @@ scene / foreshadowing / question`。
 - 灵敏度：① 恢复 Provider 层提前 success → 新增边界用例 5 条失败；② 删除
   `AGENT_OUTPUT_INVALID` 的 failure 日志 → 4 条失败；③ Provider 与服务边界同时
   写 → 日志数量唯一性用例 3 条失败；均还原后 30/30。
+- Codex 独立复审：30/30、全量 **2245**、八段 E2E **251**、空库
+  **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check 通过。
+  Provider 层只收集 call metadata，Composer 在 JSON / Schema / 语义校验后、
+  Writer 在 AgentRunner 与 `prepareDraftText` 后提交 success；校验失败写 failure
+  并保留 metadata，输入前置失败不写日志，调用数量不重复。
+- 上一轮 invalid Composer 实验现得到 1 条 `AGENT_OUTPUT_INVALID` failure，
+  不再提前记 success。C1 task_contexts 与 legacy 路径回归保持通过。
+- 下一步 C1-C-H：通过现有章节工作台做绑定 Work 的真实浏览器用户路径 E2E。

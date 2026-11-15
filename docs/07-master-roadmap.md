@@ -113,7 +113,7 @@
 | **C1-B-D-D-D-C** | Work 绑定初始化 UI | run 页绑定状态、Work 选择与一次初始化入口，连接 Story Bible；不含新 E2E | REV-01 本地复审通过；15 条 UI / 静态测试 |
 | **C1-B-D-D-D-C-REV-01** | 绑定摘要 artifact 身份 | 已绑定摘要同时展示 chapter outline artifact 短 id 与 revision；补 helper / 页面断言 | 本地复审通过：web 907 / 全量 2107 |
 | **C1-B-D-D-D-D** | Work 绑定初始化 E2E | 未绑定初始化、已绑定摘要、404 / 错误态、双击与移动端；不改业务 | 本地复审通过：10 条 `@binding`，八段 E2E 251 |
-| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-G-REV-02 本地实现完成，待复审 |
+| **C1-C** | 正文生产闭环 | Composer、Writer、Reviser；复用 Reviewer / Summarizer / FactExtractor；确认章节大纲驱动正文，支持采纳/退回修改/定稿 | C1-C-G 经 REV-02 本地复审通过；下一步绑定作品章节 E2E |
 | **C1-C-A** | Composer Agent 契约与确定性 Mock | 严格输入白名单与 chapterNo 唯一命中、Story Bible 角色 / 地点约束、foreshadowing 覆盖、targetWords 不变与确定性 Mock；不含 DB/Runtime/API/UI | REV-01 本地复审通过；30 条测试 |
 | **C1-C-A-REV-01** | Composer 主动内容绕过 | 复用 Story Bible 主动内容 helper，覆盖 slash 属性、HTML 注释与 javascript 伪协议；补回归测试 | 本地复审通过：workflow 912 / 全量 2137 |
 | **C1-C-B** | Story Bible 可读地点标题 | 新投影 location title/body 使用真实地点文本，解除 Composer 地点退化为「地点 N」；不改既有节点 | 本地复审通过：workflow 916 / 全量 2141 |
@@ -124,8 +124,9 @@
 | **C1-C-E-REV-01** | Writer fence 与人物白名单 | 只读校验 task processing / locked_by / 取消标记；合同点名人物必须全部命中，空合同才可回落 | 本地复审通过：22 条真实 PostgreSQL |
 | **C1-C-F** | Writer 候选持久化与 Reviewer 入队 | Provider 返回后写锁重验 fence / refs / 人物；复用 candidate 持久化，章节 in_review、审计与 review task 同事务 | 本地复审通过：16 条真实 PostgreSQL；workflow 990 / 全量 2215 |
 | **C1-C-G** | C1 chapter.draft 路由 | 已绑定 Work 走 C1 contract + writer candidate；未绑定保留 A1 legacy；C1 失败不得悄悄回退 | 首次复审不通过：C1 调用未记 `llm_call_logs`；task_contexts 仍是 legacy 来源 |
-| **C1-C-G-REV-01** | C1 Worker 计量与上下文追溯 | 每次 Composer / Writer 实际调用安全计量；C1 task_contexts 反映 StoryBible / outline / refs / 摘要，legacy 保持不变 | 复审不通过：Provider 层提前写 success，Agent 校验失败仍记成功 |
-| **C1-C-G-REV-02** | Agent 校验边界计量 | 以完整 AgentRunner + 业务 accepted 校验为计量边界；Schema / 语义 / 正文校验失败写 failure，保留 callMetadata | 本地实现完成，待复审：30 条（24 + 6）、workflow 1020 / 全量 2245 |
+| **C1-C-G-REV-01** | C1 Worker 计量与上下文追溯 | 每次 Composer / Writer 实际调用安全计量；C1 task_contexts 反映 StoryBible / outline / refs / 摘要，legacy 保持不变 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
+| **C1-C-G-REV-02** | Agent 校验边界计量 | 以完整 AgentRunner + 业务 accepted 校验为计量边界；Schema / 语义 / 正文校验失败写 failure，保留 callMetadata | 本地复审通过：30 条 C1 tests |
+| **C1-C-H** | 绑定作品章节写作 E2E | 现有章节工作台触发绑定 Work 的 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy | 待 Trae 实施（基线 `92444ce`） |
 | **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 待 C1-C |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
@@ -348,4 +349,5 @@
 | 2026-11-15 | C1-C-G-REV-01 Trae 实现完成、待本地复审：新增透明 Provider 计量包装（每次实际 Composer / Writer 调用一条 `llm_call_logs`，success / failure 都写，失败保留 `callMetadata` 的 usage 否则 0，已有合同 / 候选跳过 Provider 不新增，重试逐次计量）与 C1 专用 `task_contexts`（chapter、Story Bible id/version、Chapter Outline artifact/revision、七类 `source_ref`、前章摘要序号；snippet ≤ 500；重试先删后插）。legacy 未绑定路径 task_contexts 逐行不变。原 16 条保留 + 新增 8 条；workflow 1006 → **1014**、全量 2231 → **2239**（15 / 10 / 95 / 132 / 1014 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Coordinator / ToolWorkflow；三项灵敏度分别命中 4 / 2 / 1 条，恢复后 24/24 |
 | 2026-11-15 | C1-C-G-REV-01 复审不通过：task_contexts 实际来源正确，正常 Provider 成功 / 失败 / 重试也有日志；但 Provider 包装在 AgentRunner 与业务校验之前写入 success。无效 Composer JSON 实测任务 `AGENT_OUTPUT_INVALID`，日志却是 success / null error。发 REV-02，把计量移到完整 Agent + 业务校验边界 |
 | 2026-11-15 | C1-C-G-REV-02 Trae 实现完成、待本地复审：`withLlmCallTelemetry` 改为调用收集器，Provider 只记录每次实际调用的安全元数据；Composer 在 `runNovelChapterComposer`（JSON / Schema + 语义校验）后、Writer 在 `prepareDraftText` 后调用 `commitSuccess`，失败调用 `commitFailure`（`AgentOutputInvalidError` / 业务 `AGENT_OUTPUT_INVALID` / Provider error 统一 failure，保留 `callMetadata`）。原 24 条保留 + 新增 6 条（非法 JSON、语义无效、正文过短、超长、Provider 前失败 0 次 0 日志、Writer 超时保 metadata）；workflow 1014 → **1020**、全量 2239 → **2245**（15 / 10 / 95 / 132 / 1020 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Coordinator / ToolWorkflow；三项灵敏度分别命中 5 / 4 / 3 条，恢复后 30/30 |
+| 2026-11-15 | C1-C-G-REV-02 本地复审通过：调用收集器只在完整 Agent + 业务 accepted 校验后提交 success，AgentOutputInvalid / 正文长度 / Provider 错误均写 failure 并保留 callMetadata，输入前置失败 0 日志。独立复跑 30/30、全量 2245、八段 E2E 251、空库 24 / 33 / 35 / 101 与静态检查 / build；上一轮 invalid Composer 实验现正确记为 failure。下一步 C1-C-H 绑定作品章节工作台 E2E |
 | 2026-11-15 | C1-C-F Trae 实现完成、待本地复审：新增 `persistNovelChapterCandidate`（Provider 前 `markChapterDrafting`，Provider 在长事务外；返回后进入 Work 写锁事务重执行 `assertTaskFence`、frozen 合同归属、章节开放、completed bound run、Story Bible 当前版本、七类 approved 当前 revision、合同人物与 Provider refs 逐项比对），并抽取 `persistChapterCandidateInTransaction` 复用候选 / `in_review` / `chapter.candidate_created` 审计 / `chapter.review` task。幂等：同 task 复用候选且 Provider 0 次、缺 review task 同事务补齐、不同 task 同 chapter 独立；Provider 失败保留 `drafting`，写入失败整体回滚。新增 16 条真实 PostgreSQL；workflow 974 → **990**、全量 2199 → **2215**（15 / 10 / 95 / 132 / 990 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Runtime / ToolWorkflow。三项灵敏度分别命中 2 / 2 / 2 条，恢复后 16/16 |
