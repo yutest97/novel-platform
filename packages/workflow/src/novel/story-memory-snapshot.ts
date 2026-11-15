@@ -244,8 +244,9 @@ export async function buildStoryMemorySnapshot(
         throw dependencyInvalid();
       }
 
+      // 摘要与 facts 是两个独立子集，共用 eligible finalized 的前若干章。
+      const eligibleTotal = await countEligibleChapters(tx, { workId });
       const chapterRows = await loadFinalizedChapters(tx, { workId, maxChapters });
-      const chapterTotal = chapterRows.length === 0 ? 0 : Number(chapterRows[0]?.total ?? 0n);
       const chapters: StoryMemorySnapshotChapter[] = chapterRows.map((row) => ({
         chapterId: row.chapter_id,
         chapterNo: row.chapter_no,
@@ -294,7 +295,8 @@ export async function buildStoryMemorySnapshot(
         sourceRevisions,
         finalizedChapters: chapters,
         acceptedFacts,
-        truncated: chapterTotal > chapters.length || factTotal > acceptedFacts.length,
+        truncated:
+          eligibleTotal > Math.min(eligibleTotal, maxChapters) || factTotal > acceptedFacts.length,
       };
     },
     { isolationLevel: 'RepeatableRead' },
@@ -385,14 +387,33 @@ interface FinalizedChapterRow {
   readonly summary_id: string;
   readonly summary: string;
   readonly summary_created_at: Date;
-  readonly total: bigint;
+}
+
+/**
+ * eligible finalized 章节总数（**不要求摘要存在**）。
+ *
+ * 这是章节选择与截断的唯一顺序来源；摘要与 facts 都基于同一 eligible 集合
+ * 的前 `maxChapters` 章，避免 facts 因为该章暂无摘要而被静默丢弃。
+ */
+async function countEligibleChapters(
+  tx: Prisma.TransactionClient,
+  params: { readonly workId: string },
+): Promise<number> {
+  const rows = await tx.$queryRaw<{ total: bigint }[]>`
+    SELECT COUNT(*) AS "total"
+      FROM "chapters" c
+     WHERE c."work_id" = ${params.workId}::uuid
+       AND c."status" = 'finalized'
+  `;
+  return Number(rows[0]?.total ?? 0n);
 }
 
 /**
  * 已定稿章节 + 当前最新正式版本摘要（同一 SQL、同一快照）。
  *
- * - INNER JOIN 摘要：当前版本没有摘要时该章不进入，旧版本摘要也不会顶替；
- * - `COUNT(*) OVER()` 在 LIMIT 之前统计，用于显式 `truncated`；
+ * - 候选章节来自 eligible 集合的前 `maxChapters` 章（**不要求摘要**）；
+ * - INNER JOIN 摘要：当前版本没有摘要时该章不出现在 `finalizedChapters`，
+ *   旧版本摘要也不会顶替；但该章的 accepted facts 仍可出现在快照里；
  * - 排序 `chapterNo asc, chapterId asc`，截断顺序稳定。
  */
 async function loadFinalizedChapters(
@@ -400,17 +421,27 @@ async function loadFinalizedChapters(
   params: { readonly workId: string; readonly maxChapters: number },
 ): Promise<FinalizedChapterRow[]> {
   return tx.$queryRaw<FinalizedChapterRow[]>`
+    WITH "eligible" AS (
+      SELECT c."id" AS "id", c."chapter_no" AS "chapter_no"
+        FROM "chapters" c
+       WHERE c."work_id" = ${params.workId}::uuid
+         AND c."status" = 'finalized'
+       ORDER BY c."chapter_no" ASC, c."id" ASC
+       LIMIT ${params.maxChapters}
+    )
     SELECT
       c."id" AS "chapter_id",
-      c."chapter_no" AS "chapter_no",
+      e."chapter_no" AS "chapter_no",
       c."title" AS "title",
       v."id" AS "version_id",
       v."version_no" AS "version_no",
       s."id" AS "summary_id",
       s."summary" AS "summary",
-      s."created_at" AS "summary_created_at",
-      COUNT(*) OVER() AS "total"
-    FROM "chapters" c
+      s."created_at" AS "summary_created_at"
+    FROM "eligible" e
+    JOIN "chapters" c
+      ON c."id" = e."id"
+     AND c."work_id" = ${params.workId}::uuid
     JOIN "chapter_versions" v
       ON v."chapter_id" = c."id"
      AND v."work_id" = c."work_id"
@@ -418,16 +449,13 @@ async function loadFinalizedChapters(
       ON s."source_version_id" = v."id"
      AND s."chapter_id" = c."id"
      AND s."work_id" = c."work_id"
-    WHERE c."work_id" = ${params.workId}::uuid
-      AND c."status" = 'finalized'
-      AND v."version_no" = (
+    WHERE v."version_no" = (
         SELECT max(v2."version_no")
           FROM "chapter_versions" v2
          WHERE v2."chapter_id" = c."id"
            AND v2."work_id" = c."work_id"
       )
-    ORDER BY c."chapter_no" ASC, c."id" ASC
-    LIMIT ${params.maxChapters}
+    ORDER BY e."chapter_no" ASC, c."id" ASC
   `;
 }
 
@@ -450,37 +478,22 @@ interface AcceptedFactRow {
  * - decision = accepted（rejected / undecided 不进）；
  * - 决定与候选的 source version 一致；
  * - fact 来源版本 = 该章当前最新正式版本（stale 不进）；
- * - 章节属于本 Work 且已定稿（与 finalizedChapters 同一 CTE 集合，
+ * - 章节属于 eligible finalized 集合的前 `maxChapters` 章（**不要求摘要**，
  *   被截断掉的章节不会泄漏 fact）；
- * - run 成功且属于同一 author / Work。
+ * - run 成功且属于同一 Work / 章节。
  */
 async function loadAcceptedFacts(
   tx: Prisma.TransactionClient,
   params: { readonly workId: string; readonly maxChapters: number },
 ): Promise<AcceptedFactRow[]> {
   return tx.$queryRaw<AcceptedFactRow[]>`
-    WITH "included" AS (
-      SELECT
-        c."id" AS "id",
-        c."chapter_no" AS "chapter_no"
-      FROM "chapters" c
-      JOIN "chapter_versions" v
-        ON v."chapter_id" = c."id"
-       AND v."work_id" = c."work_id"
-      JOIN "chapter_summaries" s
-        ON s."source_version_id" = v."id"
-       AND s."chapter_id" = c."id"
-       AND s."work_id" = c."work_id"
-      WHERE c."work_id" = ${params.workId}::uuid
-        AND c."status" = 'finalized'
-        AND v."version_no" = (
-          SELECT max(v2."version_no")
-            FROM "chapter_versions" v2
-           WHERE v2."chapter_id" = c."id"
-             AND v2."work_id" = c."work_id"
-        )
-      ORDER BY c."chapter_no" ASC, c."id" ASC
-      LIMIT ${params.maxChapters}
+    WITH "eligible" AS (
+      SELECT c."id" AS "id", c."chapter_no" AS "chapter_no"
+        FROM "chapters" c
+       WHERE c."work_id" = ${params.workId}::uuid
+         AND c."status" = 'finalized'
+       ORDER BY c."chapter_no" ASC, c."id" ASC
+       LIMIT ${params.maxChapters}
     )
     SELECT
       cand."id" AS "candidate_id",
@@ -492,7 +505,7 @@ async function loadAcceptedFacts(
       cand."source_version_id" AS "source_version_id",
       v."version_no" AS "version_no",
       COUNT(*) OVER() AS "total"
-    FROM "included" i
+    FROM "eligible" i
     JOIN "chapter_fact_candidates" cand
       ON cand."chapter_id" = i."id"
      AND cand."work_id" = ${params.workId}::uuid

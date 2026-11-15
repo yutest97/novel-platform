@@ -743,4 +743,130 @@ describe('buildStoryMemorySnapshot', () => {
       'VALIDATION_FAILED',
     );
   });
+
+  it('14. 有 accepted fact 但当前版本无摘要：章节不进摘要子集，fact 仍进入', async () => {
+    const chain = await newChain();
+    const chapter = await createChapter(chain, 1);
+    await finalizeChapter(chain, chapter.chapterId);
+    const fact = await addFact(chain, chapter.chapterId, chapter.versionId, {
+      decision: 'accepted',
+    });
+
+    const snapshot = await snapshotFor(chain);
+    expect(snapshot.finalizedChapters).toEqual([]);
+    expect(snapshot.acceptedFacts.map((item) => item.candidateId)).toEqual([fact.candidateId]);
+    expect(snapshot.acceptedFacts[0]?.chapterNo).toBe(1);
+    expect(snapshot.truncated).toBe(false);
+  });
+
+  it('15. 后续补当前版本摘要：章节进入摘要子集，fact 仍恰好一条且不重复', async () => {
+    const chain = await newChain();
+    const chapter = await createChapter(chain, 1);
+    await finalizeChapter(chain, chapter.chapterId);
+    const fact = await addFact(chain, chapter.chapterId, chapter.versionId, {
+      decision: 'accepted',
+    });
+
+    const beforeSummary = await snapshotFor(chain);
+    expect(beforeSummary.finalizedChapters).toEqual([]);
+
+    await addSummary(chain, chapter.chapterId, chapter.versionId, '第一章摘要');
+    const afterSummary = await snapshotFor(chain);
+    expect(afterSummary.finalizedChapters.map((item) => item.chapterNo)).toEqual([1]);
+    expect(afterSummary.finalizedChapters[0]?.summary).toBe('第一章摘要');
+    expect(afterSummary.acceptedFacts.map((item) => item.candidateId)).toEqual([fact.candidateId]);
+    expect(new Set(afterSummary.acceptedFacts.map((item) => item.candidateId)).size).toBe(1);
+  });
+
+  it('16. 部分章节无摘要：摘要子集只含有摘要的章，facts 覆盖全部选中章', async () => {
+    const chain = await newChain();
+    const withSummary = await createChapter(chain, 1);
+    const withoutSummary = await createChapter(chain, 2);
+    await finalizeChapter(chain, withSummary.chapterId);
+    await finalizeChapter(chain, withoutSummary.chapterId);
+    await addSummary(chain, withSummary.chapterId, withSummary.versionId, '第一章摘要');
+    const fact1 = await addFact(chain, withSummary.chapterId, withSummary.versionId, {
+      decision: 'accepted',
+    });
+    const fact2 = await addFact(chain, withoutSummary.chapterId, withoutSummary.versionId, {
+      decision: 'accepted',
+    });
+
+    const snapshot = await snapshotFor(chain);
+    expect(snapshot.finalizedChapters.map((item) => item.chapterNo)).toEqual([1]);
+    expect(snapshot.finalizedChapters[0]?.summary).toBe('第一章摘要');
+    expect(snapshot.acceptedFacts.map((item) => item.chapterNo)).toEqual([1, 2]);
+    expect(snapshot.acceptedFacts.map((item) => item.candidateId)).toEqual([
+      fact1.candidateId,
+      fact2.candidateId,
+    ]);
+  });
+
+  it('17. 章节截断使用 eligible 顺序；被截断的无摘要章节 fact 不泄漏', async () => {
+    const chain = await newChain();
+    const c1 = await createChapter(chain, 1);
+    const c2 = await createChapter(chain, 2);
+    const c3 = await createChapter(chain, 3);
+    const c4 = await createChapter(chain, 4);
+    for (const chapter of [c1, c2, c3, c4]) {
+      await finalizeChapter(chain, chapter.chapterId);
+    }
+    for (const chapter of [c1, c2, c3]) {
+      await addSummary(chain, chapter.chapterId, chapter.versionId, `第${chapter.chapterNo}章摘要`);
+    }
+    const fact1 = await addFact(chain, c1.chapterId, c1.versionId, { decision: 'accepted' });
+    const fact3 = await addFact(chain, c3.chapterId, c3.versionId, { decision: 'accepted' });
+    await addFact(chain, c4.chapterId, c4.versionId, { decision: 'accepted' });
+
+    const snapshot = await snapshotFor(chain, 3);
+    expect(snapshot.finalizedChapters.map((item) => item.chapterNo)).toEqual([1, 2, 3]);
+    expect(snapshot.acceptedFacts.map((item) => item.chapterNo)).toEqual([1, 3]);
+    expect(snapshot.acceptedFacts.map((item) => item.candidateId)).toEqual([
+      fact1.candidateId,
+      fact3.candidateId,
+    ]);
+    expect(snapshot.truncated).toBe(true);
+  });
+
+  it('18. 截断章节没有摘要时 truncated 仍按 eligible 总数判定', async () => {
+    const chain = await newChain();
+    const c1 = await createChapter(chain, 1);
+    const c2 = await createChapter(chain, 2);
+    const c3 = await createChapter(chain, 3);
+    for (const chapter of [c1, c2, c3]) {
+      await finalizeChapter(chain, chapter.chapterId);
+    }
+    await addSummary(chain, c1.chapterId, c1.versionId, '第1章摘要');
+    await addSummary(chain, c2.chapterId, c2.versionId, '第2章摘要');
+    const fact3 = await addFact(chain, c3.chapterId, c3.versionId, { decision: 'accepted' });
+
+    const truncated = await snapshotFor(chain, 2);
+    expect(truncated.finalizedChapters.map((item) => item.chapterNo)).toEqual([1, 2]);
+    expect(truncated.acceptedFacts).toEqual([]);
+    expect(truncated.truncated).toBe(true);
+
+    const full = await snapshotFor(chain, 3);
+    expect(full.finalizedChapters.map((item) => item.chapterNo)).toEqual([1, 2]);
+    expect(full.acceptedFacts.map((item) => item.candidateId)).toEqual([fact3.candidateId]);
+    expect(full.truncated).toBe(false);
+  });
+
+  it('19. 解耦后仍排除 rejected / undecided / stale fact', async () => {
+    const chain = await newChain();
+    const chapter = await createChapter(chain, 1);
+    const v2 = await appendVersion(chain, chapter, `${C1_LONG_TEXT}第二版`);
+    await finalizeChapter(chain, chapter.chapterId);
+    await addSummary(chain, chapter.chapterId, v2.versionId, '第二版摘要');
+
+    const accepted = await addFact(chain, chapter.chapterId, v2.versionId, {
+      decision: 'accepted',
+    });
+    await addFact(chain, chapter.chapterId, v2.versionId, { decision: 'rejected' });
+    await addFact(chain, chapter.chapterId, v2.versionId, { decision: null });
+    await addFact(chain, chapter.chapterId, chapter.versionId, { decision: 'accepted' });
+
+    const snapshot = await snapshotFor(chain);
+    expect(snapshot.acceptedFacts.map((item) => item.candidateId)).toEqual([accepted.candidateId]);
+    expect(snapshot.acceptedFacts[0]?.sourceVersionNo).toBe(2);
+  });
 });

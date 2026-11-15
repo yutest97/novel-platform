@@ -50,8 +50,10 @@
   C1-C-H 绑定作品章节工作台 E2E 本地复审通过
   （workflow 1023 / 全量 2249 / 九段 E2E 261）；
   C1-C 完成；
-  C1-D-A Story Memory 快照首次复审不通过；
-  下一步执行 C1-D-A-REV-01，解耦 facts 与摘要存在性
+  C1-D-A Story Memory 快照首次复审不通过（accepted fact 被摘要存在性过滤）；
+  C1-D-A-REV-01 facts / summaries 解耦 Trae 实现完成、待本地复审
+  （workflow 1042 / 全量 2268 / 九段 E2E 261）；
+  下一步 C1-D 后续卡
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1442,7 +1444,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
 | C1-D | 连续性与故事记忆 | 已拆分；C1-D-A 首次复审不通过，REV-01 待执行 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
-| C1-D-A-REV-01 | facts / summaries 解耦 | 待 Trae：eligible finalized chapters、summary 投影、accepted facts 独立；truncated 覆盖两者 |
+| C1-D-A-REV-01 | facts / summaries 解耦 | Trae 实现完成、待本地复审：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1707,7 +1709,7 @@ C1-C-H 卡：
 C1-D-A 卡：
 `docs/tasks/C1-D-A-story-memory-snapshot.md`（首次复审不通过）。
 C1-D-A-REV-01 卡：
-`docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md`（待 Trae）。
+`docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2011,8 +2013,18 @@ C1-D-A-REV-01 卡：
   被静默丢弃。复审实验实际 finalizedChapters / acceptedFacts 均为空；
 - 下一阶段执行 `C1-D-A-REV-01`：eligible finalized chapters、summary 投影、
   accepted facts 三者解耦；facts 不要求摘要存在，但仍要求 current version /
-  accepted / succeeded run；`truncated` 同时反映章节与 facts 上限。仍不接
-  Coordinator / ToolWorkflow；
+  accepted / succeeded run；`truncated` 同时反映章节与 facts 上限；
+- `C1-D-A-REV-01` Trae 实现完成、待本地复审：
+  `loadAcceptedFacts` 改用不带 `chapter_summaries` JOIN 的 eligible finalized
+  CTE，`finalizedChapters` 仍 INNER JOIN 当前最新正式版本摘要；两者共用
+  `chapterNo / id` 顺序与前 `maxChapters` 章。新增 `countEligibleChapters`，
+  `truncated = eligible 总数 > 选中章节数 或 accepted facts 总数 > 500`；
+  被截断章节的 fact 不出现，无摘要章节的 accepted fact 不再丢失，也不伪造
+  空摘要。原 13 条保留 + 新增 6 条真实 PostgreSQL；workflow 1036 → **1042**、
+  全量 2262 → **2268**（15 / 10 / 95 / 132 / 1042 / 907 / 67）、九段 E2E
+  **261** 回归、空库 24 / 33 / 35 / 101 与 lint / typecheck / format / build
+  全 0；三项灵敏度分别命中第 14+16+18 / 第 8+17+18 / 第 5+14+15+16+18 条，
+  恢复后 19/19。仍不接 Coordinator / ToolWorkflow；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

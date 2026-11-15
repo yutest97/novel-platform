@@ -5674,7 +5674,7 @@ scene / foreshadowing / question`。
 - 绑定 Work 的真实用户路径、Reviewer UI、幂等复用、C1 失败无 legacy 假成功、
   未绑定 legacy、安全与移动端均成立。E2E 新增截图和临时凭据已清理。
 
-**C1-D-A Work 级 Story Memory 只读快照（首次复审不通过，REV-01 待执行）**
+**C1-D-A Work 级 Story Memory 只读快照（首次复审不通过；REV-01 Trae 实现完成，待本地复审）**
 
 - 入口：`packages/workflow/src/novel/story-memory-snapshot.ts` 的
   `buildStoryMemorySnapshot(db, { authorId, workId, maxChapters })`。
@@ -5733,3 +5733,38 @@ scene / foreshadowing / question`。
 - 发 REV-01：把 eligible finalized chapters、current summary projection、
   accepted facts 三者解耦；facts 只用 selected eligible chapters，不要求 summary；
   `truncated` 同时反映章节选择与事实上限。仍不接 Coordinator / ToolWorkflow。
+
+**C1-D-A-REV-01 facts / summaries 解耦（Trae 实现完成，待本地复审）**
+
+- 失败根因：`loadAcceptedFacts` 的 `included` CTE 复用了 `finalizedChapters`
+  的 `JOIN chapter_summaries`，于是“已定稿 + 当前正式版本有 accepted fact +
+  暂无摘要”的章节其 fact 被静默丢弃；卡面 facts 过滤从未要求摘要存在。
+- eligible finalized 章节集合（`countEligibleChapters` + 两个查询内同名 CTE）：
+  只按 `work_id` + `status='finalized'` 选取，`ORDER BY chapter_no, id`，
+  `LIMIT maxChapters`；**不 JOIN 摘要、不 JOIN 版本**，是章节选择与截断的
+  唯一顺序来源。
+- 两个独立子集：
+  1. `finalizedChapters` = eligible 前若干章 INNER JOIN 当前最新正式版本的
+     `chapter_summaries`；当前版本没有摘要的章节不出现，旧版本摘要不顶替，
+     也不使用 LEFT JOIN 伪造空摘要；
+  2. `acceptedFacts` = eligible 前若干章 JOIN 候选 / run / accepted decision /
+     来源版本，`source version = 当前最新正式版本`；**不要求摘要存在**。
+- 截断与 `truncated`：
+  `truncated = eligible finalized 总数 > min(总数, maxChapters) 或
+  accepted facts 总数 > MAX_STORY_MEMORY_FACTS(500)`；
+  章节与 facts 共用同一 eligible 顺序，被截断章节的 fact 不出现；
+  `maxChapters` 仍必须是安全正整数并 clamp 到 100。
+- 不变项：同一 RepeatableRead 事务、8 字段白名单 DTO、nodes / source refs /
+  错误语义 / 零写入全部保持；`payload` 仍只映射安全结构化字段。
+- 测试：原 13 条全部保留，新增 6 条真实 PostgreSQL——
+  无摘要 fact 进入、补摘要后仍不重复、部分无摘要、截断章节无摘要 fact 不泄漏、
+  截断章节无摘要时 `truncated` 仍正确、rejected / undecided / stale 仍排除。
+- 回归：workflow 1036 → **1042**、全量 2262 → **2268**
+  （15 / 10 / 95 / 132 / 1042 / 907 / 67）、九段 E2E **261** 回归、
+  空库 **24 / 33 / 35 / 101**；lint / typecheck / format / build 全 0。
+- 灵敏度：① facts CTE 恢复 summary JOIN → 第 14 / 16 / 18 条失败；
+  ② facts 忽略 selected set（去掉 LIMIT）→ 第 8 / 17 / 18 条失败；
+  ③ `finalizedChapters` 改 LEFT JOIN 伪造空摘要 →
+  第 5 / 14 / 15 / 16 / 18 条失败；均还原后 19/19。
+- 未做：Continuity / Librarian / Reviewer Agent、Story Bible / Entity /
+  WorkSetting 写回、Coordinator / ToolWorkflow / HTTP API / UI、migration。
