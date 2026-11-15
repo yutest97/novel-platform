@@ -18,6 +18,8 @@ import { AgentRunner, type AgentDefinition, type AgentRunResult } from '../agent
 import { NonRetryableTaskError, sanitizeTaskError } from '../errors.js';
 import type { WorkflowDefinition, WorkflowStepContext } from '../kernel.js';
 import type { ModelProvider } from '../model-types.js';
+import { persistNovelChapterCandidate } from '../novel/chapter-candidate-persistence-service.js';
+import { persistComposedChapterContract } from '../novel/chapter-contract-persistence-service.js';
 import { recordLlmCall } from '../queue.js';
 import {
   normalizePlannerOutput,
@@ -52,6 +54,8 @@ const STATE_FENCE = 'chapter.fence';
 const STATE_PLAN = 'chapter.plan';
 const STATE_CONTRACT = 'chapter.contract';
 const STATE_DRAFT = 'chapter.draft';
+/** C1 正式绑定路由：值为 binding.runId；未绑定 Work 不设置该状态。 */
+const STATE_C1_RUN = 'chapter.c1_run';
 
 export interface ChapterDraftWorkflowOptions {
   readonly db: PrismaClient;
@@ -136,6 +140,11 @@ function requireState<T>(context: WorkflowStepContext, key: string): T {
 
 function requireFence(context: WorkflowStepContext): TaskFence {
   return requireState<TaskFence>(context, STATE_FENCE);
+}
+
+/** 当前执行是否走 C1 正式绑定路由；未绑定 Work 返回 null。 */
+function c1RunId(context: WorkflowStepContext): string | null {
+  return context.state.get<string>(STATE_C1_RUN) ?? null;
 }
 
 function planFromContract(contract: FrozenContract): PlannerOutput {
@@ -315,11 +324,32 @@ export function createChapterDraftWorkflow(
 
           context.state.set(STATE_CONTEXT, assembled.context);
           context.state.set(STATE_FENCE, fence);
+
+          // 路由：只有同时命中 Work 与作者一致的正式 binding 才走 C1；
+          // 缺 binding 才回退 legacy。已绑定 Work 的 C1 错误必须稳定失败，
+          // 这里不做任何 catch / 自动回退，避免偷偷再生成一份合同。
+          const binding = await db.novelRunWorkBinding.findUnique({
+            where: { workId: context.task.workId },
+            select: { runId: true, authorId: true },
+          });
+          if (binding !== null) {
+            if (binding.authorId !== assembled.context.work.authorId) {
+              throw new NonRetryableTaskError(
+                'WORKFLOW_INTERNAL_ERROR',
+                '正式绑定与作品作者不一致',
+              );
+            }
+            context.state.set(STATE_C1_RUN, binding.runId);
+          }
         },
       },
       {
         name: 'plan_chapter',
         run: async (context) => {
+          // C1 路径由 Composer 生成合同，不调用 A1 Planner。
+          if (c1RunId(context) !== null) {
+            return;
+          }
           const chapterContext = requireState<ChapterDraftContext>(context, STATE_CONTEXT);
           const fence = requireFence(context);
 
@@ -351,6 +381,25 @@ export function createChapterDraftWorkflow(
       {
         name: 'validate_and_freeze_contract',
         run: async (context) => {
+          const runId = c1RunId(context);
+          if (runId !== null) {
+            const chapterContext = requireState<ChapterDraftContext>(context, STATE_CONTEXT);
+            const fence = requireFence(context);
+            // 重试复用：合同已冻结 → 不再调用 Composer Provider。
+            const existing = await loadExistingContract(db, fence.taskId);
+            if (existing === null) {
+              await persistComposedChapterContract(db, {
+                authorId: fence.authorId,
+                fence,
+                runId,
+                chapterNo: chapterContext.chapter.chapterNo,
+                style: chapterContext.style,
+                targetWords: chapterContext.targetWords,
+                provider,
+              });
+            }
+            return;
+          }
           const plan = requireState<PlannerOutput>(context, STATE_PLAN);
           const fence = requireFence(context);
           const contract = await freezeChapterContract({ db, fence, plan });
@@ -360,6 +409,10 @@ export function createChapterDraftWorkflow(
       {
         name: 'write_draft',
         run: async (context) => {
+          // C1 路径由 candidate service 内部调用 Writer，不在 workflow 重复调用。
+          if (c1RunId(context) !== null) {
+            return;
+          }
           const chapterContext = requireState<ChapterDraftContext>(context, STATE_CONTEXT);
           const fence = requireFence(context);
           const contract = requireState<FrozenContract>(context, STATE_CONTRACT);
@@ -390,6 +443,10 @@ export function createChapterDraftWorkflow(
       {
         name: 'validate_draft',
         run: (context) => {
+          // C1 路径的正文校验在 candidate service 内由 prepareDraftText 完成。
+          if (c1RunId(context) !== null) {
+            return Promise.resolve();
+          }
           const raw = requireState<RawDraft>(context, STATE_DRAFT);
           // 不信任模型自报字数：按"非空白字符数"重新统计，< 1200 直接失败。
           const validated: ValidatedDraft = prepareDraftText(raw.text);
@@ -401,6 +458,18 @@ export function createChapterDraftWorkflow(
         name: 'persist_candidate',
         run: async (context) => {
           const fence = requireFence(context);
+          if (c1RunId(context) !== null) {
+            const chapterContext = requireState<ChapterDraftContext>(context, STATE_CONTEXT);
+            // 失败不外泄为 legacy：C1 服务各自带写锁重验与幂等。
+            await persistNovelChapterCandidate(db, {
+              authorId: fence.authorId,
+              fence,
+              style: chapterContext.style,
+              provider,
+              reviewTaskSpec: reviewTask,
+            });
+            return;
+          }
           const contract = requireState<FrozenContract>(context, STATE_CONTRACT);
           const plan = requireState<PlannerOutput>(context, STATE_PLAN);
           const draft = requireState<ValidatedDraft>(context, STATE_DRAFT);

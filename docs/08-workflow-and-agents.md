@@ -5475,3 +5475,37 @@ scene / foreshadowing / question`。
 - 边界：本卡只提供已存在 `chapter.draft` task 的服务链，尚未决定 Worker 如何
   为已绑定 Work 路由到 C1、如何保留未绑定 Work 的 A1 legacy。下一卡 C1-C-G
   负责接现有 `chapter.draft` workflow，且禁止 C1 失败后静默回退。
+
+**C1-C-G 接入 chapter.draft 的 C1 合同与候选链（Trae 实现完成，待本地复审）**
+
+- 路由：`assemble_context` 按 `fence.workId` 读取 `novel_run_work_bindings`，
+  并校验 binding 的 `authorId` 与 Work 作者一致；只有存在正式 binding 才把
+  `STATE_C1_RUN` 设为 binding 的 `runId`。缺 binding 的作品保持原 A1 上下文、
+  Planner、Writer 与 `persistChapterCandidate`。
+- C1 路径只复用现有服务：
+  - `validate_and_freeze_contract`：`loadExistingContract` 为空时才调用
+    `persistComposedChapterContract`（`runId` 取 binding、`chapterNo` 取已校验
+    Chapter、style / targetWords 取任务输入经服务端默认值收敛、Provider 为当前
+    Worker 配置）；
+  - `persist_candidate`：调用 `persistNovelChapterCandidate`（同一 fence /
+    style / Provider，`reviewTaskSpec` 为服务端 `{ provider, model }`）。
+  - `plan_chapter` / `write_draft` / `validate_draft` 在 C1 下直接 no-op，
+    不重复调用 Planner / Writer，也不新增 Coordinator / Runtime / tool 循环。
+- 失败边界：已绑定 Work 的 C1 错误（合同 / 引用 / Story Bible / 人物 /
+  Provider / 写锁）稳定抛错，**不 catch 后回退 legacy**；只有缺 binding 才走
+  A1。Writer 失败保留已冻结合同、章节停在 `drafting`，不写 candidate /
+  Reviewer task。
+- 幂等与终态：已有合同 → 跳过 Composer Provider；已有 candidate → 候选步骤
+  Provider 0 次、不新增行 / 审计；缺 Reviewer task → 同事务补齐；迟到旧
+  Worker 在写锁处返回 `lease-lost`。成功由既有 Worker 标 `succeeded` /
+  `current_step=persist_candidate` / `attemptCount=1` / `lockedBy=null`。
+- 测试：新增 16 条真实 PostgreSQL / workflow（C1 成功、legacy 成功、按 Work
+  隔离路由、合同失败、Writer 失败、Story Bible 链损坏、人物漂移、迟到
+  Worker、legacy 失败不变、幂等复用、补齐、reviewTask 服务端字段、零副作用、
+  成功 / 失败终态、Writer 超时重试、多人 legacy 回归）。
+- 回归：workflow 990 → **1006**，全量 2215 → **2231**（15 / 10 / 95 / 132 /
+  1006 / 907 / 66），八段 E2E **251**，空库 **24 / 33 / 35 / 101**；
+  无 migration / HTTP / UI / Coordinator / ToolWorkflow。
+- 灵敏度：① 强制已绑定 Work 走 legacy → C1 路由用例失败；② C1 失败自动回退
+  legacy → "不得回退"用例失败；③ 删除已有 candidate 的 Provider 0 次复用 →
+  幂等用例失败；均还原后 16/16。

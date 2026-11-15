@@ -1665,3 +1665,18 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-571 | 失败语义与 DTO 白名单 | Provider 失败 → 不写 candidate、不推进 `in_review`、不建 Reviewer task，章节保留 `drafting`（A1 语义）；Provider 后 worker / cancel / 引用 / 人物 / 章节状态变化 → 拒绝且零写入；候选或 Reviewer task 写入失败 → candidate、章节状态、审计整体回滚。返回恰为 `candidateId` / `chapterId` / `taskId` / `contractId` / `contractVersionNo` / `wordCount` / `reviewTaskId` / `chapterOutlineArtifactId` / `chapterOutlineRevisionNo` / `storyBibleId` / `storyBibleVersionNo`，不含 prompt / raw / Key / Cookie / lease / requestText / authorFocus；不写 ChapterVersion / Entity / WorkSetting / Story Bible，不改 run / task | 同上 |
 | AT-WF-572 | 回归 / 灵敏度 | workflow 974 → **990**、全量 2199 → **2215**（15 / 10 / 95 / 132 / 990 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Runtime / ToolWorkflow。灵敏度：① 删除写锁内 `assertTaskFence` → stale worker / cancel 两条用例失败；② 删除 Provider 返回 refs / Story Bible version 复核 → 版本变化 / refs 漂移两条用例失败；③ 删除"既有候选缺 Reviewer task 补齐" → 幂等复用 / 补齐两条用例失败；均还原后 16/16 | 同上 + 全量 / 静态 / E2E 日志 |
 | AT-WF-573 | C1-C-F 本地复审通过 | Codex 独立复跑 16/16、全量 **2215**（15 / 10 / 95 / 132 / 990 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check。Provider 后写锁重验、candidate / `in_review` / 审计 / `chapter.review` task 同事务、同 task 幂等与缺 Reviewer task 补齐成立。独立灵敏度删除写锁内 `assertTaskFence` 同时命中 stale worker / cancel 2 条；删除七类 refs 快照比较命中 refs 漂移 1 条，Story Bible version 仍由 version 比较兜底；源码还原后 16/16。下一步 C1-C-G 接入现有 chapter.draft workflow | 同上 + 全量 / E2E 日志 |
+
+## 73. C1-C-G 接入 chapter.draft 的 C1 合同与候选链
+
+> 对应 `docs/tasks/C1-C-G-c1-chapter-draft-workflow.md`。
+> 只把已验收的 C1 Composer 合同与 Writer candidate 服务接进现有 `chapter.draft`
+> Worker 流程；未绑定正式 Work / Story Bible 的作品继续走原 A1 Planner → Writer
+> 路径。不接 Coordinator / ToolWorkflow / HTTP / UI，不写 ChapterVersion /
+> Entity / WorkSetting，不自动采纳候选，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-574 | 路由条件与 C1 / legacy 边界 | `assemble_context` 按 `fence.workId` 读取 `novel_run_work_bindings`，并校验 binding `authorId` 与 Work 作者一致；只有存在正式 binding 才走 C1。缺 binding 保持 A1 上下文、Planner、Writer、`persistChapterCandidate`。已绑定 Work 的 C1 错误（合同 / 引用 / Story Bible / 人物 / Provider / 写锁）稳定抛错，**不得 catch 后回退 legacy** 再生成第二份合同。路由按 Work 隔离：同一作者下已绑定作品走 C1、未绑定作品仍走 legacy | `packages/workflow/test/chapter-workflow-c1.test.ts` |
+| AT-WF-575 | C1 路径只复用现有服务 | 合同步骤仅在 `loadExistingContract` 为空时调用 `persistComposedChapterContract`（`runId` 取 binding、`chapterNo` 取已校验 Chapter、style / targetWords 取任务输入经服务端默认值收敛、Provider 为当前 Worker 配置）；候选步骤调用 `persistNovelChapterCandidate`（同 fence / style / Provider，`reviewTaskSpec` 为服务端 `{ provider, model }`）。两者都成功才返回成功，由既有 Worker 终态逻辑标 `succeeded`；不新增 Coordinator / Runtime / tool 循环，不重复 Planner / Writer | 同上 |
+| AT-WF-576 | 幂等、迟到 Worker 与终态 | 同 task 已有合同 → 合同步骤跳过 Composer Provider；已有 candidate → 候选步骤 Provider 0 次且不新增行 / 审计；缺 Reviewer task → 同事务补齐；迟到旧 Worker 在合同 / 候选写锁处被 `assertTaskFence` 拒绝（`lease-lost`，零写入）。成功终态 `succeeded` / `current_step=persist_candidate` / `attemptCount=1` / `lockedBy=null`；失败按现有 Worker 失败 / 重试语义，不写半成品 | 同上 |
+| AT-WF-577 | 失败语义、零副作用与回归 / 灵敏度 | 已绑定 Work：Composer 失败 → 无合同 / candidate；Writer 失败 → 合同保留、章节 `drafting`、无 candidate / review；Provider 后 Story Bible 人物漂移 → 零候选。legacy 失败行为不变。成功不写 ChapterVersion / Entity / WorkSetting / Story Bible，reviewTask 只含服务端 provider / model 与 candidateId。workflow 990 → **1006**、全量 2215 → **2231**（15 / 10 / 95 / 132 / 1006 / 907 / 66）、八段 E2E **251**、空库 **24 / 33 / 35 / 101**；无 migration / HTTP / UI / Coordinator / ToolWorkflow。灵敏度：① 强制已绑定 Work 走 legacy → C1 路由用例失败；② C1 失败自动回退 legacy → "不得回退"用例失败；③ 删除已有 candidate 的 Provider 0 次复用 → 幂等用例失败；均还原后 16/16 | 同上 + 全量 / 静态 / E2E 日志 |
