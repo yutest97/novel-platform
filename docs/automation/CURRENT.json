@@ -1,11 +1,11 @@
 {
   "taskId": "C1-C-G-REV-01",
   "card": "docs/tasks/C1-C-G-REV-01-c1-worker-telemetry-context.md",
-  "status": "ready_for_trae",
-  "baseCommit": "d821253",
-  "traeCommit": null,
+  "status": "ready_for_review",
+  "baseCommit": "51cb77b",
+  "traeCommit": "2d649b47e577622e494e6f7c9252370ff42c2b90",
   "reviewCommit": null,
-  "attempt": 2,
+  "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-15T14:07:00.0000000+08:00"
+  "updatedAt": "2026-11-15T14:45:42.5631495+08:00"
 }
