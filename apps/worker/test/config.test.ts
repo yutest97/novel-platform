@@ -30,6 +30,7 @@ describe('readWorkerRuntimeConfig', () => {
       sweepIntervalMs: DEFAULT_WORKER_SWEEP_MS,
       port: DEFAULT_WORKER_PORT,
       novelCoordinatorMode: 'questions',
+      chapterMockMode: 'a1-legacy',
     });
   });
 
@@ -42,6 +43,7 @@ describe('readWorkerRuntimeConfig', () => {
       WORKER_SWEEP_MS: '2500',
       WORKER_PORT: '3999',
       NOVEL_COORDINATOR_MODE: 'mock-concept',
+      CHAPTER_MOCK_MODE: 'mock-c1-chapters',
     });
     expect(config).toEqual({
       workerId: 'worker-a',
@@ -51,6 +53,7 @@ describe('readWorkerRuntimeConfig', () => {
       sweepIntervalMs: 2_500,
       port: 3_999,
       novelCoordinatorMode: 'concept',
+      chapterMockMode: 'mock-c1-chapters',
     });
   });
 
@@ -78,6 +81,24 @@ describe('readWorkerRuntimeConfig', () => {
     } catch (error) {
       expect((error as WorkerConfigError).field).toBe('NOVEL_COORDINATOR_MODE');
       expect((error as Error).message).not.toContain('bad');
+    }
+  });
+
+  it('CHAPTER_MOCK_MODE 只接受两个显式值，缺省保持 a1-legacy', () => {
+    expect(configWith({}).chapterMockMode).toBe('a1-legacy');
+    expect(configWith({ CHAPTER_MOCK_MODE: '   ' }).chapterMockMode).toBe('a1-legacy');
+    expect(configWith({ CHAPTER_MOCK_MODE: 'a1-legacy' }).chapterMockMode).toBe('a1-legacy');
+    expect(configWith({ CHAPTER_MOCK_MODE: ' mock-c1-chapters ' }).chapterMockMode).toBe(
+      'mock-c1-chapters',
+    );
+    for (const value of ['mock-questions', 'c1', 'random', '1']) {
+      expect(() => configWith({ CHAPTER_MOCK_MODE: value })).toThrowError(WorkerConfigError);
+    }
+    try {
+      configWith({ CHAPTER_MOCK_MODE: 'bad-value' });
+    } catch (error) {
+      expect((error as WorkerConfigError).field).toBe('CHAPTER_MOCK_MODE');
+      expect((error as Error).message).not.toContain('bad-value');
     }
   });
 

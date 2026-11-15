@@ -5607,3 +5607,65 @@ scene / foreshadowing / question`。
 - 上一轮 invalid Composer 实验现得到 1 条 `AGENT_OUTPUT_INVALID` failure，
   不再提前记 success。C1 task_contexts 与 legacy 路径回归保持通过。
 - 下一步 C1-C-H：通过现有章节工作台做绑定 Work 的真实浏览器用户路径 E2E。
+
+**C1-C-H 绑定作品章节写作浏览器 E2E（本卡）**
+
+- 范围：只补浏览器 E2E 与测试夹具 / mock 模式；不新增生产 API / 页面 /
+  Coordinator / ToolWorkflow，不生成正式 ChapterVersion，无 migration。
+- 浏览器用户路径（`apps/web/e2e/chapter-workbench-c1.spec.ts`）：
+
+  1. 夹具用正式服务造 completed planning run、七类 approved 链、正式 binding
+     与 Story Bible v1（复用 `seedBoundPlanningRun`）；
+  2. 作者在 Work 里按现有章节表单创建与 approved Chapter Outline 同号的
+     Chapter（`POST /api/works` 建 Work，章节仍是浏览器表单）；
+  3. 打开现有章节工作台，按现有表单提交生成（目标字数 / 语气等字段不变）；
+  4. Worker 把 `chapter.draft` 路由到 C1（binding 作者校验，legacy Planner /
+     Writer / validate 步骤 no-op）；
+  5. 页面轮询 `task-progress` 到「已完成」，`workbench-notice` 显示「生成完成，
+     候选已保存」；
+  6. 打开候选：C1 Writer 正文、字数（与 DB `chapter_candidates.word_count`
+     一致）、结构化计划（goal / mustInclude / 场景地点来自 approved outline
+     与 Story Bible 节点）；
+  7. `chapter.review` 任务与候选同事务入队，Worker 消费后审阅区显示
+     「未发现结构性问题」；
+  8. 既有采纳 / 编辑 / 定稿入口保持原样，本卡不新增这些业务。
+
+- Worker Mock 模式（`apps/worker/src/config.ts` + `packages/workflow/src/chapter/mock.ts`）：
+  - 新增 `CHAPTER_MOCK_MODE`：默认 `a1-legacy`，既有 A1 行为不变；
+    `mock-c1-chapters` 额外按 Agent 系统提示身份分派——`novel.composer`
+    复用正式 `buildNovelChapterComposerMockOutput`，`writer.chapter` 返回正常
+    正文，planner / reviewer / summarizer 分支不变；
+  - 分派只看 Agent 身份与本次输入，不按调用次数、时间或随机值切换；
+  - Writer 失败开关：仅当 Writer 合同目标含 C1 固定标记（`按已批准大纲推进`）
+    且请求 `style.tone` 精确等于 `e2e-writer-failure` 时返回过短正文，
+    触发正式 `prepareDraftText` 校验失败；legacy 合同不受影响，生产 Provider
+    不读该字段。
+- 夹具（`apps/web/e2e/novel-c1-chapter-fixture.ts`）：
+  - 七类 approved 链、completed run、binding、Story Bible v1 全部走正式服务，
+    不开生产测试后门；
+  - 只读 approved Chapter Outline 取章节号 / 标题供浏览器创建；
+  - 两个失败场景使用测试侧显式状态操作，并只在测试库生效：
+    Story Bible 当前版本漂移（显式关闭 `story_bibles` USER 触发器后把
+    `current_version` 指向不存在版本）、同一 task 重新入队（显式关闭
+    `generation_tasks` 终态触发器，模拟 Worker 在候选提交后租约丢失被重新
+    领取的既有幂等重试路径）。
+- 失败语义（不回退、不静默成功）：
+  - Composer 在 Provider 前失败（章节号不在 approved outline）→
+    `AGENT_INPUT_INVALID`，无合同 / 候选、0 条 `llm_call_logs`；
+  - Writer 失败（正文过短）→ `AGENT_OUTPUT_INVALID：步骤 persist_candidate
+    执行失败`，合同保留在 DB、无候选、章节仍 `drafting`，清空失败开关后可用
+    新任务重试成功；
+  - Story Bible 当前版本漂移 → `WORKFLOW_INTERNAL_ERROR：步骤 assemble_context
+    执行失败`，无候选、0 条日志；
+  - 三种失败页面都不出现成功绿条，也不自动回退 legacy。
+- 回归：workflow 1020 → **1023**（3 条 Mock 模式单测：Composer 输出过正式语义
+  校验、Writer 正文与失败开关、legacy 模式不响应 `novel.composer`）；
+  worker 66 → **67**（`CHAPTER_MOCK_MODE` 缺省 / 显式 / 非法值）；
+  全量 2245 → **2249**（15 / 10 / 95 / 132 / 1023 / 907 / 67）；
+  E2E 八段 **251** → 九段 **261**（第九段 `@c1-writing` 10 条）；空库
+  **24 / 33 / 35 / 101**；lint / typecheck / format / build 全 0。
+- 灵敏度：① 强制已绑定 Work 走 legacy → 第 1 条失败（2–10 因 serial 跳过）；
+  ② C1 失败自动回退 legacy → 第 5 条失败，第 6 条保持通过（回退仍复用已冻结
+  C1 合同，确定性 Writer 失败在 legacy Writer 上同样触发，无可观察假成功）；
+  ③ 删除 Reviewer task 自动入队 → 第 3 条失败；均还原后 10/10。
+- 下一步 C1-D：连续性与故事记忆（Continuity、设定 / 文风审查、伏笔、Librarian 受控写回）。

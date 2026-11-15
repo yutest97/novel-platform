@@ -11,6 +11,14 @@
 export type NovelCoordinatorMode =
   'questions' | 'concept' | 'world' | 'characters' | 'plot' | 'outlines';
 
+/**
+ * C1-C-H：章节流水线 Mock 模式（只影响 mock provider）。
+ *
+ * 默认 `a1-legacy` 保持既有 A1 Planner / Writer 行为；`mock-c1-chapters`
+ * 额外按 Agent 身份响应 C1 `novel.composer`，供已绑定 Work 的 E2E 使用。
+ */
+export type ChapterMockMode = 'a1-legacy' | 'mock-c1-chapters';
+
 /** Worker 运行参数。 */
 export interface WorkerRuntimeConfig {
   /** 可选；缺省由 WorkerRunner 生成。 */
@@ -23,6 +31,8 @@ export interface WorkerRuntimeConfig {
   readonly port: number;
   /** Mock Coordinator 模式；默认 `questions`（C1-A 问答）。 */
   readonly novelCoordinatorMode: NovelCoordinatorMode;
+  /** 章节流水线 Mock 模式；默认 `a1-legacy`（行为不变）。 */
+  readonly chapterMockMode: ChapterMockMode;
 }
 
 /** 配置错误（安全文案：字段 + 范围）。 */
@@ -123,6 +133,29 @@ function parseNovelCoordinatorMode(env: NodeJS.ProcessEnv): NovelCoordinatorMode
 }
 
 /**
+ * C1-C-H：章节流水线 Mock 模式。
+ *
+ * 只接受两个显式值；未配置时保持既有 `a1-legacy`，不改变 A1 E2E。
+ */
+function parseChapterMockMode(env: NodeJS.ProcessEnv): ChapterMockMode {
+  const raw = env['CHAPTER_MOCK_MODE'];
+  if (raw === undefined || raw.trim() === '') {
+    return 'a1-legacy';
+  }
+  const trimmed = raw.trim();
+  if (trimmed === 'a1-legacy') {
+    return 'a1-legacy';
+  }
+  if (trimmed === 'mock-c1-chapters') {
+    return 'mock-c1-chapters';
+  }
+  throw new WorkerConfigError(
+    'CHAPTER_MOCK_MODE',
+    'CHAPTER_MOCK_MODE 只允许 a1-legacy 或 mock-c1-chapters',
+  );
+}
+
+/**
  * 读取并校验 Worker 运行配置。
  *
  * @throws WorkerConfigError 字段非法（消息不含任何密钥）
@@ -179,5 +212,6 @@ export function readWorkerRuntimeConfig(env: NodeJS.ProcessEnv = process.env): W
     sweepIntervalMs,
     port,
     novelCoordinatorMode: parseNovelCoordinatorMode(env),
+    chapterMockMode: parseChapterMockMode(env),
   };
 }

@@ -62,7 +62,7 @@ export function createWorkerRuntime(
     deps.createProvider !== undefined
       ? deps.createProvider(providerConfig)
       : providerConfig.kind === 'mock'
-        ? createChapterMockProvider()
+        ? createChapterMockProvider({ mode: config.chapterMockMode })
         : createModelProvider(providerConfig);
 
   // C1-B-A2：小说侧 Mock 需要同时承载 Coordinator 与 Concept；

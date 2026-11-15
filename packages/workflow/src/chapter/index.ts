@@ -24,7 +24,14 @@ export {
   type DiffChapterVersionsInput,
 } from './diff.js';
 
-export { MOCK_CHAPTER_DRAFT, createChapterMockProvider } from './mock.js';
+export {
+  C1_MOCK_WRITER_FAILURE_TONE,
+  DEFAULT_CHAPTER_MOCK_MODE,
+  MOCK_CHAPTER_DRAFT,
+  createChapterMockProvider,
+  type ChapterMockMode,
+  type ChapterMockProviderOptions,
+} from './mock.js';
 export {
   adoptChapterCandidate,
   type AdoptChapterCandidateInput,

@@ -47,7 +47,9 @@
   C1-C-G C1 chapter.draft 路由首次复审不通过；
   C1-C-G-REV-01 复审不通过；
   C1-C-G 经 REV-02 本地复审通过（workflow 1020 / 全量 2245）；
-  下一步 C1-C-H 绑定作品章节工作台 E2E
+  C1-C-H 绑定作品章节工作台 E2E 待本地复审
+  （workflow 1023 / 全量 2249 / 九段 E2E 261）；
+  下一步 C1-D 连续性与故事记忆
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1422,7 +1424,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-G 经 REV-02 本地复审通过；下一步 C1-C-H 章节写作 E2E |
+| C1-C | 正文生产闭环 | C1-C-H 待本地复审；下一步 C1-D 连续性与故事记忆 |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
@@ -1435,7 +1437,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G | C1 chapter.draft 路由 | 首次复审不通过：C1 实际两次模型调用未写 llm_call_logs；task_contexts 记录 legacy 来源而非实际 C1 输入 |
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
-| C1-C-H | 绑定作品章节写作 E2E | 待 Trae：现有章节工作台触发 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy |
+| C1-C-H | 绑定作品章节写作 E2E | Trae 完成、待本地复审：`CHAPTER_MOCK_MODE` 按 Agent 身份分派 + 10 条 `@c1-writing`；九段 E2E 261 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1697,7 +1699,7 @@ C1-C-G-REV-01 卡：
 C1-C-G-REV-02 卡：
 `docs/tasks/C1-C-G-REV-02-agent-boundary-telemetry.md`（本地复审通过）。
 C1-C-H 卡：
-`docs/tasks/C1-C-H-bound-work-chapter-e2e.md`（待 Trae）。
+`docs/tasks/C1-C-H-bound-work-chapter-e2e.md`（Trae 实现完成、待本地复审）。
 
 当前下一步：
 
@@ -1977,9 +1979,21 @@ C1-C-H 卡：
   + 新增 6 条。Codex 独立复跑 30/30、全量 **2245**、八段 E2E **251**、空库
   24 / 33 / 35 / 101 与 lint / typecheck / build / whitespace check；
   上一轮 invalid Composer 实验现正确写一条 `AGENT_OUTPUT_INVALID` failure；
-- 下一步执行 `C1-C-H`：在现有章节工作台以绑定 Work 真实生成章节，覆盖 C1
-  contract / Writer / candidate / Reviewer 用户路径并回归未绑定 legacy；
-  仍不接 Coordinator / ToolWorkflow；
+- `C1-C-H` Trae 实现完成、待本地复审：Worker 新增 `CHAPTER_MOCK_MODE`
+  （默认 `a1-legacy` 行为不变；`mock-c1-chapters` 按 `novel.composer` /
+  `writer.chapter` 身份分派，Writer 失败开关只对 C1 合同目标标记 + 固定
+  `style.tone` 生效）。新增 `apps/web/e2e/chapter-workbench-c1.spec.ts` 10 条
+  `@c1-writing` 与正式服务夹具：已绑定 Work 成功合同 / 候选 / 计划 / 字数、
+  Reviewer 自动入队与审阅区、同 task 复用（合同 / 候选 / 日志不新增）、
+  Composer `AGENT_INPUT_INVALID` / Writer `AGENT_OUTPUT_INVALID` 合同保留 /
+  Story Bible 漂移 `WORKFLOW_INTERNAL_ERROR` 三种失败均无候选、0 日志且不回退
+  legacy、未绑定 Work 继续 A1、无 prompt / 正文泄漏、390×844 不横向撑破。
+  workflow 1020 → **1023**、worker 66 → **67**、全量 2245 → **2249**
+  （15 / 10 / 95 / 132 / 1023 / 907 / 67）、E2E 八段 **251** → 九段 **261**、
+  空库 **24 / 33 / 35 / 101**；无 migration / 生产 API / UI / Runtime /
+  ToolWorkflow；
+- 下一步执行 `C1-D`：连续性与故事记忆（Continuity、设定 / 文风审查、伏笔、
+  Librarian 受控写回、故事一致性投影）；仍不接 Coordinator / ToolWorkflow；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

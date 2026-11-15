@@ -23,6 +23,9 @@ export const NOVEL_CHAPTER_COMPOSER_MOCK_CHARACTERS = ['沈砚', '顾衡'] as co
 /** 输入缺少 Story Bible 地点节点时的兜底地点（仅用于防御性构造）。 */
 export const NOVEL_CHAPTER_COMPOSER_MOCK_LOCATIONS = ['旧港灯塔', '商盟栈桥'] as const;
 
+/** C1 Composer 合同目标里的固定短语；Chapter Mock 用它识别 C1 合同。 */
+export const C1_CONTRACT_GOAL_MARKER = '按已批准大纲推进';
+
 const CHARACTER_NODE_PREFIX = 'character:';
 
 /** 构造一份确定性章节合同；只读取输入中的 approved 引用与结构化内容。 */
@@ -82,7 +85,7 @@ export function buildNovelChapterComposerMockOutput(
 
   const chapterNo = chapter?.chapterNo ?? input.chapterNo;
   return {
-    goal: `第${chapterNo}章按已批准大纲推进：先落实日常压力，再在关键抉择上收束，不提前揭示后续真相。`,
+    goal: `第${chapterNo}章${C1_CONTRACT_GOAL_MARKER}：先落实日常压力，再在关键抉择上收束，不提前揭示后续真相。`,
     mustInclude: foreshadowing.length > 0 ? foreshadowing : ['推进本章核心冲突'],
     mustNotInclude: ['提前揭示后续章节的真相', '把计划写成完整叙事或台词片段'],
     characters,
