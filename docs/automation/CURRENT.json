@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-C-E-REV-01",
-  "card": "docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md",
-  "status": "passed",
-  "baseCommit": "9777d11",
-  "traeCommit": "d06693a",
+  "taskId": "C1-C-F",
+  "card": "docs/tasks/C1-C-F-writer-candidate-persistence.md",
+  "status": "ready_for_review",
+  "baseCommit": "d06693a",
+  "traeCommit": "d821253",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-C-F",
-  "updatedAt": "2026-11-15T11:42:44.4816957+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-15T12:21:00.0000000+08:00"
 }
