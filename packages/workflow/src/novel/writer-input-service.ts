@@ -34,6 +34,7 @@ import {
   loadComposerSources,
   normalizeChapterStyle,
   type ComposerSources,
+  type ComposerSourceRefs,
 } from './chapter-composer-service.js';
 
 /** Writer 启动允许的章节状态：至少 outlined，关闭态与 planned 均拒绝。 */
@@ -67,13 +68,13 @@ export interface ComposeNovelChapterDraftResult {
   readonly usage: ModelUsage;
 }
 
-interface WriterEntitySummary {
+export interface WriterEntitySummary {
   readonly id: string;
   readonly name: string;
   readonly summary: string;
 }
 
-interface WriterContract {
+export interface WriterContract {
   readonly goal: string;
   readonly mustInclude: string[];
   readonly mustNotInclude: string[];
@@ -194,7 +195,7 @@ function toEntitySummary(node: {
 }
 
 /** 确定性映射：character 节点 → characters；其余节点 → realms 上下文。 */
-function buildWriterEntities(sources: ComposerSources): {
+export function buildWriterEntities(sources: ComposerSources): {
   characters: WriterEntitySummary[];
   realms: WriterEntitySummary[];
 } {
@@ -242,8 +243,8 @@ function buildWriterRealms(
  * 只有合同人物为空时才允许回落到全部人物；任一点名缺失都在 Provider 前拒绝，
  * 避免模型或调用方用"匹配为空就放宽"绕过 frozen 合同。
  */
-function assertContractCharactersResolved(
-  contract: WriterContract,
+export function assertContractCharactersResolved(
+  contract: { readonly characters: readonly string[] },
   characters: readonly WriterEntitySummary[],
 ): void {
   if (contract.characters.length === 0) {
@@ -394,15 +395,29 @@ async function loadWriterSources(
 }
 
 /**
- * 装配 Writer 输入并纯调用现有 `writer.chapter`，返回安全正文与引用。
+ * 内部结果：公开 DTO + Provider 调用时的合同 / 七类 source refs 精确快照。
+ *
+ * C1-C-F 候选持久化服务用它做 Provider 返回后的逐项比对；其他调用方仍使用
+ * `composeNovelChapterDraft`。
+ */
+export interface ComposeNovelChapterDraftWithSnapshotResult {
+  readonly result: ComposeNovelChapterDraftResult;
+  readonly contract: WriterContract;
+  readonly sourceRefs: ComposerSourceRefs;
+  readonly runId: string;
+  readonly chapterNo: number;
+}
+
+/**
+ * 装配 Writer 输入并调用现有 `writer.chapter`，同时返回调用时的引用快照。
  *
  * 所有 DB 门禁在 RepeatableRead 只读事务内完成；Provider 在事务外调用。
  * 成功与失败都不写候选、正式版本、章节状态、Reviewer 任务或业务表。
  */
-export async function composeNovelChapterDraft(
+export async function composeNovelChapterDraftWithSnapshot(
   db: PrismaClient,
   input: ComposeNovelChapterDraftInput,
-): Promise<ComposeNovelChapterDraftResult> {
+): Promise<ComposeNovelChapterDraftWithSnapshotResult> {
   assertFenceShape(input.fence, input.authorId);
   assertProvider(input.provider);
   const style = normalizeChapterStyle(input.style);
@@ -425,18 +440,37 @@ export async function composeNovelChapterDraft(
   const draft: ValidatedDraft = prepareDraftText(result.output.text);
 
   return {
+    result: {
+      runId: sources.runId,
+      chapterNo: sources.chapterNo,
+      contractId: sources.contractId,
+      contractVersionNo: sources.contractVersionNo,
+      chapterOutlineArtifactId: sources.composer.chapterOutlineArtifactId,
+      chapterOutlineRevisionNo: sources.composer.chapterOutlineRevisionNo,
+      storyBibleId: sources.composer.storyBibleId,
+      storyBibleVersionNo: sources.composer.storyBibleVersionNo,
+      text: draft.text,
+      wordCount: draft.wordCount,
+      provider: result.provider,
+      model: result.model,
+      usage: result.usage,
+    },
+    contract: sources.contract,
+    sourceRefs: sources.composer.sourceRefs,
     runId: sources.runId,
     chapterNo: sources.chapterNo,
-    contractId: sources.contractId,
-    contractVersionNo: sources.contractVersionNo,
-    chapterOutlineArtifactId: sources.composer.chapterOutlineArtifactId,
-    chapterOutlineRevisionNo: sources.composer.chapterOutlineRevisionNo,
-    storyBibleId: sources.composer.storyBibleId,
-    storyBibleVersionNo: sources.composer.storyBibleVersionNo,
-    text: draft.text,
-    wordCount: draft.wordCount,
-    provider: result.provider,
-    model: result.model,
-    usage: result.usage,
   };
+}
+
+/**
+ * 装配 Writer 输入并纯调用现有 `writer.chapter`，返回安全正文与引用。
+ *
+ * 所有 DB 门禁在 RepeatableRead 只读事务内完成；Provider 在事务外调用。
+ * 成功与失败都不写候选、正式版本、章节状态、Reviewer 任务或业务表。
+ */
+export async function composeNovelChapterDraft(
+  db: PrismaClient,
+  input: ComposeNovelChapterDraftInput,
+): Promise<ComposeNovelChapterDraftResult> {
+  return (await composeNovelChapterDraftWithSnapshot(db, input)).result;
 }

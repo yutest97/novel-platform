@@ -41,7 +41,9 @@
   C1-C-D Composer 合同持久化经 REV-01 本地复审通过
   （workflow 952 / 全量 2177）；
   C1-C-E Writer 输入服务经 REV-01 本地复审通过
-  （workflow 974 / 全量 2199）；下一步 C1-C-F 候选持久化
+  （workflow 974 / 全量 2199）；
+  C1-C-F Writer 候选持久化与 Reviewer 入队 Trae 实现完成、待本地复审
+  （workflow 990 / 全量 2215）；下一步候选本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1425,7 +1427,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-D-REV-01 | 精确复核七类 source refs | 本地复审通过：内部七组 `(artifactId, revisionNo)` 快照 + 逐组比较；公开 DTO 不变；19 条真实 PostgreSQL |
 | C1-C-E | Writer DB 输入装配与纯调用 | REV-01 本地复审通过：Provider 前 task fence、合同人物白名单、正文校验与零副作用成立；workflow 974 / 全量 2199 |
 | C1-C-E-REV-01 | Writer fence 与人物白名单 | 本地复审通过：三条 task 状态门禁独立，合同人物精确解析，空合同才回落；22 条真实 PostgreSQL |
-| C1-C-F | Writer 候选持久化与 Reviewer 入队 | 待 Trae：Provider 后写锁重验 fence / refs / 人物，candidate、in_review、审计、review task 同事务 |
+| C1-C-F | Writer 候选持久化与 Reviewer 入队 | Trae 实现完成、待本地复审：Provider 后写锁重验 fence / 合同 / 章节 / run / Story Bible / 七类 refs / 人物；candidate、`in_review`、审计、review task 同事务；16 条真实 PostgreSQL；workflow 990 / 全量 2215 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1679,7 +1681,7 @@ C1-C-E 卡：
 C1-C-E-REV-01 卡：
 `docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md`（本地复审通过）。
 C1-C-F 卡：
-`docs/tasks/C1-C-F-writer-candidate-persistence.md`（待 Trae）。
+`docs/tasks/C1-C-F-writer-candidate-persistence.md`（Trae 实现完成、待本地复审）。
 
 当前下一步：
 
@@ -1896,6 +1898,25 @@ C1-C-F 卡：
   worker / cancel、frozen contract、Story Bible current/revision、合同人物与
   Provider 返回 refs，再复用候选持久化写 candidate、`in_review`、审计和
   `chapter.review` task；不接 Runtime / API / UI；
+- `C1-C-F` Trae 实现完成、待本地复审：新增
+  `packages/workflow/src/novel/chapter-candidate-persistence-service.ts` 的
+  `persistNovelChapterCandidate(db, { authorId, fence, style, provider,
+  reviewTaskSpec })`。Provider 前复用 `markChapterDrafting`，模型调用走
+  `composeNovelChapterDraft`（长事务外）；同 task 已有候选时 Provider 0 次。
+  Provider 返回后重新进入 Work 写锁事务，不复用 Provider 前快照：重执行
+  `assertTaskFence`、task 类型、Work 作者、章节开放状态、frozen 合同归属、
+  completed bound run、Story Bible 当前版本、七类 approved 当前 revision、
+  合同人物全部命中，并将 Provider 调用时的合同 / outline / Story Bible /
+  七类 refs 与事务内重读逐项比对；任一失败零写入。写入复用抽取的
+  `persistChapterCandidateInTransaction`：候选、章节 `in_review`、
+  `chapter.candidate_created` 审计、`chapter.review` task 同事务。幂等：
+  同 task 复用候选且不重复审计、缺 review task 同事务补齐、不同 task 同
+  chapter 独立；Provider 失败章节保留 `drafting`，写入失败整体回滚。
+  新增 16 条真实 PostgreSQL；workflow 974 → **990**、全量 2199 → **2215**
+  （15 / 10 / 95 / 132 / 990 / 907 / 66）、八段 E2E **251**、空库
+  24 / 33 / 35 / 101；三项灵敏度分别命中 2 / 2 / 2 条，恢复后 16/16。
+  不接 Runtime / ToolWorkflow / Coordinator / HTTP API / UI，不写
+  ChapterVersion / Entity / WorkSetting / Story Bible，无 migration；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

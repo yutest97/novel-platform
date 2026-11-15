@@ -791,6 +791,12 @@ export {
 } from './novel/chapter-contract-persistence-service.js';
 
 export {
+  persistNovelChapterCandidate,
+  type PersistNovelChapterCandidateInput,
+  type PersistNovelChapterCandidateResult,
+} from './novel/chapter-candidate-persistence-service.js';
+
+export {
   composeNovelChapterDraft,
   type ComposeNovelChapterDraftInput,
   type ComposeNovelChapterDraftResult,

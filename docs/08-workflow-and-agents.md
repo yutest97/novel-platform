@@ -5426,3 +5426,41 @@ scene / foreshadowing / question`。
 - 未做：候选持久化、章节状态迁移、Reviewer 入队、Reviser / 多稿 Writer、
   Runtime / ToolWorkflow / Coordinator / HTTP API / UI、Entity / WorkSetting /
   Story Bible 写回、migration、推送远端。
+
+**C1-C-F Writer 候选持久化与 Reviewer 入队（Trae 实现完成，待本地复审）**
+
+- 服务入口：`persistNovelChapterCandidate(db, { authorId, fence, style, provider,
+  reviewTaskSpec })`；`reviewTaskSpec` 只接受服务端 `{ provider, model }`，
+  额外字段（例如客户端 prompt）直接 `TASK_INPUT_INVALID`；返回 11 字段白名单
+  （candidate / chapter / task / contract / wordCount / reviewTaskId /
+  outline / storyBible 引用），不含 prompt / raw / Key / Cookie / lease /
+  requestText / authorFocus。
+- Provider 前：复用 `markChapterDrafting`（`planned / outlined → drafting`）；
+  模型调用走现有 `composeNovelChapterDraft`，**不在长事务内**。同 task 已有候选
+  时不再调用 Provider。
+- Provider 后：重新进入 Work 写锁事务，**不复用 Provider 前的只读快照**。
+  事务内重新执行 `assertTaskFence`（`FOR UPDATE`）、task 类型、Work 作者、
+  章节开放状态（`finalized / abandoned` 拒绝）、frozen 合同归属、completed
+  bound run、Story Bible 当前版本与七类 approved 当前 revision、合同人物全部
+  命中；并把 Provider 调用时的合同 / outline / Story Bible / 七类 source refs
+  与事务内重读逐项比对。任一变化抛 `TASK_INPUT_INVALID`，候选 / 章节 / 审计 /
+  Reviewer task 零写入。
+- 写入：从 `persistChapterCandidate` 抽出
+  `persistChapterCandidateInTransaction(tx, ...)`（原签名保留并委托），
+  候选、章节 `in_review`、`chapter.candidate_created` 审计、`chapter.review`
+  任务在同一事务；不复制版本分配 / fence / 章节状态 / Reviewer task 规则。
+- 幂等与失败：同 task 已有候选复用且不重复审计；既有候选缺 Reviewer task
+  同事务补齐；不同 task 同 chapter 各自独立。Provider 失败不写候选、不推进
+  `in_review`、不建 Reviewer task，章节保留 `drafting`；写入失败整体回滚；
+  不写 ChapterVersion / Entity / WorkSetting / Story Bible。
+- 测试：新增 16 条真实 PostgreSQL（正常路径、DTO 一致、幂等复用、补齐、
+  不同 task、Provider 前 fence、Provider 后 worker / cancel / Story Bible
+  版本 / 七类 refs / 合同人物 / 章节状态、Provider 失败、写入失败回滚、
+  零副作用、reviewTaskSpec 边界）。
+- 回归：workflow 974 → **990**，全量 2199 → **2215**（15 / 10 / 95 / 132 /
+  990 / 907 / 66），八段 E2E **251**，空库 **24 / 33 / 35 / 101**；
+  无 migration / API / UI / Runtime / ToolWorkflow。
+- 灵敏度：① 删除写锁内 `assertTaskFence` → stale worker / cancel 两条失败；
+  ② 删除 Provider 返回 refs / Story Bible version 复核 → 版本变化 / refs
+  漂移两条失败；③ 删除"既有候选缺 Reviewer task 补齐" → 幂等复用 / 补齐
+  两条失败；均还原后 16/16。

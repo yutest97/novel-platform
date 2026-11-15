@@ -452,6 +452,102 @@ export async function ensureReviewTask(
 }
 
 /**
+ * 在**已持有 Work 写锁且已通过 `assertTaskFence`** 的事务内写入正文候选。
+ *
+ * 供需要在同一写锁事务内先复核外部引用、再落库的调用方复用；
+ * 不自行取锁、不重复 fence，也不改变版本分配 / 章节状态 / 审计 / 审阅任务规则。
+ */
+export async function persistChapterCandidateInTransaction(
+  tx: Prisma.TransactionClient,
+  input: {
+    readonly fence: TaskFence;
+    readonly contract: FrozenContract;
+    readonly draft: ValidatedDraft;
+    readonly plan: PlannerOutput;
+    readonly review: ReviewTaskSpec;
+  },
+): Promise<{ readonly id: string; readonly wordCount: number; readonly reviewTaskId: string }> {
+  const { fence, contract, draft, plan, review } = input;
+
+  const existing = await tx.chapterCandidate.findUnique({
+    where: { generationTaskId: fence.taskId },
+    select: { id: true, wordCount: true },
+  });
+  if (existing !== null) {
+    await ensureChapterStatus(tx, fence, 'in_review', [
+      'planned',
+      'outlined',
+      'drafting',
+      'in_review',
+    ]);
+    const reviewTask = await ensureReviewTask(tx, {
+      workId: fence.workId,
+      chapterId: fence.chapterId,
+      candidateId: existing.id,
+      spec: review,
+    });
+    return { id: existing.id, wordCount: existing.wordCount, reviewTaskId: reviewTask.taskId };
+  }
+
+  if (contract.chapterId !== fence.chapterId || contract.workId !== fence.workId) {
+    throw new NonRetryableTaskError('WORKFLOW_INTERNAL_ERROR', '章节合同归属不一致');
+  }
+
+  const created = await tx.chapterCandidate.create({
+    data: {
+      workId: fence.workId,
+      chapterId: fence.chapterId,
+      generationTaskId: fence.taskId,
+      contractId: contract.id,
+      content: draft.text,
+      wordCount: draft.wordCount,
+      structuredPlan: {
+        version: 1,
+        contractId: contract.id,
+        contractVersion: contract.versionNo,
+        goal: plan.goal,
+        mustInclude: plan.mustInclude,
+        mustNotInclude: plan.mustNotInclude,
+        characters: plan.characters,
+        scenes: plan.scenes,
+        targetWords: contract.targetWords,
+      } as never,
+      status: 'candidate',
+    },
+  });
+
+  await ensureChapterStatus(tx, fence, 'in_review', [
+    'planned',
+    'outlined',
+    'drafting',
+    'in_review',
+  ]);
+  await writeAuditLog(tx, {
+    action: AUDIT_ACTIONS.CHAPTER_CANDIDATE_CREATED,
+    actorId: fence.authorId,
+    targetType: 'chapter',
+    targetId: fence.chapterId,
+    detail: {
+      workId: fence.workId,
+      chapterId: fence.chapterId,
+      taskId: fence.taskId,
+      candidateId: created.id,
+      contractId: contract.id,
+      wordCount: draft.wordCount,
+    },
+  });
+
+  // 与候选同一个事务入队：候选落库即一定有对应审阅任务。
+  const reviewTask = await ensureReviewTask(tx, {
+    workId: fence.workId,
+    chapterId: fence.chapterId,
+    candidateId: created.id,
+    spec: review,
+  });
+  return { id: created.id, wordCount: created.wordCount, reviewTaskId: reviewTask.taskId };
+}
+
+/**
  * 写入正文候选。
  *
  * - 同任务已有候选 → 直接复用（不插入、不审计），章节状态兜底到 `in_review`；
@@ -471,82 +567,13 @@ export async function persistChapterCandidate(input: {
   const { db, fence, contract, draft, plan, review } = input;
   return runWorkWrite(db, fence.workId, async (tx) => {
     await assertTaskFence(tx, fence);
-
-    const existing = await tx.chapterCandidate.findUnique({
-      where: { generationTaskId: fence.taskId },
-      select: { id: true, wordCount: true },
+    const persisted = await persistChapterCandidateInTransaction(tx, {
+      fence,
+      contract,
+      draft,
+      plan,
+      review,
     });
-    if (existing !== null) {
-      await ensureChapterStatus(tx, fence, 'in_review', [
-        'planned',
-        'outlined',
-        'drafting',
-        'in_review',
-      ]);
-      await ensureReviewTask(tx, {
-        workId: fence.workId,
-        chapterId: fence.chapterId,
-        candidateId: existing.id,
-        spec: review,
-      });
-      return existing;
-    }
-
-    if (contract.chapterId !== fence.chapterId || contract.workId !== fence.workId) {
-      throw new NonRetryableTaskError('WORKFLOW_INTERNAL_ERROR', '章节合同归属不一致');
-    }
-
-    const created = await tx.chapterCandidate.create({
-      data: {
-        workId: fence.workId,
-        chapterId: fence.chapterId,
-        generationTaskId: fence.taskId,
-        contractId: contract.id,
-        content: draft.text,
-        wordCount: draft.wordCount,
-        structuredPlan: {
-          version: 1,
-          contractId: contract.id,
-          contractVersion: contract.versionNo,
-          goal: plan.goal,
-          mustInclude: plan.mustInclude,
-          mustNotInclude: plan.mustNotInclude,
-          characters: plan.characters,
-          scenes: plan.scenes,
-          targetWords: contract.targetWords,
-        } as never,
-        status: 'candidate',
-      },
-    });
-
-    await ensureChapterStatus(tx, fence, 'in_review', [
-      'planned',
-      'outlined',
-      'drafting',
-      'in_review',
-    ]);
-    await writeAuditLog(tx, {
-      action: AUDIT_ACTIONS.CHAPTER_CANDIDATE_CREATED,
-      actorId: fence.authorId,
-      targetType: 'chapter',
-      targetId: fence.chapterId,
-      detail: {
-        workId: fence.workId,
-        chapterId: fence.chapterId,
-        taskId: fence.taskId,
-        candidateId: created.id,
-        contractId: contract.id,
-        wordCount: draft.wordCount,
-      },
-    });
-
-    // 与候选同一个事务入队：候选落库即一定有对应审阅任务。
-    await ensureReviewTask(tx, {
-      workId: fence.workId,
-      chapterId: fence.chapterId,
-      candidateId: created.id,
-      spec: review,
-    });
-    return { id: created.id, wordCount: created.wordCount };
+    return { id: persisted.id, wordCount: persisted.wordCount };
   });
 }
