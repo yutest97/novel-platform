@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-A-REV-01",
   "card": "docs/tasks/C1-D-A-REV-01-facts-independent-of-summary.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "4218158",
-  "traeCommit": null,
+  "traeCommit": "524e87f54f64f92b2d6baf090db0589678f750a0",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-15T21:05:20.0000000+08:00"
+  "nextTask": "C1-D",
+  "updatedAt": "2026-11-15T21:24:30.0000000+08:00"
 }
