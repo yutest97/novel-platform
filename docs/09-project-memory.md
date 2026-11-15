@@ -42,8 +42,8 @@
   （workflow 952 / 全量 2177）；
   C1-C-E Writer 输入服务经 REV-01 本地复审通过
   （workflow 974 / 全量 2199）；
-  C1-C-F Writer 候选持久化与 Reviewer 入队 Trae 实现完成、待本地复审
-  （workflow 990 / 全量 2215）；下一步候选本地复审
+  C1-C-F Writer 候选持久化与 Reviewer 入队本地复审通过
+  （workflow 990 / 全量 2215）；下一步 C1 chapter.draft 路由
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1418,7 +1418,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-B-D-D-D-C | Work 绑定初始化 UI | REV-01 本地复审通过：初始化主流程与 artifact / revision 摘要成立；15 条 UI / 静态测试 |
 | C1-B-D-D-D-C-REV-01 | 绑定摘要 artifact 身份 | 本地复审通过：`novelBindingArtifactText` 只读 artifact UUID 输出安全短 id，页面摘要并列 revision / 时间；web 907 / 全量 2107 |
 | C1-B-D-D-D-D | Work 绑定初始化 E2E | 本地复审通过：正式服务夹具 + 10 条 `@binding`；八段 E2E 251 |
-| C1-C | 正文生产闭环 | C1-C-E-REV-01 本地复审通过；下一步 C1-C-F 候选持久化 |
+| C1-C | 正文生产闭环 | C1-C-F 本地复审通过；下一步 C1-C-G 接 chapter.draft workflow |
 | C1-C-A | Composer Agent 契约与纯调用 | REV-01 本地复审通过：共享主动内容 helper + 30 条测试；workflow 912 / 全量 2137 |
 | C1-C-A-REV-01 | Composer 主动内容绕过 | 本地复审通过：Story Bible / Composer 共享 helper；workflow 912 / 全量 2137 |
 | C1-C-B | Story Bible 可读地点标题 | 本地复审通过：新投影 location title/body 使用实际地点文本，reader / Composer context 不再退化；workflow 916 / 全量 2141 |
@@ -1427,7 +1427,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-D-REV-01 | 精确复核七类 source refs | 本地复审通过：内部七组 `(artifactId, revisionNo)` 快照 + 逐组比较；公开 DTO 不变；19 条真实 PostgreSQL |
 | C1-C-E | Writer DB 输入装配与纯调用 | REV-01 本地复审通过：Provider 前 task fence、合同人物白名单、正文校验与零副作用成立；workflow 974 / 全量 2199 |
 | C1-C-E-REV-01 | Writer fence 与人物白名单 | 本地复审通过：三条 task 状态门禁独立，合同人物精确解析，空合同才回落；22 条真实 PostgreSQL |
-| C1-C-F | Writer 候选持久化与 Reviewer 入队 | Trae 实现完成、待本地复审：Provider 后写锁重验 fence / 合同 / 章节 / run / Story Bible / 七类 refs / 人物；candidate、`in_review`、审计、review task 同事务；16 条真实 PostgreSQL；workflow 990 / 全量 2215 |
+| C1-C-F | Writer 候选持久化与 Reviewer 入队 | 本地复审通过：Provider 后写锁重验 fence / 合同 / 章节 / run / Story Bible / 七类 refs / 人物；candidate、`in_review`、审计、review task 同事务；16 条真实 PostgreSQL |
+| C1-C-G | C1 chapter.draft 路由 | 待 Trae：已绑定 Work 走 C1 contract + candidate，未绑定保留 A1 legacy；C1 失败不得静默回退 |
 | C1-D | 连续性与故事记忆 | 待 C1-C：Continuity/设定审查/文风审查/伏笔/Librarian 写回/故事一致性 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
@@ -1681,7 +1682,9 @@ C1-C-E 卡：
 C1-C-E-REV-01 卡：
 `docs/tasks/C1-C-E-REV-01-writer-fence-and-character-gates.md`（本地复审通过）。
 C1-C-F 卡：
-`docs/tasks/C1-C-F-writer-candidate-persistence.md`（Trae 实现完成、待本地复审）。
+`docs/tasks/C1-C-F-writer-candidate-persistence.md`（本地复审通过）。
+C1-C-G 卡：
+`docs/tasks/C1-C-G-c1-chapter-draft-workflow.md`（待 Trae）。
 
 当前下一步：
 
@@ -1898,7 +1901,7 @@ C1-C-F 卡：
   worker / cancel、frozen contract、Story Bible current/revision、合同人物与
   Provider 返回 refs，再复用候选持久化写 candidate、`in_review`、审计和
   `chapter.review` task；不接 Runtime / API / UI；
-- `C1-C-F` Trae 实现完成、待本地复审：新增
+- `C1-C-F` 本地复审通过：新增
   `packages/workflow/src/novel/chapter-candidate-persistence-service.ts` 的
   `persistNovelChapterCandidate(db, { authorId, fence, style, provider,
   reviewTaskSpec })`。Provider 前复用 `markChapterDrafting`，模型调用走
@@ -1912,11 +1915,13 @@ C1-C-F 卡：
   `chapter.candidate_created` 审计、`chapter.review` task 同事务。幂等：
   同 task 复用候选且不重复审计、缺 review task 同事务补齐、不同 task 同
   chapter 独立；Provider 失败章节保留 `drafting`，写入失败整体回滚。
-  新增 16 条真实 PostgreSQL；workflow 974 → **990**、全量 2199 → **2215**
-  （15 / 10 / 95 / 132 / 990 / 907 / 66）、八段 E2E **251**、空库
-  24 / 33 / 35 / 101；三项灵敏度分别命中 2 / 2 / 2 条，恢复后 16/16。
-  不接 Runtime / ToolWorkflow / Coordinator / HTTP API / UI，不写
-  ChapterVersion / Entity / WorkSetting / Story Bible，无 migration；
+  Codex 独立复跑 16/16、全量 **2215**、八段 E2E **251**、空库
+  24 / 33 / 35 / 101 与 lint / typecheck / build / whitespace check；独立
+  灵敏度删除写锁 fence 同时命中 stale worker / cancel 2 条，删除七类 refs
+  快照循环命中 refs 漂移 1 条，源码还原后 16/16；
+- 下一阶段执行 `C1-C-G`：现有 `chapter.draft` workflow 对已绑定 Work 路由到
+  C1 contract + writer candidate，未绑定 Work 保留 A1 legacy；C1 失败不得
+  静默回退 legacy。仍不接 Coordinator / ToolWorkflow / HTTP API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -3173,6 +3178,9 @@ D-104 C1-C-F 在 Provider 返回后必须进入 Work 写锁事务重新执行 ta
 frozen contract、Story Bible current/revision、合同人物和 Provider refs 校验；
 随后复用现有候选持久化，在同一事务写 chapter_candidate、章节 `in_review`、
 审计与 `chapter.review` task。Provider 前只读 fence 不能替代最终写锁重验。
+D-105 C1-C-G 在现有 chapter.draft workflow 内按 Work 正式 binding 路由：已绑定
+Work 走 C1 contract + writer candidate，未绑定 Work 保留 A1 legacy；已绑定
+路径失败不得静默回退 A1，也不能用 legacy 成功掩盖 C1 数据或门禁错误。
 ```
 
 ---

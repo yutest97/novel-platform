@@ -5427,7 +5427,7 @@ scene / foreshadowing / question`。
   Runtime / ToolWorkflow / Coordinator / HTTP API / UI、Entity / WorkSetting /
   Story Bible 写回、migration、推送远端。
 
-**C1-C-F Writer 候选持久化与 Reviewer 入队（Trae 实现完成，待本地复审）**
+**C1-C-F Writer 候选持久化与 Reviewer 入队（本地复审通过）**
 
 - 服务入口：`persistNovelChapterCandidate(db, { authorId, fence, style, provider,
   reviewTaskSpec })`；`reviewTaskSpec` 只接受服务端 `{ provider, model }`，
@@ -5464,3 +5464,14 @@ scene / foreshadowing / question`。
   ② 删除 Provider 返回 refs / Story Bible version 复核 → 版本变化 / refs
   漂移两条失败；③ 删除"既有候选缺 Reviewer task 补齐" → 幂等复用 / 补齐
   两条失败；均还原后 16/16。
+- Codex 独立复审：16/16、全量 **2215**、八段 E2E **251**、空库
+  **24 / 33 / 35 / 101** 与 lint / typecheck / build / whitespace check 通过。
+  Provider 后写锁重新 `assertTaskFence`、frozen contract、Story Bible
+  current/revision、合同人物与 Provider 快照逐项比较成立；candidate、
+  `in_review`、审计和 `chapter.review` task 同事务。
+- 独立灵敏度：删除写锁内 `assertTaskFence` 同时命中 stale worker / cancel
+  两条；删除七类 refs 快照循环命中 refs 漂移一条，Story Bible version 变化
+  仍由独立 version 比较兜底。源码还原后 16/16。
+- 边界：本卡只提供已存在 `chapter.draft` task 的服务链，尚未决定 Worker 如何
+  为已绑定 Work 路由到 C1、如何保留未绑定 Work 的 A1 legacy。下一卡 C1-C-G
+  负责接现有 `chapter.draft` workflow，且禁止 C1 失败后静默回退。
