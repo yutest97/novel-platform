@@ -5986,7 +5986,7 @@ scene / foreshadowing / question`。
   C1-D-D-A 只建立 Continuity 审阅持久化表结构与数据库约束，不接服务 /
   Worker / API / UI。
 
-**C1-D-D-A Continuity 审阅持久化表结构与约束（Trae 实现完成，待本地复审）**
+**C1-D-D-A Continuity 审阅持久化表结构与约束（首次复审不通过；REV-01 待执行）**
 
 - 迁移：`packages/db/prisma/migrations/20261116100000_c1d_d_a_continuity_review_persistence`；
   不改历史 migration，无服务 / Provider / API / UI / Worker / Coordinator /
@@ -6028,3 +6028,13 @@ scene / foreshadowing / question`。
   第 18 条失败；删 issue immutable 触发器 → 第 22 条失败；恢复后 23/23。
 - 未做：持久化服务 / Provider 接线 / 自动重试 / 采纳改写、API / UI / Worker /
   Coordinator / Runtime / ToolWorkflow、Prisma model 与 client、新错误码。
+- **首次 Codex 本地复审不通过**：23/23 真实 PostgreSQL 测试、状态自洽、
+  复合外键、Story Bible 同源、ordinal 连续、query guard 与 append-only 主链
+  成立；但 issue INSERT guard 只校验 `ordinal = count(*)`，没有要求
+  `count(*) < issue_count`，也没有事务提交时的实际行数核对。复审实验以
+  `issue_count=1` 的 `succeeded + passed=false` run 连续插入 ordinal 0、1、2，
+  三条全部成功，最终数据库中 `issue_count=1 / actualCount=3`。发 REV-01：
+  即时 guard 增加 upper-bound，另加 `DEFERRABLE INITIALLY DEFERRED`
+  constraint trigger，在事务提交时要求 succeeded+passed=false run 的实际
+  issue 行数严格等于 `issue_count`；合法多问题测试需在同一事务内写入 run +
+  全部 issue。

@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-A",
-  "card": "docs/tasks/C1-D-D-A-continuity-review-persistence-schema.md",
-  "status": "ready_for_review",
-  "baseCommit": "79050ec",
-  "traeCommit": "bda46d2dd843c491c20d78cb043e451b33d78071",
+  "taskId": "C1-D-D-A-REV-01",
+  "card": "docs/tasks/C1-D-D-A-REV-01-issue-count-consistency.md",
+  "status": "ready_for_trae",
+  "baseCommit": "bda46d2",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-16T14:55:43.8527396+08:00"
+  "updatedAt": "2026-11-16T15:14:46.5729963+08:00"
 }
