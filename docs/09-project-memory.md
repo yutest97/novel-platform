@@ -67,7 +67,9 @@
   （workflow 1118 / 全量 2344 / 九段 E2E 261）
   C1-D-D-B Continuity 成功结果原子持久化服务本地复审通过
   （workflow 1136 / 全量 2362 / 九段 E2E 261）
-  下一步 C1-D-D-C-A Continuity run 生命周期结构
+  C1-D-D-C-A Continuity run 生命周期结构实现完成、待本地复审
+  （workflow 1149 / 全量 2375 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-C-A 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1456,7 +1458,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B 均本地复审通过，下一步 C1-D-D-C-A |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B 均本地复审通过；C1-D-D-C-A 实现完成、待本地复审 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1466,7 +1468,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-A | Continuity 审阅持久化结构 | 首次复审不通过：`issue_count` 与实际 issue 行数可不一致，实测声明 1 条却可插入 3 条 |
 | C1-D-D-A-REV-01 | issue 数量一致性 | 本地复审通过：即时 guard + deferred exact-count；28 条真实 PostgreSQL，workflow 1118 / 全量 2344 |
 | C1-D-D-B | Continuity 成功结果持久化 | 本地复审通过：复用只读装配 + Agent，单事务原子写入 succeeded run 与完整 issues；同输入幂等、失败零写入；18 条真实 PostgreSQL，workflow 1136 / 全量 2362 |
-| C1-D-D-C-A | Continuity 生命周期结构 | 待执行：扩展 attempt / worker / lease / heartbeat 字段与状态 guard；只做 migration / 数据库测试 |
+| C1-D-D-C-A | Continuity 生命周期结构 | 实现完成、待本地复审：改未推送 migration，新增 5 列 / 5 CHECK 与 attempt 轮换、续租、终态清锁 guard；41 条真实 PostgreSQL；workflow 1149 / 全量 2375 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1747,7 +1749,7 @@ C1-D-D-A-REV-01 卡：
 C1-D-D-B 卡：
 `docs/tasks/C1-D-D-B-continuity-success-persistence-service.md`（本地复审通过）。
 C1-D-D-C-A 卡：
-`docs/tasks/C1-D-D-C-A-continuity-review-lifecycle-schema.md`（待执行）。
+`docs/tasks/C1-D-D-C-A-continuity-review-lifecycle-schema.md`（实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2175,6 +2177,28 @@ C1-D-D-C-A 卡：
   恢复后 18/18。Codex 独立复跑同输入 Provider 0、并发唯一落库与 DTO 泄漏用例，
   未发现新缺陷；下一步只做 C1-D-D-C-A 生命周期 migration / 约束 / 测试，
   不接 claim 服务 / Worker / API；
+- `C1-D-D-C-A` 实现完成、待本地复审：修改尚未推送的
+  `20261116100000_c1d_d_a_continuity_review_persistence`（不新增 migration，
+  避免同一批表出现两份权威定义），`novel_continuity_review_runs` 增加
+  `attempt_no`（默认 1）/ `attempt_token`（默认 `gen_random_uuid()`）/
+  `locked_by` / `lease_until` / `heartbeat_at`，并加 5 个 CHECK：attempt_no>=1、
+  locked_by 非空白、running 锁三件套齐全、succeeded/failed 锁全空、
+  running 时 `lease_until > heartbeat_at >= started_at`。guard 扩展为：
+  attempt 身份仅 `failed→running` 可变且必须精确 +1、换 token、刷新
+  started_at；running 期间不可换 locked_by，只能未过期续租且不得缩短；
+  running→终态必须清锁。`outcome_check`、状态白名单、succeeded 终态、
+  issue 的即时 upper-bound 与 deferred exact-count、append-only 全部复用，
+  没有第二份实现。测试 28 → **41** 条真实 PostgreSQL（既有 fixture 改用
+  合法租约，新增 13 条），store 18 条随结构更新断言后保持全绿；workflow
+  1136 → **1149**、全量 2362 → **2375**（15 / 10 / 95 / 132 / 1149 / 907 / 67）、
+  九段 E2E **261** 回归、空库 **25 / 35 / 40 / 121**（同 migration 新增 5 个
+  CHECK）；无 claim / renew / fail / retry 服务、无 Worker / API / UI / 新错误码。
+  三项灵敏度分别命中第 39 / 30 / 35 条，恢复后 41/41。下一步只做
+  C1-D-D-C-A 本地复审；
+- **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
+  序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
+  租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
+  （`clock_timestamp() ± interval`），不要传 JS `Date`；测试 fixture 同样。
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

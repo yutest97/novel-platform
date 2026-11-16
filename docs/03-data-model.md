@@ -1248,6 +1248,9 @@ created_at timestamptz not null default clock_timestamp()
 | memory_truncated | boolean | 本次输入是否发生 Story Memory 截断 |
 | error_code | text nullable | `failed` 必填 |
 | created_at / started_at / finished_at | timestamptz | `started_at` 是本次尝试起点，重试时刷新 |
+| attempt_no | int | 第几次尝试，从 1 起，`failed → running` 精确 +1 |
+| attempt_token | uuid | 本次尝试身份，重试必须轮换 |
+| locked_by / lease_until / heartbeat_at | text / timestamptz / timestamptz | 只属于 `running`；`succeeded / failed` 必须全为 NULL |
 
 约束：
 
@@ -1262,10 +1265,24 @@ created_at timestamptz not null default clock_timestamp()
 - `CHECK` 结论自洽：`succeeded` ⇔ `passed` 与 `finished_at` 非空、`error_code` 为空；
   `passed=true` ⇔ `issue_count=0`，`passed=false` ⇔ `issue_count` 1..20；
   `running / failed` ⇒ `passed IS NULL` 且 `issue_count=0`；`failed` 必须有 `error_code`；
+- 生命周期 `CHECK`（C1-D-D-C-A）：`attempt_no >= 1`；`locked_by` 只能是 NULL 或
+  `btrim` 后非空；`running` 必须三件套齐全（presence），`succeeded / failed` 必须
+  全部清空（absent）；`running` 时 `lease_until > heartbeat_at`，且二者都不早于
+  `started_at`；
 - 只允许受控更新（`running → succeeded / failed`、`failed → running`）；
   归属 / Story Bible 引用 / `source_revisions` 与摘要 / `input_digest` / Agent 身份 /
-  `created_at` 不可变；`succeeded` 是终态，成功后不可改、不可删；
-- 不保存正文、prompt、原始响应或租约。
+  `created_at` / `attempt_no` / `attempt_token` 不可变（重试除外）；
+  `succeeded` 是终态，成功后不可改、不可删；
+- `running` 期间只允许续租（必须未过期、不得缩短 `lease_until / heartbeat_at`）与
+  更新 `provider / model`，不能更换 `locked_by`；进入终态必须清空三个租约字段；
+  `failed → running` 必须 `attempt_no` 精确 +1、`attempt_token` 换成不同 UUID；
+- 不保存正文、prompt、原始响应；租约只保存最小执行标识与时间，终态为零。
+
+> 时钟口径：租约与过期判断一律以数据库 `clock_timestamp()` 为准。本项目
+> Prisma 适配器把 JS `Date` 按本地时间写成 `timestamptz`，与数据库会话时区
+> 不一致时会有小时级偏移；因此读写租约字段必须使用 SQL 时间表达式，不能
+> 传 JS `Date`。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

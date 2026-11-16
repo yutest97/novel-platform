@@ -1933,3 +1933,48 @@ checks），静态与 build 全 0。
 3. 临时少插最后一条 issue → deferred exact-count 在提交时报
    `RestrictViolation`，第 1 条成功落库用例整体失败；
    三项恢复后 18/18。
+
+## 86. C1-D-D-C-A Continuity 审阅生命周期表结构
+
+> 对应 `docs/tasks/C1-D-D-C-A-continuity-review-lifecycle-schema.md`。
+> 修改**尚未推送**的 `20261116100000_c1d_d_a_continuity_review_persistence`
+> （不新增 migration，避免同一批表在本地出现两份权威定义）；不实现
+> claim / renew / fail / retry / takeover 服务。
+
+结构变更（`novel_continuity_review_runs`）：
+
+| 变更 | 内容 |
+| --- | --- |
+| 新增列 | `attempt_no int NOT NULL DEFAULT 1`、`attempt_token uuid NOT NULL DEFAULT gen_random_uuid()`、`locked_by text`、`lease_until timestamptz(3)`、`heartbeat_at timestamptz(3)` |
+| 新增 CHECK | `attempt_no >= 1`；`locked_by IS NULL OR btrim(locked_by) <> ''`；`lock_presence`（running 三件套非空）；`lock_absent`（succeeded / failed 三件套为空）；`lease_order`（running 时 `lease_until > heartbeat_at >= started_at` 且 `lease_until >= started_at`） |
+| 修改 trigger | `attempt_no / attempt_token` 除 `failed → running` 外不可变；重试必须精确 +1 且轮换 token；`running` 期间 `locked_by` 不可变，`lease / heartbeat` 只能未过期续租且不得缩短；`running → succeeded / failed` 必须清空三件套 |
+| 保持不变 | `outcome_check`；状态迁移白名单；`succeeded` 终态不可更新；DELETE 拒绝；issue 的即时 `ordinal < issue_count` 与 deferred exact-count；issue append-only |
+
+时钟口径：租约的写入与过期判断统一用数据库 `clock_timestamp()`。测试 fixture
+用 SQL 时间表达式写 `started_at / heartbeat_at / lease_until`，因为 Prisma 以
+JS `Date` 参数写 `timestamptz` 时会按本地时间产生小时级偏移（本轮实测 +8h）。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-622 | running 合法租约 | 三件套齐全可写入，`attempt_no` 默认 1、token 为 UUID、`lease > heartbeat` | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（29） |
+| AT-WF-623 | running 锁缺失 | 缺 `locked_by / lease_until / heartbeat_at` 任一被 CHECK 拒绝 | 同上（30） |
+| AT-WF-624 | locked_by 空白 | 纯空白被 CHECK 拒绝 | 同上（31） |
+| AT-WF-625 | 租约次序 | `lease_until <= heartbeat_at`、`heartbeat < started_at`、`lease < started_at` 均被拒绝 | 同上（32、33） |
+| AT-WF-626 | attempt 计数下限 | `attempt_no = 0` 被拒绝 | 同上（34） |
+| AT-WF-627 | 终态清锁 | `succeeded / failed` 带任一租约字段被拒绝 | 同上（35） |
+| AT-WF-628 | 正常终结 | `running → failed / succeeded` 设置结论、清空锁、attempt 身份不变 | 同上（36、37） |
+| AT-WF-629 | 重试身份 | `failed → running` 必须 `attempt_no + 1` 且换 token；复用 token 或计数不 +1 被拒 | 同上（38、39） |
+| AT-WF-630 | running 续租边界 | 可续租并更新 provider/model；改 attempt 身份 / locked_by / digest / 缩短 lease 被拒；过期 lease 不能续租 | 同上（40） |
+| AT-WF-631 | 原有不变量回归 | exact-count、issue append-only、succeeded 终态、DELETE 拒绝仍成立 | 同上（41） |
+
+回归数字：新增 **13** 条真实 PostgreSQL（41 条中 28 条既有用例调整 fixture 后保留）；
+workflow 1136 → **1149**、全量 2362 → **2375**（15 / 10 / 95 / 132 / 1149 / 907 / 67）、
+九段 E2E **261** 回归、空库 **25 / 35 / 40 / 121**（同 migration 增加 5 个 CHECK）；
+静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 删除 `failed → running` 的 token 轮换检查 → 第 39 条复用 token 用例失败；
+2. 删除 `lock_presence_check` → 第 30 条缺锁用例失败；
+3. 删除 `lock_absent_check` → 第 35 条终态带锁用例失败；
+   三项恢复后 41/41。

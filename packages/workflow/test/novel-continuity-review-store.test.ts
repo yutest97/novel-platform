@@ -369,13 +369,18 @@ describe('persistNovelChapterCandidateContinuityReview（C1-D-D-B）', () => {
     expect(stored).not.toContain(C1_LONG_TEXT);
     expect(stored).not.toContain('候选正文');
     expect(stored).not.toContain('messages');
-    expect(stored).not.toContain('lease');
+    // 生命周期列存在，但成功结果必须是终止态：锁 / 租约全部为 null
+    expect(stored).toContain('"locked_by":null');
+    expect(stored).toContain('"lease_until":null');
+    expect(stored).toContain('"heartbeat_at":null');
 
     const dto = JSON.stringify(record);
     expect(dto).not.toContain(C1_LONG_TEXT);
     expect(dto).not.toContain('"prompt"');
     expect(dto).not.toContain('inputDigest');
     expect(dto).not.toContain('sourceRevisions');
+    expect(dto).not.toContain('lease');
+    expect(dto).not.toContain('locked');
   });
 
   it('4. source_revisions 与 Story Memory 七类完全一致，两个 digest 为 64 位小写 hex', async () => {
@@ -664,10 +669,12 @@ describe('persistNovelChapterCandidateContinuityReview（C1-D-D-B）', () => {
           "story_bible_version_no", "source_revisions", "source_revisions_digest",
           "input_digest", "agent_name", "agent_version", "provider", "model",
           "status", "passed", "issue_count", "memory_truncated", "error_code",
-          "created_at", "started_at", "finished_at")
+          "created_at", "started_at", "finished_at",
+          "locked_by", "lease_until", "heartbeat_at")
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7::jsonb, $8, $9,
                'novel.continuity', '1.0.0', 'broken', 'broken', 'running', NULL, 0, false, NULL,
-               clock_timestamp(), clock_timestamp(), NULL)`,
+               clock_timestamp(), clock_timestamp(), NULL,
+               'broken-worker', clock_timestamp() + interval '5 minutes', clock_timestamp())`,
       randomUUID(),
       fixture.chain.workId,
       fixture.chapterId,

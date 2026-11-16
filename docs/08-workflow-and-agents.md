@@ -6133,3 +6133,41 @@ scene / foreshadowing / question`。
   失败零写入；安全 DTO 与数据库均无正文 / prompt / raw / digest / source
   JSON / 租约。下一步 C1-D-D-C-A 只扩展 Continuity run 的 attempt / worker /
   lease / heartbeat 结构与数据库 guard，不接 claim 服务 / Worker / API。
+
+**C1-D-D-C-A Continuity 审阅生命周期表结构（实现完成，待本地复审）**
+
+- 修改**尚未推送**的 `20261116100000_c1d_d_a_continuity_review_persistence`，
+  不新增 migration：同一批 Continuity 表在本地只保留一份权威定义，避免
+  `running` 状态在两张定义里出现第二套规则。
+- `novel_continuity_review_runs` 新增 5 列：`attempt_no int NOT NULL DEFAULT 1`、
+  `attempt_token uuid NOT NULL DEFAULT gen_random_uuid()`、`locked_by text`、
+  `lease_until timestamptz(3)`、`heartbeat_at timestamptz(3)`。
+- 新增 5 个 CHECK：`attempt_no >= 1`；`locked_by` 为 NULL 或 btrim 后非空；
+  `lock_presence`（running 三件套必须齐全）；`lock_absent`（succeeded / failed
+  三件套必须全空）；`lease_order`（running 时 `lease_until > heartbeat_at`，
+  且二者都不早于 `started_at`）。
+- run guard 扩展（不新增第二份状态机）：
+  - `attempt_no / attempt_token` 除 `failed → running` 外不可变；
+  - `failed → running` 必须 `attempt_no` 精确 +1、`attempt_token` 换成不同 UUID、
+    `started_at` 刷新；
+  - `running` 期间 `locked_by` 不可变；`lease_until / heartbeat_at` 只能续租，
+    必须 `clock_timestamp() < OLD.lease_until` 且不得缩短；
+  - `running → succeeded / failed` 必须清空三个租约字段；
+  - 原有 `succeeded` 终态、DELETE 拒绝、结论字段受控更新、归属 / digest /
+    Agent 身份不可变全部保留。
+- 未改动的既有规则：`outcome_check`、状态迁移白名单、issues 只允许写入
+  `succeeded + passed=false`、即时 `ordinal < issue_count`、deferred
+  exact-count 约束触发器、issue append-only。
+- 时钟口径：Prisma 以 JS `Date` 写 `timestamptz` 会按本地时间产生小时级偏移
+  （本轮实测 +8h），因此租约的写入与过期判断统一使用数据库
+  `clock_timestamp()`；测试 fixture 也用 SQL 时间表达式。
+- 测试：`test/novel-continuity-review-persistence.test.ts` 由 28 条扩到 **41 条**
+  真实 PostgreSQL（既有 28 条 fixture 改为合法租约，新增 13 条）；
+  `novel-continuity-review-store.test.ts` 18 条随结构更新断言后保持全绿。
+  workflow **1149**、全量 **2375**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（同 migration 新增 5 个 CHECK）。
+- 灵敏度：① 删除 token 轮换检查 → 第 39 条失败；② 删除 `lock_presence_check`
+  → 第 30 条失败；③ 删除 `lock_absent_check` → 第 35 条失败；恢复后 41/41。
+- 未做：claim / renew / fail / retry / takeover 服务；Provider 失败落库、
+  Worker 接线、API / UI / Coordinator / Runtime / ToolWorkflow；问题处置 /
+  自动采纳 / 改写；新 migration、RAG / 图谱、推送远端。

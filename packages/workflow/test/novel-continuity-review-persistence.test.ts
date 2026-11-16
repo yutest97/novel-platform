@@ -149,8 +149,13 @@ interface RunOverrides {
   readonly memoryTruncated?: boolean;
   readonly errorCode?: string | null;
   readonly createdAt?: Date;
-  readonly startedAt?: Date;
+  readonly startedSecondsAgo?: number;
   readonly finishedAt?: Date | null;
+  readonly attemptNo?: number;
+  readonly attemptToken?: string;
+  readonly lockedBy?: string | null;
+  readonly leaseSecondsFromNow?: number | null;
+  readonly heartbeatSecondsAgo?: number | null;
 }
 
 interface RunRow {
@@ -163,6 +168,11 @@ interface RunRow {
   readonly issueCount: number;
   readonly memoryTruncated: boolean;
   readonly errorCode: string | null;
+  readonly attemptNo: number;
+  readonly attemptToken: string;
+  readonly lockedBy: string | null;
+  readonly leaseUntil: Date | null;
+  readonly heartbeatAt: Date | null;
 }
 
 /** 直接写 run 行（测试专用，绕过服务层）。 */
@@ -187,6 +197,25 @@ async function insertRun(
       : status === 'failed'
         ? 'PROVIDER_ERROR'
         : null;
+  const startedSecondsAgo = overrides.startedSecondsAgo ?? 60;
+  const lockedBy =
+    'lockedBy' in overrides
+      ? (overrides.lockedBy ?? null)
+      : status === 'running'
+        ? 'worker-test-1'
+        : null;
+  const heartbeatSecondsAgo =
+    'heartbeatSecondsAgo' in overrides
+      ? (overrides.heartbeatSecondsAgo ?? null)
+      : status === 'running'
+        ? 10
+        : null;
+  const leaseSecondsFromNow =
+    'leaseSecondsFromNow' in overrides
+      ? (overrides.leaseSecondsFromNow ?? null)
+      : status === 'running'
+        ? 300
+        : null;
   const id = randomUUID();
   await client.$executeRawUnsafe(
     `INSERT INTO "novel_continuity_review_runs"
@@ -194,9 +223,16 @@ async function insertRun(
         "story_bible_version_no", "source_revisions", "source_revisions_digest",
         "input_digest", "agent_name", "agent_version", "provider", "model",
         "status", "passed", "issue_count", "memory_truncated", "error_code",
-        "created_at", "started_at", "finished_at")
+        "created_at", "started_at", "finished_at",
+        "attempt_no", "attempt_token", "locked_by", "lease_until", "heartbeat_at")
      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7::jsonb, $8, $9,
-             $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+             $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+             clock_timestamp() - ($20::int * interval '1 second'), $21,
+             $22, $23::uuid, $24,
+             CASE WHEN $25::int IS NULL THEN NULL
+                  ELSE clock_timestamp() + ($25::int * interval '1 second') END,
+             CASE WHEN $26::int IS NULL THEN NULL
+                  ELSE clock_timestamp() - ($26::int * interval '1 second') END)`,
     id,
     overrides.workId ?? fixture.chain.workId,
     overrides.chapterId ?? fixture.chapterId,
@@ -216,8 +252,13 @@ async function insertRun(
     overrides.memoryTruncated ?? false,
     errorCode,
     overrides.createdAt ?? new Date(),
-    overrides.startedAt ?? new Date(),
+    startedSecondsAgo,
     finishedAt,
+    overrides.attemptNo ?? 1,
+    overrides.attemptToken ?? randomUUID(),
+    lockedBy,
+    leaseSecondsFromNow,
+    heartbeatSecondsAgo,
   );
   return id;
 }
@@ -286,7 +327,9 @@ async function readRun(id: string): Promise<RunRow> {
     `SELECT "id", "work_id" AS "workId", "chapter_id" AS "chapterId",
             "candidate_id" AS "candidateId", "status", "passed",
             "issue_count" AS "issueCount", "memory_truncated" AS "memoryTruncated",
-            "error_code" AS "errorCode"
+            "error_code" AS "errorCode", "attempt_no" AS "attemptNo",
+            "attempt_token" AS "attemptToken", "locked_by" AS "lockedBy",
+            "lease_until" AS "leaseUntil", "heartbeat_at" AS "heartbeatAt"
        FROM "novel_continuity_review_runs" WHERE "id" = $1::uuid`,
     id,
   );
@@ -558,7 +601,10 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A + REV-01）', () => {
     const runningId = await insertRun(db, fixture);
     await expect(
       db.$executeRawUnsafe(
-        `UPDATE "novel_continuity_review_runs" SET "status" = 'succeeded' WHERE "id" = '${runningId}'`,
+        `UPDATE "novel_continuity_review_runs"
+            SET "status" = 'succeeded',
+                "locked_by" = NULL, "lease_until" = NULL, "heartbeat_at" = NULL
+          WHERE "id" = '${runningId}'`,
       ),
     ).rejects.toThrow(/check constraint/i);
 
@@ -829,5 +875,313 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A + REV-01）', () => {
     expect(await countIssues(runningId)).toBe(0);
     expect(await countIssues(failedId)).toBe(0);
     expect((await readRun(passedId)).issueCount).toBe(0);
+  });
+
+  it('29. running 带合法 lock / lease / heartbeat 可写入，attempt_no 默认 1', async () => {
+    const fixture = await seedCandidate();
+    const id = await insertRun(db, fixture, {
+      lockedBy: 'worker-29',
+      leaseSecondsFromNow: 300,
+      heartbeatSecondsAgo: 5,
+      startedSecondsAgo: 60,
+    });
+
+    const row = await readRun(id);
+    expect(row).toMatchObject({
+      status: 'running',
+      attemptNo: 1,
+      lockedBy: 'worker-29',
+    });
+    expect(row.attemptToken).toMatch(/^[0-9a-f-]{36}$/);
+    expect(row.leaseUntil).toBeInstanceOf(Date);
+    expect(row.heartbeatAt).toBeInstanceOf(Date);
+    expect((row.leaseUntil as Date).getTime()).toBeGreaterThan((row.heartbeatAt as Date).getTime());
+  });
+
+  it('30. running 缺任一锁字段被拒绝', async () => {
+    const fixture = await seedCandidate();
+    const missing: readonly (readonly [string, RunOverrides])[] = [
+      ['locked_by', { lockedBy: null }],
+      ['lease_until', { leaseSecondsFromNow: null }],
+      ['heartbeat_at', { heartbeatSecondsAgo: null }],
+    ];
+    for (const [label, overrides] of missing) {
+      await expect(insertRun(db, fixture, overrides), label).rejects.toThrow(/check constraint/i);
+    }
+  });
+
+  it('31. locked_by 仅空白被拒绝', async () => {
+    const fixture = await seedCandidate();
+    await expect(insertRun(db, fixture, { lockedBy: '   ' })).rejects.toThrow(/check constraint/i);
+  });
+
+  it('32. lease_until <= heartbeat_at 被拒绝', async () => {
+    const fixture = await seedCandidate();
+    await expect(
+      insertRun(db, fixture, {
+        heartbeatSecondsAgo: -120,
+        leaseSecondsFromNow: 60,
+      }),
+    ).rejects.toThrow(/check constraint/i);
+    await expect(
+      insertRun(db, fixture, {
+        heartbeatSecondsAgo: -120,
+        leaseSecondsFromNow: 120,
+      }),
+    ).rejects.toThrow(/check constraint/i);
+  });
+
+  it('33. lease / heartbeat 早于 started_at 被拒绝', async () => {
+    const fixture = await seedCandidate();
+    await expect(
+      insertRun(db, fixture, {
+        startedSecondsAgo: 0,
+        heartbeatSecondsAgo: 60,
+        leaseSecondsFromNow: 60,
+      }),
+    ).rejects.toThrow(/check constraint/i);
+
+    await expect(
+      insertRun(db, fixture, {
+        startedSecondsAgo: 0,
+        heartbeatSecondsAgo: 120,
+        leaseSecondsFromNow: -60,
+      }),
+    ).rejects.toThrow(/check constraint/i);
+  });
+
+  it('34. attempt_no=0 被拒绝', async () => {
+    const fixture = await seedCandidate();
+    await expect(insertRun(db, fixture, { attemptNo: 0 })).rejects.toThrow(/check constraint/i);
+  });
+
+  it('35. succeeded / failed 带锁字段被拒绝', async () => {
+    const fixture = await seedCandidate();
+    await expect(
+      insertRun(db, fixture, { status: 'succeeded', lockedBy: 'worker-x' }),
+    ).rejects.toThrow(/check constraint/i);
+    await expect(
+      insertRun(db, fixture, {
+        status: 'succeeded',
+        leaseSecondsFromNow: 60,
+      }),
+    ).rejects.toThrow(/check constraint/i);
+    await expect(
+      insertRun(db, fixture, {
+        status: 'failed',
+        inputDigest: digest('8'),
+        heartbeatSecondsAgo: 0,
+      }),
+    ).rejects.toThrow(/check constraint/i);
+  });
+
+  it('36. running → failed：设置结论并清空锁字段，attempt 身份不变', async () => {
+    const fixture = await seedCandidate();
+    const id = await insertRun(db, fixture);
+    const before = await readRun(id);
+
+    await db.$executeRawUnsafe(
+      `UPDATE "novel_continuity_review_runs"
+          SET "status" = 'failed', "error_code" = 'PROVIDER_ERROR',
+              "finished_at" = clock_timestamp(),
+              "locked_by" = NULL, "lease_until" = NULL, "heartbeat_at" = NULL
+        WHERE "id" = $1::uuid`,
+      id,
+    );
+
+    const row = await readRun(id);
+    expect(row).toMatchObject({
+      status: 'failed',
+      passed: null,
+      issueCount: 0,
+      errorCode: 'PROVIDER_ERROR',
+      attemptNo: before.attemptNo,
+      attemptToken: before.attemptToken,
+      lockedBy: null,
+      leaseUntil: null,
+      heartbeatAt: null,
+    });
+  });
+
+  it('37. running → succeeded：设置结论并清空锁字段，attempt 身份不变', async () => {
+    const fixture = await seedCandidate();
+    const id = await insertRun(db, fixture);
+    const before = await readRun(id);
+
+    await db.$executeRawUnsafe(
+      `UPDATE "novel_continuity_review_runs"
+          SET "status" = 'succeeded', "passed" = true, "issue_count" = 0,
+              "finished_at" = clock_timestamp(),
+              "locked_by" = NULL, "lease_until" = NULL, "heartbeat_at" = NULL
+        WHERE "id" = $1::uuid`,
+      id,
+    );
+
+    const row = await readRun(id);
+    expect(row).toMatchObject({
+      status: 'succeeded',
+      passed: true,
+      issueCount: 0,
+      errorCode: null,
+      attemptNo: before.attemptNo,
+      attemptToken: before.attemptToken,
+      lockedBy: null,
+      leaseUntil: null,
+      heartbeatAt: null,
+    });
+  });
+
+  it('38. failed → running：attempt_no 精确 +1 并轮换 token', async () => {
+    const fixture = await seedCandidate();
+    const token1 = randomUUID();
+    const id = await insertRun(db, fixture, { status: 'failed', attemptToken: token1 });
+
+    const retryToken = randomUUID();
+    expect(retryToken).not.toBe(token1);
+    await db.$executeRawUnsafe(
+      `UPDATE "novel_continuity_review_runs"
+          SET "status" = 'running', "attempt_no" = 2, "attempt_token" = $2::uuid,
+              "started_at" = clock_timestamp(),
+              "locked_by" = 'worker-retry',
+              "lease_until" = clock_timestamp() + interval '5 minutes',
+              "heartbeat_at" = clock_timestamp(),
+              "passed" = NULL, "issue_count" = 0,
+              "error_code" = NULL, "finished_at" = NULL
+        WHERE "id" = $1::uuid`,
+      id,
+      retryToken,
+    );
+
+    const row = await readRun(id);
+    expect(row).toMatchObject({
+      status: 'running',
+      attemptNo: 2,
+      attemptToken: retryToken,
+      lockedBy: 'worker-retry',
+      passed: null,
+      issueCount: 0,
+      errorCode: null,
+    });
+    expect(row.leaseUntil).toBeInstanceOf(Date);
+    expect(row.heartbeatAt).toBeInstanceOf(Date);
+  });
+
+  it('39. failed → running 复用 token 或 attempt_no 不 +1 被拒绝', async () => {
+    const fixture = await seedCandidate();
+    const token1 = randomUUID();
+    const id = await insertRun(db, fixture, { status: 'failed', attemptToken: token1 });
+
+    await expect(
+      db.$executeRawUnsafe(
+        `UPDATE "novel_continuity_review_runs"
+            SET "status" = 'running', "attempt_no" = 2, "attempt_token" = $2::uuid,
+                "started_at" = clock_timestamp(), "locked_by" = 'worker-retry',
+                "lease_until" = clock_timestamp() + interval '5 minutes',
+                "heartbeat_at" = clock_timestamp(), "error_code" = NULL,
+                "finished_at" = NULL
+          WHERE "id" = $1::uuid`,
+        id,
+        token1,
+      ),
+    ).rejects.toThrow(/必须轮换 attempt_token/);
+
+    await expect(
+      db.$executeRawUnsafe(
+        `UPDATE "novel_continuity_review_runs"
+            SET "status" = 'running', "attempt_no" = 1, "attempt_token" = $2::uuid,
+                "started_at" = clock_timestamp(), "locked_by" = 'worker-retry',
+                "lease_until" = clock_timestamp() + interval '5 minutes',
+                "heartbeat_at" = clock_timestamp(), "error_code" = NULL,
+                "finished_at" = NULL
+          WHERE "id" = $1::uuid`,
+        id,
+        randomUUID(),
+      ),
+    ).rejects.toThrow(/attempt_no 精确 \+1/);
+
+    const row = await readRun(id);
+    expect(row).toMatchObject({ status: 'failed', attemptNo: 1, attemptToken: token1 });
+  });
+
+  it('40. running 可续租并更新 provider，但不能改 attempt 身份 / locked_by / digest', async () => {
+    const fixture = await seedCandidate();
+    const id = await insertRun(db, fixture, { lockedBy: 'worker-40' });
+
+    await db.$executeRawUnsafe(
+      `UPDATE "novel_continuity_review_runs"
+          SET "lease_until" = "lease_until" + interval '60 seconds',
+              "heartbeat_at" = clock_timestamp(),
+              "provider" = 'openai', "model" = 'gpt-renewed'
+        WHERE "id" = $1::uuid`,
+      id,
+    );
+    expect((await readRun(id)).status).toBe('running');
+
+    for (const [label, sql] of [
+      [
+        'attempt_no',
+        `UPDATE "novel_continuity_review_runs" SET "attempt_no" = "attempt_no" + 1 WHERE "id" = '${id}'`,
+      ],
+      [
+        'locked_by',
+        `UPDATE "novel_continuity_review_runs" SET "locked_by" = 'other-worker' WHERE "id" = '${id}'`,
+      ],
+      [
+        'input_digest',
+        `UPDATE "novel_continuity_review_runs" SET "input_digest" = '${digest('f')}' WHERE "id" = '${id}'`,
+      ],
+      [
+        '缩短 lease',
+        `UPDATE "novel_continuity_review_runs" SET "lease_until" = "lease_until" - interval '30 seconds' WHERE "id" = '${id}'`,
+      ],
+    ] as const) {
+      await expect(db.$executeRawUnsafe(sql), label).rejects.toThrow(
+        /restrict|不可|只允许|不得缩短/,
+      );
+    }
+
+    // lease 已过期后不能续租
+    const expiredId = await insertRun(db, fixture, {
+      inputDigest: digest('9'),
+      startedSecondsAgo: 600,
+      heartbeatSecondsAgo: 300,
+      leaseSecondsFromNow: -60,
+    });
+    await expect(
+      db.$executeRawUnsafe(
+        `UPDATE "novel_continuity_review_runs"
+            SET "lease_until" = clock_timestamp() + interval '5 minutes'
+          WHERE "id" = $1::uuid`,
+        expiredId,
+      ),
+    ).rejects.toThrow(/lease 已过期/);
+  });
+
+  it('41. 迁移后 exact-count / append-only / succeeded 终态回归仍成立', async () => {
+    const fixture = await seedCandidate();
+    const { runId, issueIds } = await commitFailedConclusion(fixture, 2);
+
+    expect(await countIssues(runId)).toBe(2);
+    await expect(insertIssue(db, fixture, runId, { ordinal: 2 })).rejects.toThrow(
+      /必须小于 issue_count/,
+    );
+    await expect(
+      db.$executeRawUnsafe(
+        `UPDATE "novel_continuity_review_issues" SET "severity" = 'high' WHERE "id" = $1::uuid`,
+        issueIds[0] as string,
+      ),
+    ).rejects.toThrow(/不可修改或删除/);
+    await expect(
+      db.$executeRawUnsafe(
+        `UPDATE "novel_continuity_review_runs" SET "provider" = 'other' WHERE "id" = $1::uuid`,
+        runId,
+      ),
+    ).rejects.toThrow(/已成功的 continuity review run 不可再修改/);
+    await expect(
+      db.$executeRawUnsafe(
+        'DELETE FROM "novel_continuity_review_runs" WHERE "id" = $1::uuid',
+        runId,
+      ),
+    ).rejects.toThrow(/不可删除/);
   });
 });

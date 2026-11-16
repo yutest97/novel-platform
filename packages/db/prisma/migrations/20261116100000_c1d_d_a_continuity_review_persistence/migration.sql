@@ -25,6 +25,14 @@
 --      或失败落库 / 重试开始时变化；started_at 只在重试开始时刷新；
 --    - provider / model 只在 running 期间或重试开始时更新。
 --
+-- 3a. **C1-D-D-C-A 生命周期**：
+--    - running 必须同时有 locked_by / lease_until / heartbeat_at，且
+--      lease_until > heartbeat_at >= started_at；
+--    - succeeded / failed 必须清空三个租约字段；
+--    - running 期间只能续租（不缩短、未过期）与更新 provider / model，
+--      不能更换 locked_by 或 attempt 身份；
+--    - failed → running 时 attempt_no 精确 +1、attempt_token 轮换。
+--
 -- 4. **结论一致性由数据库兜底**：
 --    - succeeded ⇔ passed IS NOT NULL、finished_at IS NOT NULL、error_code IS NULL；
 --    - passed=true ⇔ issue_count = 0；passed=false ⇔ issue_count 1..20；
@@ -75,6 +83,14 @@ CREATE TABLE "novel_continuity_review_runs" (
     -- 本次尝试开始时间（失败重试时刷新）
     "started_at" TIMESTAMPTZ(3) NOT NULL DEFAULT clock_timestamp(),
     "finished_at" TIMESTAMPTZ(3),
+    -- 第几次尝试（从 1 起，失败重试时精确 +1）
+    "attempt_no" INTEGER NOT NULL DEFAULT 1,
+    -- 本次 attempt 身份；失败重试必须轮换成不同 UUID
+    "attempt_token" UUID NOT NULL DEFAULT gen_random_uuid(),
+    -- running 期间的租约字段；succeeded / failed 必须清空
+    "locked_by" TEXT,
+    "lease_until" TIMESTAMPTZ(3),
+    "heartbeat_at" TIMESTAMPTZ(3),
 
     CONSTRAINT "novel_continuity_review_runs_pkey" PRIMARY KEY ("id")
 );
@@ -170,6 +186,52 @@ ALTER TABLE "novel_continuity_review_runs"
             AND "issue_count" = 0
             AND "finished_at" IS NOT NULL
             AND "error_code" IS NOT NULL
+        )
+    );
+
+-- C1-D-D-C-A：attempt 计数从 1 起
+ALTER TABLE "novel_continuity_review_runs"
+    ADD CONSTRAINT "novel_continuity_review_runs_attempt_no_check"
+    CHECK ("attempt_no" >= 1);
+
+-- locked_by 只有 NULL 或 btrim 后非空两种形态
+ALTER TABLE "novel_continuity_review_runs"
+    ADD CONSTRAINT "novel_continuity_review_runs_locked_by_check"
+    CHECK ("locked_by" IS NULL OR btrim("locked_by") <> '');
+
+-- 租约字段与状态绑定：running 三件套齐全
+ALTER TABLE "novel_continuity_review_runs"
+    ADD CONSTRAINT "novel_continuity_review_runs_lock_presence_check"
+    CHECK (
+        "status" <> 'running'
+        OR (
+            "locked_by" IS NOT NULL
+            AND "lease_until" IS NOT NULL
+            AND "heartbeat_at" IS NOT NULL
+        )
+    );
+
+-- 租约字段与状态绑定：终结态必须全部清空
+ALTER TABLE "novel_continuity_review_runs"
+    ADD CONSTRAINT "novel_continuity_review_runs_lock_absent_check"
+    CHECK (
+        "status" = 'running'
+        OR (
+            "locked_by" IS NULL
+            AND "lease_until" IS NULL
+            AND "heartbeat_at" IS NULL
+        )
+    );
+
+-- running 的 lease 必须晚于 heartbeat，且二者不早于本次 started_at
+ALTER TABLE "novel_continuity_review_runs"
+    ADD CONSTRAINT "novel_continuity_review_runs_lease_order_check"
+    CHECK (
+        "status" <> 'running'
+        OR (
+            "lease_until" > "heartbeat_at"
+            AND "lease_until" >= "started_at"
+            AND "heartbeat_at" >= "started_at"
         )
     );
 
@@ -405,6 +467,58 @@ BEGIN
   THEN
     RAISE EXCEPTION 'passed / issue_count / memory_truncated / error_code / finished_at 只允许在落库或重试开始时变化'
       USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  -- C1-D-D-C-A：attempt 身份只允许在 failed → running 重试时变化
+  IF (
+       NEW."attempt_no" IS DISTINCT FROM OLD."attempt_no"
+       OR NEW."attempt_token" IS DISTINCT FROM OLD."attempt_token"
+     )
+     AND NOT (OLD."status" = 'failed' AND NEW."status" = 'running')
+  THEN
+    RAISE EXCEPTION 'continuity review run 的 attempt_no / attempt_token 只允许在重试开始时变化'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  -- 重试：attempt_no 精确 +1，token 必须轮换
+  IF OLD."status" = 'failed' AND NEW."status" = 'running' THEN
+    IF NEW."attempt_no" <> OLD."attempt_no" + 1 THEN
+      RAISE EXCEPTION 'continuity review run 重试必须将 attempt_no 精确 +1（% → %）',
+        OLD."attempt_no", NEW."attempt_no"
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF NEW."attempt_token" = OLD."attempt_token" THEN
+      RAISE EXCEPTION 'continuity review run 重试必须轮换 attempt_token'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  END IF;
+
+  -- 租约字段只能按生命周期规则变化
+  IF OLD."status" = 'running' AND NEW."status" = 'running' THEN
+    IF NEW."locked_by" IS DISTINCT FROM OLD."locked_by" THEN
+      RAISE EXCEPTION 'continuity review run running 期间不可更换 locked_by'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF NEW."lease_until" IS DISTINCT FROM OLD."lease_until"
+       OR NEW."heartbeat_at" IS DISTINCT FROM OLD."heartbeat_at"
+    THEN
+      IF clock_timestamp() >= OLD."lease_until" THEN
+        RAISE EXCEPTION 'continuity review run 的 lease 已过期，不能续租'
+          USING ERRCODE = 'restrict_violation';
+      END IF;
+      IF NEW."lease_until" < OLD."lease_until" OR NEW."heartbeat_at" < OLD."heartbeat_at" THEN
+        RAISE EXCEPTION 'continuity review run 续租不得缩短 lease_until / heartbeat_at'
+          USING ERRCODE = 'restrict_violation';
+      END IF;
+    END IF;
+  ELSIF OLD."status" = 'running' THEN
+    IF NEW."locked_by" IS NOT NULL
+       OR NEW."lease_until" IS NOT NULL
+       OR NEW."heartbeat_at" IS NOT NULL
+    THEN
+      RAISE EXCEPTION 'continuity review run 终结时必须清空 locked_by / lease_until / heartbeat_at'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
   END IF;
 
   RETURN NEW;
