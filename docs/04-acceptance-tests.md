@@ -1876,6 +1876,7 @@ checks），静态与 build 全 0。
 | --- | --- | --- | --- |
 | AT-WF-613 | 即时 upper-bound 与提交时 exact-count | `issue_count=1` 同事务 1 条成功；第 2 条被即时 guard 拒绝且实际仍 1 行；`issue_count=2` 只写 1 条 → 提交失败、run / issue 全回滚 0；写 2 条成功且 `actualCount = issue_count` | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（24–27） |
 | AT-WF-614 | 非 false 分支与既有边界回归 | `passed=true / running / failed` 的 run 不受 exact-count 检查；原有 23 条（结论自洽 / 复合外键 / `source_revisions` / 受控更新 / append-only / ordinal 连续 / 数组边界）全部保留 | `novel-continuity-review-persistence.test.ts`（1–23、28） |
+| AT-WF-615 | C1-D-D-A-REV-01 本地复审通过 | Codex 独立确认 `issue_count=1` 时第二条被即时 upper-bound 拒绝，数据库保持 `issueCount=1 / actualCount=1`；少插由 deferred exact-count 在提交时整体回滚；精确 1 / 2 条成功。独立复跑数据库 **28/28**、全量 **2344**（15 / 10 / 95 / 132 / 1118 / 907 / 67）、九段 E2E **261**、空库 **25 / 35 / 40 / 116**，lint / typecheck / build / format / whitespace check 全部通过；未发现新缺陷。下一步 C1-D-D-B 成功结果原子持久化服务 | `packages/workflow/test/novel-continuity-review-persistence.test.ts`、全量 / 九段 E2E / 静态日志 |
 
 回归数字：测试 23 → **28** 条真实 PostgreSQL；workflow 1113 → **1118**、
 全量 2339 → **2344**（15 / 10 / 95 / 132 / 1118 / 907 / 67）、九段 E2E

@@ -6039,7 +6039,7 @@ scene / foreshadowing / question`。
   issue 行数严格等于 `issue_count`；合法多问题测试需在同一事务内写入 run +
   全部 issue。
 
-**C1-D-D-A-REV-01 issue_count 与明细一致性（Trae 实现完成，待本地复审）**
+**C1-D-D-A-REV-01 issue_count 与明细一致性（本地复审通过）**
 
 - 范围：只改尚未推送的 migration
   `20261116100000_c1d_d_a_continuity_review_persistence`，不新增 migration；
@@ -6070,3 +6070,10 @@ scene / foreshadowing / question`。
 - 未做：持久化服务 / Provider 接线 / 自动重试 / 采纳改写、API / UI /
   Worker / Coordinator / Runtime / ToolWorkflow、Prisma model 与 client、
   新错误码、新 migration。
+- **Codex 本地复审通过（2026-11-16）**：独立复跑数据库 **28/28**、
+  全量 **2344**、九段 E2E **261**、空库 **25 / 35 / 40 / 116** 与
+  lint / typecheck / build / format / whitespace check。上一轮 SQL 实验
+  `issue_count=1` 第二条现被即时 guard 拒绝，数据库保持 1/1；
+  `issue_count=2` 少插在提交时由 deferred trigger 整体回滚，精确 2 条成功。
+  未发现新缺陷。下一步 C1-D-D-B 只做 Continuity 成功结果原子持久化服务，
+  不引入 running / failed 生命周期、Worker / API / UI。

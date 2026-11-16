@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-A-REV-01",
   "card": "docs/tasks/C1-D-D-A-REV-01-issue-count-consistency.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "bda46d2",
   "traeCommit": "4a8602d34def9d0046b8dd08ef5ef3de8d7cdd79",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-16T16:38:36.4419513+08:00"
+  "nextTask": "C1-D-D-B",
+  "updatedAt": "2026-11-16T17:46:18.6276540+08:00"
 }

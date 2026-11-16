@@ -127,7 +127,7 @@
 | **C1-C-G-REV-01** | C1 Worker 计量与上下文追溯 | 每次 Composer / Writer 实际调用安全计量；C1 task_contexts 反映 StoryBible / outline / refs / 摘要，legacy 保持不变 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | **C1-C-G-REV-02** | Agent 校验边界计量 | 以完整 AgentRunner + 业务 accepted 校验为计量边界；Schema / 语义 / 正文校验失败写 failure，保留 callMetadata | 本地复审通过：30 条 C1 tests |
 | **C1-C-H** | 绑定作品章节写作 E2E | 现有章节工作台触发绑定 Work 的 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy | 本地复审通过：10 条 `@c1-writing`；九段 E2E 261 |
-| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 已拆分；C1-D-A / B / C 均经 REV 本地复审通过；C1-D-D-A 首次复审不通过 |
+| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | 已拆分；C1-D-A / B / C / D-A 均经 REV 本地复审通过，下一步 C1-D-D-B |
 | **C1-D-A** | Story Memory 只读快照 | 统一读取 Story Bible 当前版本、current summaries、accepted current-version facts 与 source revisions；稳定排序、显式截断、零写入 | 首次复审不通过：accepted fact 被摘要存在性错误过滤 |
 | **C1-D-A-REV-01** | facts / summaries 解耦 | eligible finalized chapters、当前摘要投影、accepted current-version facts 使用独立集合；截断同时反映章节与 facts 上限 | 本地复审通过：19 条真实 PostgreSQL；workflow 1042 / 全量 2268 / 九段 E2E 261 |
 | **C1-D-B** | Continuity Agent 契约 | `novel.continuity@1.0.0` 只消费章节候选与安全 Story Memory 投影，输出七类连续性结构问题；严格 Schema / 语义校验 + 确定性 Mock | 首次复审不通过：输入 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError 而非稳定 `AGENT_INPUT_INVALID` |
@@ -135,7 +135,8 @@
 | **C1-D-C** | Continuity 候选输入装配 | 从同一 Work / Chapter 的 `candidate` 候选正文与同一 RepeatableRead Story Memory 快照装配 Agent 输入，调用 `runNovelContinuity` 并返回安全结果 | 首次复审不通过：显式 `maxChapters: null` 被当作缺省 50，未返回 `VALIDATION_FAILED` |
 | **C1-D-C-REV-01** | `maxChapters` 运行时校验 | 只有 `undefined` 使用默认 50；`null` / 字符串 / `NaN` / `Infinity` / 0 / 负数 / 小数统一 `VALIDATION_FAILED` 且 Provider 0 次 | 本地复审通过：23 条真实 PostgreSQL；workflow 1090 / 全量 2316 / 九段 E2E 261 |
 | **C1-D-D-A** | Continuity 审阅持久化结构 | 新增受控 run 与 append-only 连续性问题表，关联 candidate / Story Bible version / source refs digest；不保存正文、prompt、原始响应 | 首次复审不通过：`issue_count` 与实际 issue 行数可不一致，实测声明 1 条却可插入 3 条 |
-| **C1-D-D-A-REV-01** | issue 数量一致性 | 即时 INSERT guard 阻止插入超过 `issue_count`；deferred constraint trigger 在事务提交时要求 succeeded+passed=false 的实际问题数严格等于 issue_count | Trae 实现完成、待本地复审：即时 upper-bound + deferred exact-count；28 条真实 PostgreSQL；空库 25 / 35 / 40 / 116；workflow 1118 / 全量 2344 |
+| **C1-D-D-A-REV-01** | issue 数量一致性 | 即时 INSERT guard 阻止插入超过 `issue_count`；deferred constraint trigger 在事务提交时要求 succeeded+passed=false 的实际问题数严格等于 issue_count | 本地复审通过：28 条真实 PostgreSQL；workflow 1118 / 全量 2344 / 九段 E2E 261 |
+| **C1-D-D-B** | Continuity 成功结果持久化 | 复用 Continuity 只读装配 + Agent，一条事务原子写入 succeeded run 与完整 issue 明细；同输入幂等；失败零写入 | 待执行：不引入 running / failed 生命周期 / Worker / API / UI |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
 | **M2-B4** | 资源余额流水 | 表、API、UI、E2E | **暂停**（不删除） |
@@ -375,3 +376,4 @@
 | 2026-11-16 | C1-D-D-A Trae 实现完成、待本地复审：新增 migration `20261116100000_c1d_d_a_continuity_review_persistence`，建 `novel_continuity_review_runs`（同候选 + `input_digest` 幂等、结论自洽 CHECK、Story Bible 版本复合外键、受控 UPDATE、DELETE 拒绝）与 `novel_continuity_review_issues`（复合 run 外键、`(run_id, ordinal)` 唯一且从 0 连续、只允许 `succeeded + passed=false`、append-only、引用数组 0..20 不重复），并补 `story_bibles(id, work_id)` 唯一索引让 Story Bible 版本锁定 Work。新增 23 条真实 PostgreSQL；workflow 1090 → **1113**、全量 2316 → **2339**（15 / 10 / 95 / 132 / 1113 / 907 / 67）、九段 E2E **261** 回归、空库 **25 / 35 / 39 / 116**，静态与 build 全 0；不做服务 / Provider / API / UI / Worker / Coordinator / Runtime / ToolWorkflow，无新错误码。三项灵敏度分别命中第 11 / 18 / 22 条，恢复后 23/23。下一步 C1-D-D-B 持久化服务 |
 | 2026-11-16 | C1-D-D-A 首次本地复审不通过：23 条既有测试通过，但 issue INSERT guard 未限制插入数量，也未在事务提交时核对实际 issue 行数。复审实验以 `issue_count=1` 的 succeeded+passed=false run 连续插入 3 条问题，全部成功，最终 actualCount=3。发 REV-01，增加即时 upper-bound 与 deferred exact-count 约束 |
 | 2026-11-16 | C1-D-D-A-REV-01 Trae 实现完成、待本地复审：issue INSERT guard 读出 `issue_count` 并要求 `ordinal < issue_count`，超量第二条即时拒绝；新增 `CREATE CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY DEFERRED`，提交时对 `succeeded + passed=false` 的 run 校验实际 issue 行数严格等于 `issue_count`，少插整事务回滚、多插由即时 guard 先拒；`passed=true / running / failed` 不参与该分支，issue 仍 append-only、succeeded run 仍不可更新。未新增 migration，未改服务 / Provider / Worker / API / UI。测试 23 → **28** 条真实 PostgreSQL；workflow 1113 → **1118**、全量 2339 → **2344**（15 / 10 / 95 / 132 / 1118 / 907 / 67）、九段 E2E **261** 回归、空库 **25 / 35 / 40 / 116**，静态与 build 全 0。两项灵敏度分别命中第 26 / 25 条，恢复后 28/28。下一步 C1-D-D-B 持久化服务 |
+| 2026-11-16 | C1-D-D-A-REV-01 本地复审通过：`issue_count=1` 第二条被即时拒绝，实测保持 1/1；少插 deferred 提交失败并整体回滚，精确 1 / 2 条成功。Codex 独立复跑数据库 28/28、全量 2344、九段 E2E 261、空库 25 / 35 / 40 / 116 与 lint / typecheck / build / format / whitespace check，未发现新缺陷。下一步 C1-D-D-B Continuity 成功结果原子持久化服务 |
