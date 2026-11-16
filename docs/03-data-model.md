@@ -1284,9 +1284,12 @@ created_at timestamptz not null default clock_timestamp()
 | related_chapter_nos | int[] | 0..20 且组内不重复 |
 | created_at | timestamptz | |
 
-约束：`UNIQUE(run_id, ordinal)`；只有 `succeeded` 且 `passed=false` 的 run 允许 INSERT，
-且 ordinal 必须等于现有问题数（从 0 连续）；`UPDATE / DELETE` 一律由触发器拒绝。
-run 进入 `succeeded` 终态后不能再追加问题，避免 `issue_count` 与真实问题数失配。
+约束：`UNIQUE(run_id, ordinal)`；只有 `succeeded` 且 `passed=false` 的 run 允许 INSERT；
+ordinal 必须**小于** `issue_count` 且等于现有问题数（从 0 连续）；
+`UPDATE / DELETE` 一律由触发器拒绝。run 进入 `succeeded` 终态后不能靠改
+`issue_count` 修正。另有 `DEFERRABLE INITIALLY DEFERRED` 约束触发器在事务提交时
+核对 `COUNT(issues) = issue_count`：同事务先写 run、再逐条写 issue 是允许的，
+少插（实际 < 声明）整事务提交失败并回滚，多插由即时 upper-bound 先拒绝。
 
 ---
 

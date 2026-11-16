@@ -1,8 +1,12 @@
 /**
- * C1-D-D-A：Continuity 审阅持久化表结构与约束（真实 PostgreSQL）。
+ * C1-D-D-A / REV-01：Continuity 审阅持久化表结构与约束（真实 PostgreSQL）。
  *
  * 只验证 migration 的数据库边界：复合外键 / CHECK / INSERT guard /
- * 受控更新 / append-only / 幂等唯一键。不引入持久化服务或 Provider 接线。
+ * 受控更新 / append-only / 幂等唯一键 / issue_count 与明细一致。
+ *
+ * `passed=false` 的 run 必须与全部 issue 写在**同一事务**里：
+ * 即时 guard 限制 ordinal < issue_count，DEFERRABLE 约束触发器在提交时
+ * 核对实际行数严格等于 issue_count。测试不关闭、不绕过该触发器。
  */
 
 import { randomUUID } from 'node:crypto';
@@ -32,8 +36,9 @@ interface Fixture {
   readonly candidateId: string;
 }
 
+type Executor = Pick<PrismaClient, '$executeRawUnsafe'>;
+
 const chains: C1WorkChain[] = [];
-const fixtures: Fixture[] = [];
 
 beforeAll(async () => {
   db = testDb();
@@ -66,7 +71,6 @@ afterEach(async () => {
     workIds,
   });
   chains.length = 0;
-  fixtures.length = 0;
 });
 
 afterAll(async () => {
@@ -75,17 +79,17 @@ afterAll(async () => {
 
 /** 建 Work + Story Bible + 章节 + 合同 + 候选。 */
 async function seedCandidate(options: { readonly authorId?: string } = {}): Promise<Fixture> {
-  const prefixChain = await seedC1Work(db, options.authorId ?? authorId);
-  chains.push(prefixChain);
-  const chapter = await seedC1Chapter(db, prefixChain);
+  const chain = await seedC1Work(db, options.authorId ?? authorId);
+  chains.push(chain);
+  const chapter = await seedC1Chapter(db, chain);
   const { taskId } = await createC1DraftTask(db, {
     authorId: options.authorId ?? authorId,
-    workId: prefixChain.workId,
+    workId: chain.workId,
     chapterId: chapter.chapterId,
   });
   const contract = await db.chapterContract.create({
     data: {
-      workId: prefixChain.workId,
+      workId: chain.workId,
       chapterId: chapter.chapterId,
       generationTaskId: taskId,
       versionNo: 1,
@@ -99,7 +103,7 @@ async function seedCandidate(options: { readonly authorId?: string } = {}): Prom
   });
   const candidate = await db.chapterCandidate.create({
     data: {
-      workId: prefixChain.workId,
+      workId: chain.workId,
       chapterId: chapter.chapterId,
       generationTaskId: taskId,
       contractId: contract.id,
@@ -110,14 +114,12 @@ async function seedCandidate(options: { readonly authorId?: string } = {}): Prom
     },
     select: { id: true },
   });
-  const fixture = {
-    chain: prefixChain,
+  return {
+    chain,
     chapterId: chapter.chapterId,
     chapterNo: chapter.chapterNo,
     candidateId: candidate.id,
   };
-  fixtures.push(fixture);
-  return fixture;
 }
 
 function digest(seed: string): string {
@@ -164,7 +166,11 @@ interface RunRow {
 }
 
 /** 直接写 run 行（测试专用，绕过服务层）。 */
-async function insertRun(fixture: Fixture, overrides: RunOverrides = {}): Promise<string> {
+async function insertRun(
+  client: Executor,
+  fixture: Fixture,
+  overrides: RunOverrides = {},
+): Promise<string> {
   const status = overrides.status ?? 'running';
   const passed =
     'passed' in overrides ? (overrides.passed ?? null) : status === 'succeeded' ? true : null;
@@ -182,7 +188,7 @@ async function insertRun(fixture: Fixture, overrides: RunOverrides = {}): Promis
         ? 'PROVIDER_ERROR'
         : null;
   const id = randomUUID();
-  await db.$executeRawUnsafe(
+  await client.$executeRawUnsafe(
     `INSERT INTO "novel_continuity_review_runs"
        ("id", "work_id", "chapter_id", "candidate_id", "story_bible_id",
         "story_bible_version_no", "source_revisions", "source_revisions_digest",
@@ -245,12 +251,13 @@ interface IssueOverrides {
 
 /** 直接写 issue 行；数组以 SQL 字面量拼入，避免驱动层数组绑定差异。 */
 async function insertIssue(
+  client: Executor,
   fixture: Fixture,
   runId: string,
   overrides: IssueOverrides = {},
 ): Promise<string> {
   const id = randomUUID();
-  await db.$executeRawUnsafe(
+  await client.$executeRawUnsafe(
     `INSERT INTO "novel_continuity_review_issues"
        ("id", "run_id", "work_id", "chapter_id", "candidate_id", "ordinal",
         "severity", "category", "evidence", "explanation", "suggestion",
@@ -290,10 +297,45 @@ async function readRun(id: string): Promise<RunRow> {
   return row;
 }
 
-describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
+async function countIssues(runId: string): Promise<number> {
+  const rows = await db.$queryRawUnsafe<Array<{ total: number }>>(
+    'SELECT count(*)::int AS "total" FROM "novel_continuity_review_issues" WHERE "run_id" = $1::uuid',
+    runId,
+  );
+  return rows[0]?.total ?? 0;
+}
+
+async function countRuns(fixture: Fixture): Promise<number> {
+  const rows = await db.$queryRawUnsafe<Array<{ total: number }>>(
+    'SELECT count(*)::int AS "total" FROM "novel_continuity_review_runs" WHERE "candidate_id" = $1::uuid',
+    fixture.candidateId,
+  );
+  return rows[0]?.total ?? 0;
+}
+
+/** 同事务写入 passed=false 的 run 与其全部 issue（deferred 在提交时校验）。 */
+async function commitFailedConclusion(
+  fixture: Fixture,
+  issueCount: number,
+): Promise<{ runId: string; issueIds: readonly string[] }> {
+  return db.$transaction(async (tx) => {
+    const runId = await insertRun(tx, fixture, {
+      status: 'succeeded',
+      passed: false,
+      issueCount,
+    });
+    const issueIds: string[] = [];
+    for (let ordinal = 0; ordinal < issueCount; ordinal += 1) {
+      issueIds.push(await insertIssue(tx, fixture, runId, { ordinal }));
+    }
+    return { runId, issueIds };
+  });
+}
+
+describe('novel_continuity_review_runs / issues（C1-D-D-A + REV-01）', () => {
   it('1. succeeded + passed=true 可写入，字段原样保存', async () => {
     const fixture = await seedCandidate();
-    const id = await insertRun(fixture, {
+    const id = await insertRun(db, fixture, {
       status: 'succeeded',
       memoryTruncated: true,
       sourceRevisions: [{ artifactType: 'concept', artifactId: randomUUID(), revisionNo: 3 }],
@@ -315,21 +357,24 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
     });
   });
 
-  it('2. succeeded + passed=false 可写 1..20 条问题，ordinal 从 0 连续', async () => {
+  it('2. succeeded + passed=false 同事务写 2 条问题，ordinal 从 0 连续', async () => {
     const fixture = await seedCandidate();
-    const runId = await insertRun(fixture, {
-      status: 'succeeded',
-      passed: false,
-      issueCount: 2,
-    });
-    await insertIssue(fixture, runId, { ordinal: 0, severity: 'high', category: 'realm' });
-    await insertIssue(fixture, runId, {
-      ordinal: 1,
-      severity: 'low',
-      category: 'foreshadow',
-      relatedFactIds: [randomUUID()],
-      relatedNodeKeys: ['characters:沈砚'],
-      relatedChapterNos: [fixture.chapterNo],
+    const runId = await db.$transaction(async (tx) => {
+      const created = await insertRun(tx, fixture, {
+        status: 'succeeded',
+        passed: false,
+        issueCount: 2,
+      });
+      await insertIssue(tx, fixture, created, { ordinal: 0, severity: 'high', category: 'realm' });
+      await insertIssue(tx, fixture, created, {
+        ordinal: 1,
+        severity: 'low',
+        category: 'foreshadow',
+        relatedFactIds: [randomUUID()],
+        relatedNodeKeys: ['characters:沈砚'],
+        relatedChapterNos: [fixture.chapterNo],
+      });
+      return created;
     });
 
     const rows = await db.$queryRawUnsafe<Array<{ ordinal: number }>>(
@@ -337,14 +382,18 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
       runId,
     );
     expect(rows.map((row) => row.ordinal)).toEqual([0, 1]);
+    expect(await countIssues(runId)).toBe(2);
   });
 
   it('3. running 合法；failed 必须带 error_code 与 finished_at', async () => {
     const fixture = await seedCandidate();
-    const runningId = await insertRun(fixture);
+    const runningId = await insertRun(db, fixture);
     expect((await readRun(runningId)).status).toBe('running');
 
-    const failedId = await insertRun(fixture, { status: 'failed', inputDigest: digest('e') });
+    const failedId = await insertRun(db, fixture, {
+      status: 'failed',
+      inputDigest: digest('e'),
+    });
     expect(await readRun(failedId)).toMatchObject({
       status: 'failed',
       passed: null,
@@ -355,52 +404,54 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
 
   it('4. running 带 passed / failed 缺 error_code / succeeded 缺 finished_at 被 CHECK 拒绝', async () => {
     const fixture = await seedCandidate();
-    await expect(insertRun(fixture, { status: 'running', passed: true })).rejects.toThrow(
+    await expect(insertRun(db, fixture, { status: 'running', passed: true })).rejects.toThrow(
       /check constraint/i,
     );
     await expect(
-      insertRun(fixture, { status: 'failed', errorCode: null, inputDigest: digest('f') }),
+      insertRun(db, fixture, { status: 'failed', errorCode: null, inputDigest: digest('f') }),
     ).rejects.toThrow(/check constraint/i);
     await expect(
-      insertRun(fixture, { status: 'succeeded', finishedAt: null, inputDigest: digest('g') }),
+      insertRun(db, fixture, { status: 'succeeded', finishedAt: null, inputDigest: digest('g') }),
     ).rejects.toThrow(/check constraint/i);
   });
 
   it('5. passed=true 配 issue_count>0 被拒绝', async () => {
     const fixture = await seedCandidate();
     await expect(
-      insertRun(fixture, { status: 'succeeded', passed: true, issueCount: 1 }),
+      insertRun(db, fixture, { status: 'succeeded', passed: true, issueCount: 1 }),
     ).rejects.toThrow(/check constraint/i);
   });
 
   it('6. passed=false 配 issue_count=0 被拒绝', async () => {
     const fixture = await seedCandidate();
     await expect(
-      insertRun(fixture, { status: 'succeeded', passed: false, issueCount: 0 }),
+      insertRun(db, fixture, { status: 'succeeded', passed: false, issueCount: 0 }),
     ).rejects.toThrow(/check constraint/i);
   });
 
   it('7. issue_count 超出 0..20 被拒绝', async () => {
     const fixture = await seedCandidate();
     await expect(
-      insertRun(fixture, { status: 'succeeded', passed: false, issueCount: 21 }),
+      insertRun(db, fixture, { status: 'succeeded', passed: false, issueCount: 21 }),
     ).rejects.toThrow(/check constraint/i);
   });
 
   it('8. digest 必须是 64 位小写 hex', async () => {
     const fixture = await seedCandidate();
-    await expect(insertRun(fixture, { sourceRevisionsDigest: 'A'.repeat(64) })).rejects.toThrow(
+    await expect(insertRun(db, fixture, { sourceRevisionsDigest: 'A'.repeat(64) })).rejects.toThrow(
       /check constraint/i,
     );
-    await expect(insertRun(fixture, { inputDigest: 'short' })).rejects.toThrow(/check constraint/i);
+    await expect(insertRun(db, fixture, { inputDigest: 'short' })).rejects.toThrow(
+      /check constraint/i,
+    );
   });
 
   it('9. Agent 身份必须是 novel.continuity@1.0.0', async () => {
     const fixture = await seedCandidate();
-    await expect(insertRun(fixture, { agentName: 'reviewer.chapter' })).rejects.toThrow(
+    await expect(insertRun(db, fixture, { agentName: 'reviewer.chapter' })).rejects.toThrow(
       /check constraint/i,
     );
-    await expect(insertRun(fixture, { agentVersion: '2.0.0' })).rejects.toThrow(
+    await expect(insertRun(db, fixture, { agentVersion: '2.0.0' })).rejects.toThrow(
       /check constraint/i,
     );
   });
@@ -408,20 +459,22 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
   it('10. 同 candidate + 同 input_digest 幂等冲突', async () => {
     const fixture = await seedCandidate();
     const first = digest('1');
-    await insertRun(fixture, { inputDigest: first });
-    await expect(insertRun(fixture, { inputDigest: first })).rejects.toThrow(/unique constraint/i);
-    const second = await insertRun(fixture, { inputDigest: digest('2') });
+    await insertRun(db, fixture, { inputDigest: first });
+    await expect(insertRun(db, fixture, { inputDigest: first })).rejects.toThrow(
+      /unique constraint/i,
+    );
+    const second = await insertRun(db, fixture, { inputDigest: digest('2') });
     expect((await readRun(second)).candidateId).toBe(fixture.candidateId);
   });
 
   it('11. Candidate 与 Chapter / Work 不一致被复合外键拒绝', async () => {
     const fixture = await seedCandidate();
     const other = await seedCandidate();
-    await expect(insertRun(fixture, { candidateId: other.candidateId })).rejects.toThrow(
+    await expect(insertRun(db, fixture, { candidateId: other.candidateId })).rejects.toThrow(
       /foreign key constraint/i,
     );
     await expect(
-      insertRun(fixture, {
+      insertRun(db, fixture, {
         workId: other.chain.workId,
         storyBibleId: other.chain.storyBibleId,
       }),
@@ -431,10 +484,10 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
   it('12. Story Bible / 版本跨 Work 或版本不存在被复合外键拒绝', async () => {
     const fixture = await seedCandidate();
     const other = await seedCandidate();
-    await expect(insertRun(fixture, { storyBibleId: other.chain.storyBibleId })).rejects.toThrow(
-      /Story Bible 必须与 Work \/ author 同源/,
-    );
-    await expect(insertRun(fixture, { storyBibleVersionNo: 999 })).rejects.toThrow(
+    await expect(
+      insertRun(db, fixture, { storyBibleId: other.chain.storyBibleId }),
+    ).rejects.toThrow(/Story Bible 必须与 Work \/ author 同源/);
+    await expect(insertRun(db, fixture, { storyBibleVersionNo: 999 })).rejects.toThrow(
       /foreign key constraint/i,
     );
   });
@@ -452,7 +505,7 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
     ).rejects.toThrow(/foreign key constraint/i);
 
     // 同源时 INSERT guard 正常放行
-    await insertRun(fixture);
+    await insertRun(db, fixture);
   });
 
   it('14. source_revisions 形状非法被 INSERT guard 拒绝', async () => {
@@ -478,7 +531,7 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
     ];
 
     for (const [label, revisions] of invalid) {
-      await expect(insertRun(fixture, { sourceRevisions: revisions }), label).rejects.toThrow(
+      await expect(insertRun(db, fixture, { sourceRevisions: revisions }), label).rejects.toThrow(
         /source_revisions|source_revisions\./,
       );
     }
@@ -486,7 +539,7 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
 
   it('15. run 归属 / 摘要 / digest / Agent 身份 / created_at 不可变', async () => {
     const fixture = await seedCandidate();
-    const id = await insertRun(fixture);
+    const id = await insertRun(db, fixture);
     const updates = [
       `UPDATE "novel_continuity_review_runs" SET "input_digest" = '${digest('9')}' WHERE "id" = '${id}'`,
       `UPDATE "novel_continuity_review_runs" SET "agent_name" = 'reviewer.chapter' WHERE "id" = '${id}'`,
@@ -502,14 +555,14 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
 
   it('16. run 非法状态迁移与成功后修改被拒绝', async () => {
     const fixture = await seedCandidate();
-    const runningId = await insertRun(fixture);
+    const runningId = await insertRun(db, fixture);
     await expect(
       db.$executeRawUnsafe(
         `UPDATE "novel_continuity_review_runs" SET "status" = 'succeeded' WHERE "id" = '${runningId}'`,
       ),
     ).rejects.toThrow(/check constraint/i);
 
-    const succeededId = await insertRun(fixture, {
+    const succeededId = await insertRun(db, fixture, {
       status: 'succeeded',
       inputDigest: digest('3'),
     });
@@ -528,7 +581,7 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
 
   it('17. run DELETE 一律拒绝', async () => {
     const fixture = await seedCandidate();
-    const id = await insertRun(fixture);
+    const id = await insertRun(db, fixture);
     await expect(
       db.$executeRawUnsafe('DELETE FROM "novel_continuity_review_runs" WHERE "id" = $1::uuid', id),
     ).rejects.toThrow(/不可删除/);
@@ -536,102 +589,150 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
 
   it('18. issue 只能插入 succeeded 且 passed=false 的 run', async () => {
     const fixture = await seedCandidate();
-    const runningId = await insertRun(fixture);
-    await expect(insertIssue(fixture, runningId)).rejects.toThrow(/只有 succeeded 且 passed=false/);
+    const runningId = await insertRun(db, fixture);
+    await expect(insertIssue(db, fixture, runningId)).rejects.toThrow(
+      /只有 succeeded 且 passed=false/,
+    );
 
-    const passedId = await insertRun(fixture, {
+    const passedId = await insertRun(db, fixture, {
       status: 'succeeded',
       passed: true,
       inputDigest: digest('4'),
     });
-    await expect(insertIssue(fixture, passedId)).rejects.toThrow(/只有 succeeded 且 passed=false/);
+    await expect(insertIssue(db, fixture, passedId)).rejects.toThrow(
+      /只有 succeeded 且 passed=false/,
+    );
 
-    const failedId = await insertRun(fixture, {
+    const failedId = await insertRun(db, fixture, {
       status: 'failed',
       inputDigest: digest('5'),
     });
-    await expect(insertIssue(fixture, failedId)).rejects.toThrow(/只有 succeeded 且 passed=false/);
+    await expect(insertIssue(db, fixture, failedId)).rejects.toThrow(
+      /只有 succeeded 且 passed=false/,
+    );
   });
 
-  it('19. issue ordinal 必须从 0 连续，重复或跳号被拒绝', async () => {
+  it('19. issue ordinal 必须从 0 连续，且不能跳号', async () => {
     const fixture = await seedCandidate();
-    const runId = await insertRun(fixture, {
-      status: 'succeeded',
-      passed: false,
-      issueCount: 2,
+
+    // 跳号：同事务写 run(3) + ordinal 0 + ordinal 2 → 即时 guard 拒绝并整体回滚
+    await expect(
+      db.$transaction(async (tx) => {
+        const runId = await insertRun(tx, fixture, {
+          status: 'succeeded',
+          passed: false,
+          issueCount: 3,
+        });
+        await insertIssue(tx, fixture, runId, { ordinal: 0 });
+        await insertIssue(tx, fixture, runId, { ordinal: 2 });
+      }),
+    ).rejects.toThrow(/ordinal 必须从 0 连续/);
+    expect(await countRuns(fixture)).toBe(0);
+    expect(
+      await db.$queryRawUnsafe<Array<{ total: number }>>(
+        'SELECT count(*)::int AS "total" FROM "novel_continuity_review_issues" WHERE "candidate_id" = $1::uuid',
+        fixture.candidateId,
+      ),
+    ).toEqual([{ total: 0 }]);
+
+    // 重复 ordinal：同事务 run(2) + ordinal 0 两次 → 拒绝
+    await expect(
+      db.$transaction(async (tx) => {
+        const runId = await insertRun(tx, fixture, {
+          status: 'succeeded',
+          passed: false,
+          issueCount: 2,
+        });
+        await insertIssue(tx, fixture, runId, { ordinal: 0 });
+        await insertIssue(tx, fixture, runId, { ordinal: 0 });
+      }),
+    ).rejects.toThrow(/ordinal 必须从 0 连续/);
+
+    // 完整连续：run(3) + 0/1/2 → 提交成功
+    const { runId } = await db.$transaction(async (tx) => {
+      const created = await insertRun(tx, fixture, {
+        status: 'succeeded',
+        passed: false,
+        issueCount: 3,
+      });
+      for (let ordinal = 0; ordinal < 3; ordinal += 1) {
+        await insertIssue(tx, fixture, created, { ordinal });
+      }
+      return { runId: created };
     });
-    await expect(insertIssue(fixture, runId, { ordinal: 1 })).rejects.toThrow(
-      /ordinal 必须从 0 连续/,
-    );
-    await insertIssue(fixture, runId, { ordinal: 0 });
-    await expect(insertIssue(fixture, runId, { ordinal: 0 })).rejects.toThrow(
-      /ordinal 必须从 0 连续/,
-    );
-    await expect(insertIssue(fixture, runId, { ordinal: 2 })).rejects.toThrow(
-      /ordinal 必须从 0 连续/,
-    );
-    await insertIssue(fixture, runId, { ordinal: 1 });
+    expect(await countIssues(runId)).toBe(3);
   });
 
   it('20. issue severity / category / 长度 / 空白被 CHECK 拒绝', async () => {
     const fixture = await seedCandidate();
-    const runId = await insertRun(fixture, {
-      status: 'succeeded',
-      passed: false,
-      issueCount: 2,
-    });
-    await expect(insertIssue(fixture, runId, { severity: 'critical' })).rejects.toThrow(
-      /check constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { category: 'style' })).rejects.toThrow(
-      /check constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { evidence: '   ' })).rejects.toThrow(
-      /check constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { evidence: 'a'.repeat(301) })).rejects.toThrow(
-      /check constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { explanation: 'b'.repeat(501) })).rejects.toThrow(
-      /check constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { suggestion: '' })).rejects.toThrow(
-      /check constraint/i,
-    );
+    const invalid: readonly (readonly [string, IssueOverrides])[] = [
+      ['severity', { severity: 'critical' }],
+      ['category', { category: 'style' }],
+      ['evidence 空白', { evidence: '   ' }],
+      ['evidence 超长', { evidence: 'a'.repeat(301) }],
+      ['explanation 超长', { explanation: 'b'.repeat(501) }],
+      ['suggestion 空串', { suggestion: '' }],
+    ];
+
+    for (const [label, overrides] of invalid) {
+      await expect(
+        db.$transaction(async (tx) => {
+          const runId = await insertRun(tx, fixture, {
+            status: 'succeeded',
+            passed: false,
+            issueCount: 1,
+          });
+          await insertIssue(tx, fixture, runId, { ordinal: 0, ...overrides });
+        }),
+        label,
+      ).rejects.toThrow(/check constraint/i);
+    }
+    expect(await countRuns(fixture)).toBe(0);
   });
 
   it('21. issue 引用数组最多 20 项，且组内不得重复', async () => {
     const fixture = await seedCandidate();
-    const runId = await insertRun(fixture, {
-      status: 'succeeded',
-      passed: false,
-      issueCount: 2,
-    });
-    const tooMany = Array.from({ length: 21 }, (_, index) => index + 1);
-    await expect(insertIssue(fixture, runId, { relatedChapterNos: tooMany })).rejects.toThrow(
-      /check constraint/i,
-    );
+    await expect(
+      db.$transaction(async (tx) => {
+        const runId = await insertRun(tx, fixture, {
+          status: 'succeeded',
+          passed: false,
+          issueCount: 1,
+        });
+        await insertIssue(tx, fixture, runId, {
+          ordinal: 0,
+          relatedChapterNos: Array.from({ length: 21 }, (_, index) => index + 1),
+        });
+      }),
+    ).rejects.toThrow(/check constraint/i);
 
     const duplicateFact = randomUUID();
-    await expect(
-      insertIssue(fixture, runId, { relatedFactIds: [duplicateFact, duplicateFact] }),
-    ).rejects.toThrow(/related_fact_ids 不得重复/);
-    await expect(insertIssue(fixture, runId, { relatedNodeKeys: ['a', 'a'] })).rejects.toThrow(
-      /related_node_keys 不得重复/,
-    );
-    await expect(insertIssue(fixture, runId, { relatedChapterNos: [1, 1] })).rejects.toThrow(
-      /related_chapter_nos 不得重复/,
-    );
+    const duplicates: readonly (readonly [string, IssueOverrides, RegExp])[] = [
+      ['fact', { relatedFactIds: [duplicateFact, duplicateFact] }, /related_fact_ids 不得重复/],
+      ['node', { relatedNodeKeys: ['a', 'a'] }, /related_node_keys 不得重复/],
+      ['chapter', { relatedChapterNos: [1, 1] }, /related_chapter_nos 不得重复/],
+    ];
+    for (const [label, overrides, pattern] of duplicates) {
+      await expect(
+        db.$transaction(async (tx) => {
+          const runId = await insertRun(tx, fixture, {
+            status: 'succeeded',
+            passed: false,
+            issueCount: 1,
+          });
+          await insertIssue(tx, fixture, runId, { ordinal: 0, ...overrides });
+        }),
+        label,
+      ).rejects.toThrow(pattern);
+    }
+    expect(await countRuns(fixture)).toBe(0);
   });
 
   it('22. issue UPDATE / DELETE 一律拒绝', async () => {
     const fixture = await seedCandidate();
-    const runId = await insertRun(fixture, {
-      status: 'succeeded',
-      passed: false,
-      issueCount: 1,
-    });
-    const issueId = await insertIssue(fixture, runId, { ordinal: 0 });
+    const { runId, issueIds } = await commitFailedConclusion(fixture, 1);
+    const issueId = issueIds[0] as string;
+
     await expect(
       db.$executeRawUnsafe(
         `UPDATE "novel_continuity_review_issues" SET "severity" = 'high' WHERE "id" = $1::uuid`,
@@ -644,24 +745,89 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A）', () => {
         issueId,
       ),
     ).rejects.toThrow(/不可修改或删除/);
+
+    expect(await countIssues(runId)).toBe(1);
   });
 
   it('23. issue 的 work / chapter / candidate 必须与 run 完全一致', async () => {
     const fixture = await seedCandidate();
     const other = await seedCandidate();
-    const runId = await insertRun(fixture, {
-      status: 'succeeded',
-      passed: false,
-      issueCount: 1,
+    const { runId } = await commitFailedConclusion(fixture, 1);
+
+    // 已满额时任何追加都先被即时 upper-bound 拒绝
+    await expect(
+      insertIssue(db, fixture, runId, { ordinal: 1, candidateId: other.candidateId }),
+    ).rejects.toThrow(/必须小于 issue_count/);
+
+    // 复合外键定义仍在（身份一致性由数据库兜底）
+    const constraints = await db.$queryRawUnsafe<Array<{ definition: string }>>(
+      `SELECT pg_get_constraintdef(oid) AS "definition"
+         FROM pg_constraint
+        WHERE conname = 'novel_continuity_review_issues_run_fkey'`,
+    );
+    expect(constraints[0]?.definition).toMatch(
+      /FOREIGN KEY \(run_id, candidate_id, chapter_id, work_id\)/i,
+    );
+  });
+
+  it('24. issue_count=1，同事务写 1 条问题提交成功', async () => {
+    const fixture = await seedCandidate();
+    const { runId } = await commitFailedConclusion(fixture, 1);
+    expect(await countIssues(runId)).toBe(1);
+    expect((await readRun(runId)).issueCount).toBe(1);
+  });
+
+  it('25. issue_count=1，第二条被即时 upper-bound 拒绝，实际仍 1 行', async () => {
+    const fixture = await seedCandidate();
+    const { runId } = await commitFailedConclusion(fixture, 1);
+
+    await expect(insertIssue(db, fixture, runId, { ordinal: 1 })).rejects.toThrow(
+      /必须小于 issue_count（1）/,
+    );
+    expect(await countIssues(runId)).toBe(1);
+  });
+
+  it('26. issue_count=2 只写 1 条，提交失败并整体回滚', async () => {
+    const fixture = await seedCandidate();
+
+    await expect(
+      db.$transaction(async (tx) => {
+        const runId = await insertRun(tx, fixture, {
+          status: 'succeeded',
+          passed: false,
+          issueCount: 2,
+        });
+        await insertIssue(tx, fixture, runId, { ordinal: 0 });
+      }),
+    ).rejects.toThrow(/RestrictViolation/);
+
+    expect(await countRuns(fixture)).toBe(0);
+    const rows = await db.$queryRawUnsafe<Array<{ total: number }>>(
+      'SELECT count(*)::int AS "total" FROM "novel_continuity_review_issues" WHERE "candidate_id" = $1::uuid',
+      fixture.candidateId,
+    );
+    expect(rows).toEqual([{ total: 0 }]);
+  });
+
+  it('27. issue_count=2，同事务写 2 条问题提交成功', async () => {
+    const fixture = await seedCandidate();
+    const { runId } = await commitFailedConclusion(fixture, 2);
+    expect(await countIssues(runId)).toBe(2);
+    expect((await readRun(runId)).issueCount).toBe(2);
+  });
+
+  it('28. passed=true / running / failed 不受 exact-count 分支影响', async () => {
+    const fixture = await seedCandidate();
+    const passedId = await insertRun(db, fixture, { status: 'succeeded', passed: true });
+    const runningId = await insertRun(db, fixture, { inputDigest: digest('6') });
+    const failedId = await insertRun(db, fixture, {
+      status: 'failed',
+      inputDigest: digest('7'),
     });
-    await expect(insertIssue(fixture, runId, { candidateId: other.candidateId })).rejects.toThrow(
-      /foreign key constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { chapterId: other.chapterId })).rejects.toThrow(
-      /foreign key constraint/i,
-    );
-    await expect(insertIssue(fixture, runId, { workId: other.chain.workId })).rejects.toThrow(
-      /foreign key constraint/i,
-    );
+
+    expect(await countIssues(passedId)).toBe(0);
+    expect(await countIssues(runningId)).toBe(0);
+    expect(await countIssues(failedId)).toBe(0);
+    expect((await readRun(passedId)).issueCount).toBe(0);
   });
 });

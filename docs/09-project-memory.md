@@ -63,7 +63,8 @@
   （workflow 1090 / 全量 2316 / 九段 E2E 261）；
   C1-D-D-A Continuity 审阅持久化表结构与约束首次复审不通过
   （workflow 1113 / 全量 2339 / 九段 E2E 261）
-  下一步 C1-D-D-A-REV-01 issue 数量一致性
+  C1-D-D-A-REV-01 issue 数量一致性 Trae 实现完成、待本地复审
+  （workflow 1118 / 全量 2344 / 九段 E2E 261）
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1460,7 +1461,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-C | Continuity 候选输入装配 | 首次复审不通过：主链 20 条通过；显式 `maxChapters: null` 被 `??` 当成缺省 50 并实际调用 Agent |
 | C1-D-C-REV-01 | `maxChapters` 运行时校验 | 本地复审通过：仅 `undefined` 使用默认 50；其他非法值统一 `VALIDATION_FAILED` 且 Provider 0 次；23 条真实 PostgreSQL，workflow 1090 / 全量 2316 |
 | C1-D-D-A | Continuity 审阅持久化结构 | 首次复审不通过：`issue_count` 与实际 issue 行数可不一致，实测声明 1 条却可插入 3 条 |
-| C1-D-D-A-REV-01 | issue 数量一致性 | 待执行：即时 guard 阻止超量插入；deferred constraint trigger 在提交时要求 succeeded+passed=false 的实际问题数严格等于 issue_count |
+| C1-D-D-A-REV-01 | issue 数量一致性 | 实现完成待本地复审：即时 guard 要求 `ordinal < issue_count`；deferred constraint trigger 在提交时要求 succeeded+passed=false 的实际问题数严格等于 issue_count；28 条真实 PostgreSQL，workflow 1118 / 全量 2344 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1737,7 +1738,7 @@ C1-D-C-REV-01 卡：
 C1-D-D-A 卡：
 `docs/tasks/C1-D-D-A-continuity-review-persistence-schema.md`（首次复审不通过）。
 C1-D-D-A-REV-01 卡：
-`docs/tasks/C1-D-D-A-REV-01-issue-count-consistency.md`（待执行）。
+`docs/tasks/C1-D-D-A-REV-01-issue-count-consistency.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2132,8 +2133,18 @@ C1-D-D-A-REV-01 卡：
   907 / 67）、九段 E2E **261** 回归、空库 **25 / 35 / 39 / 116** 与静态 /
   build 全 0。三项灵敏度分别命中第 11 / 18 / 22 条，恢复后 23/23。下一步只做
   issue 数量一致性修复；复审实验以 issue_count=1 的 run 插入 3 条问题，
-  全部成功，最终 actualCount=3。下一步 C1-D-D-A-REV-01 增加即时 upper-bound
-  与 deferred exact-count 约束，不接服务 / Worker / API / UI；
+  全部成功，最终 actualCount=3；
+- `C1-D-D-A-REV-01` Trae 实现完成、待本地复审：只改未推送 migration，
+  issue INSERT guard 读出 `issue_count` 并要求 `ordinal < issue_count`；
+  新增 `DEFERRABLE INITIALLY DEFERRED` 约束触发器，提交时对
+  `succeeded + passed=false` 的 run 校验 `COUNT(issues) = issue_count`，
+  少插整事务回滚、多插由即时 guard 先拒；`passed=true / running / failed`
+  不参与该分支，issue 仍 append-only、succeeded run 仍不可更新。测试 23 → **28**
+  条真实 PostgreSQL（第 24–28 条新增，原 23 条保留且合法 run + issue 改为
+  同事务写入）；workflow 1113 → **1118**、全量 2339 → **2344**
+  （15 / 10 / 95 / 132 / 1118 / 907 / 67）、九段 E2E **261** 回归、空库
+  **25 / 35 / 40 / 116** 与静态 / build 全 0。两项灵敏度分别命中第 26 / 25 条，
+  恢复并重建测试库后 28/28；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

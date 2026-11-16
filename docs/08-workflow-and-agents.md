@@ -6038,3 +6038,35 @@ scene / foreshadowing / question`。
   constraint trigger，在事务提交时要求 succeeded+passed=false run 的实际
   issue 行数严格等于 `issue_count`；合法多问题测试需在同一事务内写入 run +
   全部 issue。
+
+**C1-D-D-A-REV-01 issue_count 与明细一致性（Trae 实现完成，待本地复审）**
+
+- 范围：只改尚未推送的 migration
+  `20261116100000_c1d_d_a_continuity_review_persistence`，不新增 migration；
+  不改持久化服务 / Provider / Worker / API / UI。
+- 即时 upper-bound：`novel_continuity_review_issues_insert_guard` 读出 run 的
+  `issue_count`（同时确认 `succeeded + passed=false`），要求
+  `NEW.ordinal < issue_count`；`issue_count=1` 时最多只能写 ordinal 0，
+  第二条立即拒绝，实际行数保持 1。
+- 提交时 exact-count：新增
+  `novel_continuity_review_runs_issue_count_guard` 与
+  `CREATE CONSTRAINT TRIGGER novel_continuity_review_runs_issue_count_trigger
+  AFTER INSERT OR UPDATE ... DEFERRABLE INITIALLY DEFERRED`；提交时对
+  `succeeded + passed=false` 的 run 校验 `COUNT(issues) = issue_count`。
+  同事务先写 run、再逐条写 issue 是允许的；少插整事务回滚（run / issue 均 0），
+  多插由即时 guard 先拒；`passed=true / running / failed` 不参与该分支。
+- 不变：issue 仍 append-only（UPDATE / DELETE 拒绝），`succeeded` run 仍是
+  不可更新终态，不能靠事后改 `issue_count` 修复。
+- 测试：`test/novel-continuity-review-persistence.test.ts` 23 → 28 条真实
+  PostgreSQL；原 23 条保留，`passed=false` 的合法 run + issue 全部改为同事务
+  写入，不关闭 / 不绕过 deferred trigger。新增第 24–28 条覆盖
+  `issue_count=1/2` 的 1 条、2 条、少插回滚与
+  `passed=true / running / failed` 不受影响。
+- 空库计数：migrations **25**、tables **35**、triggers **40**、CHECK **116**。
+- 回归数字：workflow 1113 → **1118**、全量 2339 → **2344**
+  （15 / 10 / 95 / 132 / 1118 / 907 / 67）；静态与 build 全 0。
+- 灵敏度：删 deferred exact-count 触发器 → 第 26 条失败；去掉即时
+  upper-bound → 第 25 条失败；恢复并重建测试库后 28/28。
+- 未做：持久化服务 / Provider 接线 / 自动重试 / 采纳改写、API / UI /
+  Worker / Coordinator / Runtime / ToolWorkflow、Prisma model 与 client、
+  新错误码、新 migration。

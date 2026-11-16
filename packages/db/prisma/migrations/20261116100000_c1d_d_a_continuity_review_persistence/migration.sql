@@ -429,21 +429,32 @@ CREATE TRIGGER "novel_continuity_review_issues_immutable_trigger"
   BEFORE UPDATE OR DELETE ON "novel_continuity_review_issues"
   FOR EACH ROW EXECUTE FUNCTION "novel_continuity_review_issues_immutable"();
 
--- 问题只能写入「已成功且 passed=false」的 run；ordinal 必须从 0 连续；
--- 三类引用数组内不得重复。run 成功后 issue_count 已固定，不能再追加。
+-- 问题只能写入「已成功且 passed=false」的 run；ordinal 必须小于声明的
+-- issue_count，且等于现有问题数（从 0 连续）；三类引用数组内不得重复。
+-- run 成功后 issue_count 已固定，不能再追加；提交时的总量一致性由下面的
+-- DEFERRABLE 约束触发器兜底。
 CREATE OR REPLACE FUNCTION "novel_continuity_review_issues_insert_guard"() RETURNS trigger AS $$
 DECLARE
+  declared_count INTEGER;
   expected_ordinal INTEGER;
 BEGIN
   -- 身份一致性交给复合外键；这里只关心 run 是否已成功且存在问题
-  IF NOT EXISTS (
-    SELECT 1
-      FROM "novel_continuity_review_runs"
-     WHERE "id" = NEW."run_id"
-       AND "status" = 'succeeded'
-       AND "passed" = false
-  ) THEN
+  SELECT "issue_count"
+    INTO declared_count
+    FROM "novel_continuity_review_runs"
+   WHERE "id" = NEW."run_id"
+     AND "status" = 'succeeded'
+     AND "passed" = false;
+
+  IF NOT FOUND THEN
     RAISE EXCEPTION '只有 succeeded 且 passed=false 的 continuity review run 可以追加问题'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  -- 即时上界：最多只能写到 issue_count - 1
+  IF NEW."ordinal" >= declared_count THEN
+    RAISE EXCEPTION 'continuity review issue 的 ordinal（%）必须小于 issue_count（%）',
+      NEW."ordinal", declared_count
       USING ERRCODE = 'restrict_violation';
   END IF;
 
@@ -488,3 +499,37 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER "novel_continuity_review_issues_insert_guard_trigger"
   BEFORE INSERT ON "novel_continuity_review_issues"
   FOR EACH ROW EXECUTE FUNCTION "novel_continuity_review_issues_insert_guard"();
+
+-- ---------------------------------------------------------------------------
+-- run：事务提交时核对 issue 明细总量与 issue_count 严格一致
+-- ---------------------------------------------------------------------------
+-- 使用 DEFERRABLE INITIALLY DEFERRED 约束触发器：允许同一事务先写
+-- succeeded + passed=false 的 run，再逐条写 issue，提交时统一校验。
+-- 少插（实际 < issue_count）→ 整个事务提交失败并回滚；
+-- 多插（实际 > issue_count）→ 由上面的即时 upper-bound 先拒绝；
+-- passed=true / running / failed 的 run 不参与该分支。
+CREATE OR REPLACE FUNCTION "novel_continuity_review_runs_issue_count_guard"() RETURNS trigger AS $$
+DECLARE
+  actual_count INTEGER;
+BEGIN
+  IF NEW."status" = 'succeeded' AND NEW."passed" = false THEN
+    SELECT count(*)::int
+      INTO actual_count
+      FROM "novel_continuity_review_issues"
+     WHERE "run_id" = NEW."id";
+
+    IF actual_count <> NEW."issue_count" THEN
+      RAISE EXCEPTION 'continuity review run 声明的 issue_count（%）与实际问题数（%）不一致',
+        NEW."issue_count", actual_count
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  END IF;
+
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER "novel_continuity_review_runs_issue_count_trigger"
+  AFTER INSERT OR UPDATE ON "novel_continuity_review_runs"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "novel_continuity_review_runs_issue_count_guard"();

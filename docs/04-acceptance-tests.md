@@ -1851,3 +1851,38 @@ checks），静态与 build 全 0。
 2. 删除 `novel_continuity_review_issues_insert_guard_trigger` → 第 18 条失败；
 3. 删除 `novel_continuity_review_issues_immutable_trigger` → 第 22 条失败；
    三项恢复后 23/23。
+
+## 84. C1-D-D-A-REV-01 issue_count 与明细一致性
+
+> 对应 `docs/tasks/C1-D-D-A-REV-01-issue-count-consistency.md`。
+> 只改尚未推送的 migration `20261116100000_c1d_d_a_continuity_review_persistence`，
+> 不新增 migration、不改服务 / Provider / Worker / API / UI。
+
+失败根因：issue INSERT guard 只校验 `ordinal = 现有行数`，没有上界，也没有
+提交时总量核对；复审用 `issue_count=1` 依次写入 ordinal 0 / 1 / 2 全部成功，
+最终声明 1 条、实际 3 行。
+
+修复：
+
+- 即时 upper-bound：guard 读出 run 的 `issue_count`，要求
+  `ordinal < issue_count`，超量第二条立即拒绝；
+- 事务提交 exact-count：新增
+  `CREATE CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY DEFERRED`，在提交时对
+  `succeeded + passed=false` 的 run 校验 `COUNT(issues) = issue_count`；
+  少插整事务回滚，多插由即时 guard 先拒；`passed=true / running / failed`
+  不参与该分支；issue 仍 append-only，`succeeded` run 仍不可更新。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-613 | 即时 upper-bound 与提交时 exact-count | `issue_count=1` 同事务 1 条成功；第 2 条被即时 guard 拒绝且实际仍 1 行；`issue_count=2` 只写 1 条 → 提交失败、run / issue 全回滚 0；写 2 条成功且 `actualCount = issue_count` | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（24–27） |
+| AT-WF-614 | 非 false 分支与既有边界回归 | `passed=true / running / failed` 的 run 不受 exact-count 检查；原有 23 条（结论自洽 / 复合外键 / `source_revisions` / 受控更新 / append-only / ordinal 连续 / 数组边界）全部保留 | `novel-continuity-review-persistence.test.ts`（1–23、28） |
+
+回归数字：测试 23 → **28** 条真实 PostgreSQL；workflow 1113 → **1118**、
+全量 2339 → **2344**（15 / 10 / 95 / 132 / 1118 / 907 / 67）、九段 E2E
+**261** 回归、空库 **25 / 35 / 40 / 116**，静态与 build 全 0。
+
+灵敏度（执行后还原，重建测试库）：
+
+1. 删除 deferred exact-count 约束触发器 → 第 26 条少插用例失败；
+2. 去掉即时 upper-bound → 第 25 条超量用例失败；
+   两项恢复后 28/28。
