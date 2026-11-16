@@ -6078,7 +6078,7 @@ scene / foreshadowing / question`。
   未发现新缺陷。下一步 C1-D-D-B 只做 Continuity 成功结果原子持久化服务，
   不引入 running / failed 生命周期、Worker / API / UI。
 
-**C1-D-D-B Continuity 成功结果原子持久化服务（实现完成，待本地复审）**
+**C1-D-D-B Continuity 成功结果原子持久化服务（本地复审通过）**
 
 - 新增 `packages/workflow/src/novel/continuity-review-store.ts`：
   `persistNovelChapterCandidateContinuityReview(db, { authorId, workId,
@@ -6126,3 +6126,10 @@ scene / foreshadowing / question`。
   Worker / Coordinator / Runtime / ToolWorkflow；API / UI / 浏览器 E2E；
   问题处置 / 自动采纳 / 改写；Librarian、Story Bible / Entity / WorkSetting
   写回；RAG / 图谱、migration、推送远端。
+- **Codex 本地复审通过（2026-11-16）**：独立复跑定向 **60/60**、
+  全量 **2362**、九段 E2E **261**、空库 **25 / 35 / 40 / 116** 与
+  lint / typecheck / build / format / whitespace check。同输入第二次 Provider
+  0 次；并发同输入只落一套 run/issues 且返回同一 runId；Provider / Agent
+  失败零写入；安全 DTO 与数据库均无正文 / prompt / raw / digest / source
+  JSON / 租约。下一步 C1-D-D-C-A 只扩展 Continuity run 的 attempt / worker /
+  lease / heartbeat 结构与数据库 guard，不接 claim 服务 / Worker / API。

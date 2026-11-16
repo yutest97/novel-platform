@@ -1920,6 +1920,7 @@ checks），静态与 build 全 0。
 | AT-WF-619 | 失败零写入与稳定错误 | Provider error 原样传播、0 run / 0 issue；`AGENT_OUTPUT_INVALID` 保留安全 callMetadata 且零写入；非法 `maxChapters` 沿用 `VALIDATION_FAILED`、Provider 0 次；跨作者 / 跨章节 / adopted 候选 Provider 0 次、零写入 | 同上（8、9、10、11） |
 | AT-WF-620 | 零副作用与不可改 | 成功持久化不改候选 / 章节 / 任务 / Story Bible / audit / `task_contexts` / `llm_call_logs`；非 `succeeded` 同 digest 行报 `WORKFLOW_INTERNAL_ERROR` 且原行不变；成功后 UPDATE run / issue 被数据库拒绝；追加 issue 被即时 upper-bound 拒绝 | 同上（13、14、15、17） |
 | AT-WF-621 | 有效 maxChapters 与重试 | 默认 50 与显式 101（clamp 100）digest 不同、各自落一条；Provider 失败后重试成功只留一条 run + issue | 同上（16、18） |
+| AT-WF-622 | C1-D-D-B 本地复审通过 | Codex 独立确认成功结果与完整 issues 同事务落库，同输入第二次 Provider 0 次、并发同输入只落一套 run/issues 且两个调用返回同一 runId；Provider / Agent 失败零写入，DTO 与数据库均不含正文全文 / prompt / 原始响应 / digest / source JSON / 租约。独立复跑定向 **60/60**、全量 **2362**（15 / 10 / 95 / 132 / 1136 / 907 / 67）、九段 E2E **261**、空库 **25 / 35 / 40 / 116**，lint / typecheck / build / format / whitespace check 全部通过；未发现新缺陷。下一步 C1-D-D-C-A Continuity run 生命周期字段与数据库 guard | `packages/workflow/test/novel-continuity-review-store.test.ts`、全量 / 九段 E2E / 静态日志 |
 
 回归数字：新增 **18** 条真实 PostgreSQL；workflow 1118 → **1136**、
 全量 2344 → **2362**（15 / 10 / 95 / 132 / 1136 / 907 / 67）、九段 E2E

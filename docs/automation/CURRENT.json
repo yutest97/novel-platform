@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-B",
   "card": "docs/tasks/C1-D-D-B-continuity-success-persistence-service.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "4a8602d",
   "traeCommit": "da27d0f7aa17e859ebb224305448c4666552314a",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-16T18:33:44.8426663+08:00"
+  "nextTask": "C1-D-D-C-A",
+  "updatedAt": "2026-11-16T19:17:19.2062443+08:00"
 }
