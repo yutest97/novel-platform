@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-A-REV-01",
-  "card": "docs/tasks/C1-D-D-A-REV-01-issue-count-consistency.md",
-  "status": "passed",
-  "baseCommit": "bda46d2",
-  "traeCommit": "4a8602d34def9d0046b8dd08ef5ef3de8d7cdd79",
+  "taskId": "C1-D-D-B",
+  "card": "docs/tasks/C1-D-D-B-continuity-success-persistence-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "4a8602d",
+  "traeCommit": "da27d0f7aa17e859ebb224305448c4666552314a",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-D-B",
-  "updatedAt": "2026-11-16T17:46:18.6276540+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-16T18:33:44.8426663+08:00"
 }
