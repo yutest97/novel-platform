@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-C-REV-01",
-  "card": "docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md",
-  "status": "passed",
-  "baseCommit": "814aeb6",
-  "traeCommit": "79050ec2ba49105d9ecdd97bb5fac6cb0aef6afd",
+  "taskId": "C1-D-D-A",
+  "card": "docs/tasks/C1-D-D-A-continuity-review-persistence-schema.md",
+  "status": "ready_for_review",
+  "baseCommit": "79050ec",
+  "traeCommit": "bda46d2dd843c491c20d78cb043e451b33d78071",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-D-A",
-  "updatedAt": "2026-11-16T14:04:41.8815405+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-16T14:55:43.8527396+08:00"
 }
