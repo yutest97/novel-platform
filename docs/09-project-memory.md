@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-15
+- 更新日期：2026-11-16
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -57,8 +57,9 @@
   （workflow 1065 / 全量 2291 / 九段 E2E 261）；
   C1-D-B-REV-01 输入校验顺序本地复审通过
   （workflow 1067 / 全量 2293 / 九段 E2E 261）；
-  C1-D-C Continuity 候选只读输入装配与纯调用 Trae 实现完成、待本地复审
+  C1-D-C Continuity 候选只读输入装配与纯调用首次复审不通过
   （workflow 1087 / 全量 2313 / 九段 E2E 261）；
+  下一步 C1-D-C-REV-01 `maxChapters` 运行时校验
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1447,12 +1448,13 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / C1-D-B 经 REV-01 本地复审通过；C1-D-C 实现完成待本地复审 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / C1-D-B 经 REV-01 本地复审通过；C1-D-C 首次复审不通过 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
 | C1-D-B-REV-01 | 输入校验顺序 | 本地复审通过：先 `runner.run` 后语义上下文；畸形输入统一 `AGENT_INPUT_INVALID` 且 Provider 0 次；25 条纯内存，workflow 1067 / 全量 2293 |
-| C1-D-C | Continuity 候选输入装配 | 实现完成待本地复审：同一 RepeatableRead 事务内校验 Work / Chapter / candidate（`status='candidate'`）+ Story Memory 快照，事务后 `runNovelContinuity(temperature 0)`；12 字段 DTO、Provider 0 次门禁、零写入；20 条真实 PostgreSQL，workflow 1087 / 全量 2313 |
+| C1-D-C | Continuity 候选输入装配 | 首次复审不通过：主链 20 条通过；显式 `maxChapters: null` 被 `??` 当成缺省 50 并实际调用 Agent |
+| C1-D-C-REV-01 | `maxChapters` 运行时校验 | 待执行：仅 `undefined` 使用默认；`null` / 字符串 / `NaN` / `Infinity` / 0 / 负数 / 小数统一 `VALIDATION_FAILED` 且 Provider 0 次 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1723,7 +1725,9 @@ C1-D-B 卡：
 C1-D-B-REV-01 卡：
 `docs/tasks/C1-D-B-REV-01-input-validation-order.md`（本地复审通过）。
 C1-D-C 卡：
-`docs/tasks/C1-D-C-continuity-candidate-service.md`（Trae 实现完成，待本地复审）。
+`docs/tasks/C1-D-C-continuity-candidate-service.md`（首次复审不通过）。
+C1-D-C-REV-01 卡：
+`docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md`（待执行）。
 
 当前下一步：
 
@@ -2088,6 +2092,13 @@ C1-D-C 卡：
   24 / 33 / 35 / 101 与 lint / typecheck / format / build 全 0；三项灵敏度
   分别命中第 12 / 第 14 / 第 1+2+19 条，恢复后三文件 64/64。下一步只做
   C1-D 收尾评估，不接 Coordinator / Runtime / ToolWorkflow / API / UI；
+- `C1-D-C` 首次复审不通过：Continuity Agent 25、Story Memory 19、Service 20
+  共 64 条定向测试通过，合法候选、同事务装配、12 字段 DTO、身份门禁、
+  Provider 0 次与零写入主链成立；但服务用
+  `input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS`，显式 `null`
+  被错误当成缺省 50，实测成功调用 Agent。卡面要求所有非安全正整数统一
+  `VALIDATION_FAILED`。下一步 C1-D-C-REV-01 只修 `undefined` 与非法值分流，
+  并补非数字 / `NaN` / `Infinity` / 0 / 负数 / 小数回归；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 
@@ -3025,6 +3036,10 @@ canonical dirty 与 revision request 接线成立，错误不含作者原文。�
      `null` 或畸形嵌套字段必须统一 `AGENT_INPUT_INVALID` 且 Provider 0 次，
      不得在 Runner 之前因直接解引用而抛 TypeError。REV-01 已修复并独立复审
      25/25 通过，风险关闭。~~
+107. （C1-D-C-REV-01）Continuity 候选服务必须把“参数缺省”和“显式非法值”
+     分开：只有 `undefined` 使用默认 50；`null`、字符串、`NaN`、`Infinity`、
+     0、负数、小数都必须 `VALIDATION_FAILED` 且 Provider 0 次，不能经 `??`
+     被当成缺省。
 
 ---
 
@@ -3398,6 +3413,9 @@ D-113 C1-D-C 先建立 Continuity 候选只读输入装配与纯调用：只接�
       快照内读取候选正文与 Story Memory；Provider 调用在只读事务之后，
       不持久化问题、不写 task_contexts / audit / Story Bible，不接 Runtime /
       ToolWorkflow / API / UI。
+D-114 Continuity 服务的可选 `maxChapters` 只有 `undefined` 表示缺省；
+      显式 `null` 与所有非安全正整数都是非法运行时输入，必须交给 Story
+      Memory 校验并稳定 `VALIDATION_FAILED`，不得被空值合并运算符吞掉。
 ```
 
 ---

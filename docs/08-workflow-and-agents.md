@@ -5882,7 +5882,7 @@ scene / foreshadowing / question`。
   Librarian 与写回、自动改写与处置、API / UI / 新浏览器 E2E、RAG / 图谱、
   migration。
 
-**C1-D-C Continuity 候选输入装配与纯调用（Trae 实现完成，待本地复审）**
+**C1-D-C Continuity 候选输入装配与纯调用（首次复审不通过；REV-01 待执行）**
 
 - 入口：`packages/workflow/src/novel/continuity-service.ts` →
   `reviewNovelChapterCandidateContinuity(db, input)`；`input` 为
@@ -5937,3 +5937,13 @@ scene / foreshadowing / question`。
 - 未做：问题结果持久化 / Runtime 工具 / allowedTools、自动采纳 / 改写 /
   处置、API / UI / 新浏览器 E2E、Coordinator / Worker 接线、RAG / 图谱、
   migration。
+- **首次 Codex 本地复审不通过**：64 条定向测试（Continuity Agent 25 +
+  Story Memory 19 + Continuity Service 20）全部通过，合法候选、同事务装配、
+  12 字段 DTO、跨章节 / 跨作者门禁、Provider error / 语义失败与零写入主链
+  成立；但 `reviewNovelChapterCandidateContinuity` 用
+  `input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS` 处理缺省值，
+  显式 `null` 被错误当成“未提供”，复审实验实际成功调用 Agent 并返回结果。
+  卡面要求所有非安全正整数统一 `VALIDATION_FAILED` 且 Provider 0 次。
+  发 REV-01：只有 `undefined` 使用默认 50；`null`、字符串、`NaN`、
+  `Infinity`、0、负数、小数全部进入 Story Memory 的校验并稳定失败。
+  不改同事务装配、身份门禁、DTO、Agent 或调用边界。

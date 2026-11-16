@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-C",
-  "card": "docs/tasks/C1-D-C-continuity-candidate-service.md",
-  "status": "ready_for_review",
-  "baseCommit": "2054f65",
-  "traeCommit": "814aeb649ab6cc4ff662890ae38a2c2b68ae5eb8",
+  "taskId": "C1-D-C-REV-01",
+  "card": "docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md",
+  "status": "ready_for_trae",
+  "baseCommit": "814aeb6",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-16T12:32:55.0040462+08:00"
+  "updatedAt": "2026-11-16T12:37:15.5618663+08:00"
 }
