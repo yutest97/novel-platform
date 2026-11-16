@@ -1819,3 +1819,34 @@ Worker 模式 / Coordinator / Runtime / ToolWorkflow / 持久化服务 / 新错�
 灵敏度：把分流恢复为 `input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS`
 → 第 22 条 `null` 用例失败（`expected VALIDATION_FAILED, but the call resolved`）；
 恢复正确分流后 23/23。
+
+## 83. C1-D-D-A Continuity 审阅持久化表结构与约束
+
+> 对应 `docs/tasks/C1-D-D-A-continuity-review-persistence-schema.md`。
+> 只新增 migration 与真实 PostgreSQL 约束测试；不加持久化服务、Provider 接线、
+> API / UI / Worker / Coordinator / Runtime / ToolWorkflow，无新错误码。
+
+迁移 `20261116100000_c1d_d_a_continuity_review_persistence` 新增：
+
+- `novel_continuity_review_runs`：一次候选 Continuity 审阅运行；
+- `novel_continuity_review_issues`：结构化问题，append-only；
+- 复合唯一 `story_bibles(id, work_id)`，让 Story Bible 版本同时锁定 Work，
+  不放宽既有约束。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-610 | run 结论自洽与幂等 | `succeeded` ⇔ `passed` / `finished_at` 非空、`error_code` 为空；`passed=true` ⇔ `issue_count=0`，`passed=false` ⇔ 1..20；`running / failed` ⇒ `passed IS NULL` 且 `issue_count=0`；`failed` 必须有 `error_code`；`UNIQUE(candidate_id, input_digest)` 拒绝同输入重复 | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（1–10） |
+| AT-WF-611 | 归属复合外键与 Story Bible 同源 | candidate / chapter / work 不一致被复合外键拒绝；Story Bible 跨 Work、版本不存在被复合外键拒绝；Story Bible author 由既有绑定外键钉死；`source_revisions` 非数组 / 额外键 / 缺键 / 非七类 / 非 UUID / 非正整数 / 类型重复被 INSERT guard 拒绝 | `novel-continuity-review-persistence.test.ts`（11–14） |
+| AT-WF-612 | 受控更新与 append-only | run 归属 / 摘要 / digest / Agent / `created_at` 不可变；仅 `running → succeeded / failed`、`failed → running`；成功后不可改、不可删；issue 只能插入 `succeeded + passed=false` 的 run，`(run_id, ordinal)` 唯一且从 0 连续，severity / category / 长度 / 数组上限与重复被拒，UPDATE / DELETE 一律拒绝 | `novel-continuity-review-persistence.test.ts`（15–23） |
+
+回归数字：新增 23 条真实 PostgreSQL；workflow 1090 → **1113**、
+全量 2316 → **2339**（15 / 10 / 95 / 132 / 1113 / 907 / 67）、九段 E2E
+**261** 回归、空库 **25 / 35 / 39 / 116**（migrations / tables / triggers /
+checks），静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 删除 `novel_continuity_review_runs_candidate_fkey` → 第 11 条失败；
+2. 删除 `novel_continuity_review_issues_insert_guard_trigger` → 第 18 条失败；
+3. 删除 `novel_continuity_review_issues_immutable_trigger` → 第 22 条失败；
+   三项恢复后 23/23。

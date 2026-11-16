@@ -62,6 +62,8 @@
   C1-D-C-REV-01 `maxChapters` 运行时校验本地复审通过
   （workflow 1090 / 全量 2316 / 九段 E2E 261）；
   下一步 C1-D-D-A Continuity 审阅持久化表结构与约束
+  C1-D-D-A 持久化 migration / 约束 Trae 实现完成、待本地复审
+  （workflow 1113 / 全量 2339 / 九段 E2E 261）
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1450,14 +1452,14 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C 均经 REV 本地复审通过，下一步 C1-D-D-A |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C 均经 REV 本地复审通过；C1-D-D-A 实现完成待本地复审 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
 | C1-D-B-REV-01 | 输入校验顺序 | 本地复审通过：先 `runner.run` 后语义上下文；畸形输入统一 `AGENT_INPUT_INVALID` 且 Provider 0 次；25 条纯内存，workflow 1067 / 全量 2293 |
 | C1-D-C | Continuity 候选输入装配 | 首次复审不通过：主链 20 条通过；显式 `maxChapters: null` 被 `??` 当成缺省 50 并实际调用 Agent |
 | C1-D-C-REV-01 | `maxChapters` 运行时校验 | 本地复审通过：仅 `undefined` 使用默认 50；其他非法值统一 `VALIDATION_FAILED` 且 Provider 0 次；23 条真实 PostgreSQL，workflow 1090 / 全量 2316 |
-| C1-D-D-A | Continuity 审阅持久化结构 | 待执行：受控 run + append-only issues、candidate / Story Bible version / source refs digest 约束；不保存正文 / prompt / raw response |
+| C1-D-D-A | Continuity 审阅持久化结构 | 实现完成待本地复审：`novel_continuity_review_runs` + append-only `novel_continuity_review_issues`，同输入幂等、结论自洽 CHECK、复合外键、受控 UPDATE、ordinal 从 0 连续、引用数组 0..20 不重复；23 条真实 PostgreSQL；空库 25 / 35 / 39 / 116；workflow 1113 / 全量 2339 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1732,7 +1734,7 @@ C1-D-C 卡：
 C1-D-C-REV-01 卡：
 `docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md`（本地复审通过）。
 C1-D-D-A 卡：
-`docs/tasks/C1-D-D-A-continuity-review-persistence-schema.md`（待执行）。
+`docs/tasks/C1-D-D-A-continuity-review-persistence-schema.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2116,6 +2118,17 @@ C1-D-D-A 卡：
   `null` 用例失败，还原后 23/23。Codex 独立复验 `null` 稳定
   `VALIDATION_FAILED` 且 Provider 0 次；下一步只做 C1-D-D-A 持久化 migration /
   约束 / 真实 PostgreSQL 测试，不接服务 / Worker / API / UI；
+- `C1-D-D-A` Trae 实现完成、待本地复审：migration
+  `20261116100000_c1d_d_a_continuity_review_persistence` 新增
+  `novel_continuity_review_runs`（同候选 + `input_digest` 幂等、结论自洽 CHECK、
+  Story Bible 版本复合外键、受控 UPDATE、DELETE 拒绝）与
+  `novel_continuity_review_issues`（复合 run 外键、`(run_id, ordinal)` 唯一且
+  从 0 连续、只允许 `succeeded + passed=false`、append-only、引用数组 0..20
+  不重复），并补 `story_bibles(id, work_id)` 唯一索引。新增 23 条真实 PostgreSQL；
+  workflow 1090 → **1113**、全量 2316 → **2339**（15 / 10 / 95 / 132 / 1113 /
+  907 / 67）、九段 E2E **261** 回归、空库 **25 / 35 / 39 / 116** 与静态 /
+  build 全 0。三项灵敏度分别命中第 11 / 18 / 22 条，恢复后 23/23。下一步只做
+  C1-D-D-B 持久化服务，不接 Worker / API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

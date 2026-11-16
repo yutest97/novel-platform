@@ -5985,3 +5985,46 @@ scene / foreshadowing / question`。
   typecheck / build / format / whitespace check，未发现新缺陷。下一步
   C1-D-D-A 只建立 Continuity 审阅持久化表结构与数据库约束，不接服务 /
   Worker / API / UI。
+
+**C1-D-D-A Continuity 审阅持久化表结构与约束（Trae 实现完成，待本地复审）**
+
+- 迁移：`packages/db/prisma/migrations/20261116100000_c1d_d_a_continuity_review_persistence`；
+  不改历史 migration，无服务 / Provider / API / UI / Worker / Coordinator /
+  Runtime / ToolWorkflow，无新错误码。
+- `novel_continuity_review_runs`：一次候选 Continuity 审阅。
+  - 归属三件套 + `story_bible_id / story_bible_version_no`；
+  - `source_revisions` JSONB 只允许七类 `{artifactType, artifactId, revisionNo}`，
+    0..7 项且类型不重复（INSERT guard 校验）；两个 digest 必须是 64 位小写 hex；
+  - Agent 身份固定 `novel.continuity@1.0.0`；
+  - 结论自洽 CHECK：`succeeded` ⇔ `passed` / `finished_at` 非空且 `error_code`
+    为空；`passed=true` ⇔ `issue_count=0`，`passed=false` ⇔ 1..20；
+    `running / failed` ⇒ `passed IS NULL` 且 `issue_count=0`；`failed` 必须有
+    `error_code`；
+  - `UNIQUE(candidate_id, input_digest)`：同输入幂等，失败重试复用同一行；
+  - 复合外键：`(chapter_id, work_id) → chapters`、
+    `(candidate_id, chapter_id, work_id) → chapter_candidates`、
+    `(story_bible_id, work_id) → story_bibles`（迁移补 `story_bibles(id, work_id)`
+    唯一索引）、`(story_bible_id, story_bible_version_no) →
+    story_bible_versions(story_bible_id, version_no)`；
+  - 受控 UPDATE：仅 `running → succeeded / failed`、`failed → running`；
+    归属 / Story Bible 引用 / `source_revisions` 与摘要 / `input_digest` /
+    Agent 身份 / `created_at` 不可变；`succeeded` 是终态，不可再改；DELETE 拒绝。
+- `novel_continuity_review_issues`：结构化问题，append-only。
+  - `(run_id, candidate_id, chapter_id, work_id)` 复合外键绑定到 run；
+  - `UNIQUE(run_id, ordinal)`，ordinal 0..19 且必须等于现有问题数（从 0 连续）；
+  - 只有 `succeeded` 且 `passed=false` 的 run 允许 INSERT；
+  - severity / category 白名单，evidence 1..300、explanation / suggestion 1..500
+    且 `btrim` 后非空；
+  - 三类引用数组各 0..20，组内重复由 INSERT guard 拒绝；
+  - UPDATE / DELETE 一律拒绝；表中没有正文、prompt、原始响应、租约列。
+- 测试：`test/novel-continuity-review-persistence.test.ts` 23 条真实 PostgreSQL
+  （结论自洽 / 幂等 / 复合外键 / Story Bible 同源 / source_revisions 形状 /
+  受控更新 / append-only / ordinal 连续 / 数组边界）。
+- 空库计数：migrations **25**、tables **35**、triggers **39**、CHECK **116**
+  （原 24 / 33 / 35 / 101）。
+- 回归数字：workflow 1090 → **1113**、全量 2316 → **2339**
+  （15 / 10 / 95 / 132 / 1113 / 907 / 67）；静态与 build 全 0。
+- 灵敏度：删 candidate 复合外键 → 第 11 条失败；删 issue INSERT guard →
+  第 18 条失败；删 issue immutable 触发器 → 第 22 条失败；恢复后 23/23。
+- 未做：持久化服务 / Provider 接线 / 自动重试 / 采纳改写、API / UI / Worker /
+  Coordinator / Runtime / ToolWorkflow、Prisma model 与 client、新错误码。

@@ -1225,6 +1225,69 @@ created_at timestamptz not null default clock_timestamp()
 - 读取零写入：不修改 header / version / node / artifact / run，不生成 revision；
 - 不提供 revision POST、decision、diff、撤销 / 恢复、UI 或 client。
 
+### 3.17 novel_continuity_review_runs / novel_continuity_review_issues（C1-D-D-A 实现口径）
+
+> 以迁移 `20261116100000_c1d_d_a_continuity_review_persistence` 为准。
+> 只记录**结构化 Continuity 结论**：不存候选正文全文、prompt、模型原始响应、
+> 密钥或租约；本卡只建表，不接持久化服务 / Provider / API / UI。
+
+**novel_continuity_review_runs**：一次候选 Continuity 审阅运行。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid PK | |
+| work_id / chapter_id / candidate_id | uuid | 归属三件套 |
+| story_bible_id / story_bible_version_no | uuid / int | 本次输入使用的 Story Bible 版本 |
+| source_revisions | jsonb | 七类 `{artifactType, artifactId, revisionNo}` 安全快照，0..7 项且类型不重复 |
+| source_revisions_digest / input_digest | char(64) | 小写 hex；后者用于同输入幂等 |
+| agent_name / agent_version | text | 固定 `novel.continuity` / `1.0.0` |
+| provider / model | text | 本次实际调用的 Provider / 模型 |
+| status | text | `running / succeeded / failed` |
+| passed | boolean nullable | `succeeded` 时为结论；`running / failed` 为 NULL |
+| issue_count | int | 0..20，与 `passed` 自洽 |
+| memory_truncated | boolean | 本次输入是否发生 Story Memory 截断 |
+| error_code | text nullable | `failed` 必填 |
+| created_at / started_at / finished_at | timestamptz | `started_at` 是本次尝试起点，重试时刷新 |
+
+约束：
+
+- `UNIQUE(candidate_id, input_digest)`：同一候选、同一输入的失败重试复用同一行；
+- `UNIQUE(id, candidate_id, chapter_id, work_id)`：让 issue 的 run 外键可以是复合外键；
+- 复合外键：`(chapter_id, work_id) → chapters(id, work_id)`、
+  `(candidate_id, chapter_id, work_id) → chapter_candidates`、
+  `(story_bible_id, work_id) → story_bibles(id, work_id)`（本迁移补 `(id, work_id)` 唯一索引）、
+  `(story_bible_id, story_bible_version_no) → story_bible_versions(story_bible_id, version_no)`；
+  Story Bible 的 author 同源由既有 `story_bibles → novel_run_work_bindings` 外键钉死，
+  INSERT guard 再做一次防御校验；
+- `CHECK` 结论自洽：`succeeded` ⇔ `passed` 与 `finished_at` 非空、`error_code` 为空；
+  `passed=true` ⇔ `issue_count=0`，`passed=false` ⇔ `issue_count` 1..20；
+  `running / failed` ⇒ `passed IS NULL` 且 `issue_count=0`；`failed` 必须有 `error_code`；
+- 只允许受控更新（`running → succeeded / failed`、`failed → running`）；
+  归属 / Story Bible 引用 / `source_revisions` 与摘要 / `input_digest` / Agent 身份 /
+  `created_at` 不可变；`succeeded` 是终态，成功后不可改、不可删；
+- 不保存正文、prompt、原始响应或租约。
+
+**novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid PK | |
+| run_id / work_id / chapter_id / candidate_id | uuid | 复合外键绑定到 run，四者必须一致 |
+| ordinal | int | 0..19，从 0 连续 |
+| severity | text | `high / medium / low` |
+| category | text | `realm / power / resource / item / knowledge / timeline / foreshadow` |
+| evidence | text | 候选原文证据，1..300，`btrim` 后非空 |
+| explanation | text | 冲突说明，1..500，`btrim` 后非空 |
+| suggestion | text | 修改方向，1..500，`btrim` 后非空 |
+| related_fact_ids | uuid[] | 0..20 且组内不重复 |
+| related_node_keys | text[] | 0..20 且组内不重复 |
+| related_chapter_nos | int[] | 0..20 且组内不重复 |
+| created_at | timestamptz | |
+
+约束：`UNIQUE(run_id, ordinal)`；只有 `succeeded` 且 `passed=false` 的 run 允许 INSERT，
+且 ordinal 必须等于现有问题数（从 0 连续）；`UPDATE / DELETE` 一律由触发器拒绝。
+run 进入 `succeeded` 终态后不能再追加问题，避免 `issue_count` 与真实问题数失配。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）
