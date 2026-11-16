@@ -5881,3 +5881,59 @@ scene / foreshadowing / question`。
 - 未做：Continuity DB 输入装配 / 结果持久化 / Runtime 工具 / allowedTools、
   Librarian 与写回、自动改写与处置、API / UI / 新浏览器 E2E、RAG / 图谱、
   migration。
+
+**C1-D-C Continuity 候选输入装配与纯调用（Trae 实现完成，待本地复审）**
+
+- 入口：`packages/workflow/src/novel/continuity-service.ts` →
+  `reviewNovelChapterCandidateContinuity(db, input)`；`input` 为
+  `authorId / workId / chapterId / candidateId / maxChapters? / provider`，
+  `authorId` 只能来自会话。默认 `DEFAULT_CONTINUITY_MAX_CHAPTERS = 50`，
+  非安全正整数由快照服务抛 `VALIDATION_FAILED`，超过上限由快照服务 clamp。
+- 同事务装配：`db.$transaction(..., { isolationLevel: 'RepeatableRead' })`
+  内按顺序完成
+  1. `work.findFirst({ id: workId, authorId })`；
+  2. `chapter.findFirst({ id: chapterId, workId })`；
+  3. `chapterCandidate.findFirst({ id: candidateId, workId, chapterId,
+     status: 'candidate' })`，候选正文只作为本次 `draft`；
+  4. 复用同事务的 `buildStoryMemorySnapshotInTransaction(tx, { authorId,
+     workId, maxChapters })`：当前 Story Bible 版本 + 七类 approved current
+     refs + 章节摘要 + accepted facts，禁止先读候选再另开事务读记忆；
+  5. 组装现有严格 `NovelContinuityInput`（顶层恰好
+     `chapter / draft / storyMemory`）。
+- 快照重构：`story-memory-snapshot.ts` 公开入口改为
+  `buildStoryMemorySnapshot(db, input)` 包一层 `RepeatableRead` 事务后委托
+  `buildStoryMemorySnapshotInTransaction(tx, input)`；公开行为、8 字段 DTO、
+  错误码与 19 条既有测试全部不变，新函数只从模块导出、不进
+  `src/index.ts`。
+- 调用边界：只读事务提交后才执行
+  `runNovelContinuity(new AgentRunner(provider), input, { temperature: 0 })`；
+  Schema / evidence / 引用 / truncated 语义仍由 Agent 层校验。Provider error、
+  `AGENT_INPUT_INVALID`、`AGENT_OUTPUT_INVALID` 原样传播；不自动采纳 / 改写 /
+  重试 / 取消，不写数据库、审计、`task_contexts`、`llm_call_logs`。
+- 返回 12 字段白名单 DTO：`workId / chapterId / candidateId / chapterNo /
+  storyBibleId / storyBibleVersionNo / passed / memoryTruncated / issues /
+  provider / model / usage`；不含候选正文全文、prompt、原始响应、Key /
+  Cookie、租约、任务行。
+- 错误语义（全部门禁在 Provider 之前）：
+  - 畸形 / 跨作者 Work、无 Story Bible → `NOVEL_STORY_BIBLE_NOT_FOUND`；
+  - Chapter 不属于 Work、Candidate 不属于 Work + Chapter、随机 id、
+    已 adopted 候选 → `CHAPTER_CANDIDATE_NOT_FOUND`（404）；
+  - Story Bible / source refs / nodes 损坏 → `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`；
+  - `maxChapters` 非法 → `VALIDATION_FAILED`。
+- 测试：`test/novel-continuity-service.test.ts` 20 条真实 PostgreSQL——
+  白名单与快照投影、draft 只来自候选、引用取快照首项、`maxChapters`
+  缺省 / 过小 / 0、跨作者、畸形 work / author / chapter / candidate id、
+  Work 不存在、无 Story Bible、Chapter 不属于 Work、Candidate 属于另一章、
+  随机 candidate、adopted 候选、currentVersion 漂移、source refs 类型漂移、
+  Provider error 原样传播且 1 次、伪造 evidence → `AGENT_OUTPUT_INVALID`
+  且 1 次、200000 字上界成功、成功与失败零写入。零写入比较
+  Story Bible 三表、chapter_candidates（含正文）、`task_contexts`、
+  `audit_logs`、`llm_call_logs` 前后计数与行快照。
+- 回归数字：workflow 1067 → **1087**、全量 2293 → **2313**
+  （15 / 10 / 95 / 132 / 1087 / 907 / 67）；静态与 build 全 0。
+- 灵敏度：① Candidate 查询去掉 `chapterId` → 第 12 条失败；② 状态过滤接受
+  adopted → 第 14 条失败；③ DTO 临时加入候选正文 → 第 1 / 2 / 19 条失败；
+  三项还原后三文件 64/64。
+- 未做：问题结果持久化 / Runtime 工具 / allowedTools、自动采纳 / 改写 /
+  处置、API / UI / 新浏览器 E2E、Coordinator / Worker 接线、RAG / 图谱、
+  migration。

@@ -147,160 +147,171 @@ export async function buildStoryMemorySnapshot(
   db: PrismaClient,
   input: BuildStoryMemorySnapshotInput,
 ): Promise<StoryMemorySnapshot> {
+  return db.$transaction((tx) => buildStoryMemorySnapshotInTransaction(tx, input), {
+    isolationLevel: 'RepeatableRead',
+  });
+}
+
+/**
+ * 在调用方已开启的 RepeatableRead 事务内构建快照。
+ *
+ * Continuity 服务用它复用同一份快照，避免「先读候选、再另开事务读记忆」。
+ * 输入在这里重新规范化（UUID 小写 + `maxChapters` 校验 / clamp），因此
+ * 单独调用也会得到与公开入口完全一致的错误码与截断语义。
+ */
+export async function buildStoryMemorySnapshotInTransaction(
+  tx: Prisma.TransactionClient,
+  input: BuildStoryMemorySnapshotInput,
+): Promise<StoryMemorySnapshot> {
   const workId = normalizeSnapshotId(input.workId);
   const authorId = normalizeSnapshotId(input.authorId);
   const maxChapters = normalizeMaxChapters(input.maxChapters);
 
-  return db.$transaction(
-    async (tx) => {
-      const work = await tx.work.findFirst({
-        where: { id: workId, authorId },
-        select: { id: true },
-      });
-      if (work === null) {
-        throw storyBibleNotFound();
-      }
+  const work = await tx.work.findFirst({
+    where: { id: workId, authorId },
+    select: { id: true },
+  });
+  if (work === null) {
+    throw storyBibleNotFound();
+  }
 
-      const header = await tx.storyBible.findUnique({
-        where: { workId },
-        select: {
-          id: true,
-          authorId: true,
-          workId: true,
-          bindingId: true,
-          currentVersion: true,
-        },
-      });
-      if (header === null || header.authorId !== authorId || header.workId !== workId) {
-        throw storyBibleNotFound();
-      }
-
-      const version = await tx.storyBibleVersion.findUnique({
-        where: {
-          storyBibleId_versionNo: {
-            storyBibleId: header.id,
-            versionNo: header.currentVersion,
-          },
-        },
-        select: {
-          versionNo: true,
-          conceptArtifactId: true,
-          conceptRevisionNo: true,
-          worldArtifactId: true,
-          worldRevisionNo: true,
-          charactersArtifactId: true,
-          charactersRevisionNo: true,
-          plotArtifactId: true,
-          plotRevisionNo: true,
-          masterOutlineArtifactId: true,
-          masterOutlineRevisionNo: true,
-          volumeOutlineArtifactId: true,
-          volumeOutlineRevisionNo: true,
-          chapterOutlineArtifactId: true,
-          chapterOutlineRevisionNo: true,
-        },
-      });
-      if (version === null) {
-        throw dependencyInvalid();
-      }
-
-      // current_version 必须是该 Story Bible 的最新版本；不回退旧版本。
-      const latest = await tx.storyBibleVersion.aggregate({
-        where: { storyBibleId: header.id },
-        _max: { versionNo: true },
-      });
-      if (latest._max.versionNo === null || latest._max.versionNo !== header.currentVersion) {
-        throw dependencyInvalid();
-      }
-
-      const binding = await tx.novelRunWorkBinding.findUnique({
-        where: { id: header.bindingId },
-        select: { id: true, runId: true, authorId: true, workId: true },
-      });
-      if (binding === null || binding.authorId !== authorId || binding.workId !== workId) {
-        throw dependencyInvalid();
-      }
-
-      const sourceRevisions = await loadSourceRevisions(tx, {
-        authorId,
-        runId: binding.runId,
-        version,
-      });
-
-      const nodeRows = await tx.storyBibleNode.findMany({
-        where: { storyBibleId: header.id, versionNo: header.currentVersion },
-        select: {
-          nodeType: true,
-          nodeKey: true,
-          parentKey: true,
-          ordinal: true,
-          title: true,
-          body: true,
-          metadata: true,
-        },
-        orderBy: [{ nodeType: 'asc' }, { ordinal: 'asc' }, { nodeKey: 'asc' }],
-      });
-      if (nodeRows.length === 0) {
-        throw dependencyInvalid();
-      }
-
-      // 摘要与 facts 是两个独立子集，共用 eligible finalized 的前若干章。
-      const eligibleTotal = await countEligibleChapters(tx, { workId });
-      const chapterRows = await loadFinalizedChapters(tx, { workId, maxChapters });
-      const chapters: StoryMemorySnapshotChapter[] = chapterRows.map((row) => ({
-        chapterId: row.chapter_id,
-        chapterNo: row.chapter_no,
-        title: row.title,
-        versionId: row.version_id,
-        versionNo: row.version_no,
-        summaryId: row.summary_id,
-        summary: row.summary,
-        summaryCreatedAt: row.summary_created_at.toISOString(),
-      }));
-
-      const factRows = await loadAcceptedFacts(tx, { workId, maxChapters });
-      const factTotal = factRows.length === 0 ? 0 : Number(factRows[0]?.total ?? 0n);
-      const acceptedFacts: StoryMemorySnapshotFact[] = factRows.map((row) => {
-        const payload = (row.payload ?? {}) as Record<string, unknown>;
-        return {
-          candidateId: row.candidate_id,
-          chapterId: row.chapter_id,
-          chapterNo: row.chapter_no,
-          factType: row.fact_type,
-          summary: asString(payload['summary']),
-          reason: asString(payload['reason']),
-          subjectId: asNullableString(payload['subjectId']),
-          objectId: asNullableString(payload['objectId']),
-          name: asNullableString(payload['name']),
-          threadStatus: asNullableString(payload['threadStatus']),
-          sourceVersionId: row.source_version_id,
-          sourceVersionNo: row.version_no,
-          createdAt: row.created_at.toISOString(),
-        };
-      });
-
-      return {
-        workId,
-        storyBibleId: header.id,
-        storyBibleVersionNo: header.currentVersion,
-        storyBibleNodes: nodeRows.map((row) => ({
-          nodeType: toNodeType(row.nodeType),
-          nodeKey: row.nodeKey,
-          parentKey: row.parentKey,
-          ordinal: row.ordinal,
-          title: row.title,
-          body: row.body,
-          metadata: toMetadata(row.metadata),
-        })),
-        sourceRevisions,
-        finalizedChapters: chapters,
-        acceptedFacts,
-        truncated:
-          eligibleTotal > Math.min(eligibleTotal, maxChapters) || factTotal > acceptedFacts.length,
-      };
+  const header = await tx.storyBible.findUnique({
+    where: { workId },
+    select: {
+      id: true,
+      authorId: true,
+      workId: true,
+      bindingId: true,
+      currentVersion: true,
     },
-    { isolationLevel: 'RepeatableRead' },
-  );
+  });
+  if (header === null || header.authorId !== authorId || header.workId !== workId) {
+    throw storyBibleNotFound();
+  }
+
+  const version = await tx.storyBibleVersion.findUnique({
+    where: {
+      storyBibleId_versionNo: {
+        storyBibleId: header.id,
+        versionNo: header.currentVersion,
+      },
+    },
+    select: {
+      versionNo: true,
+      conceptArtifactId: true,
+      conceptRevisionNo: true,
+      worldArtifactId: true,
+      worldRevisionNo: true,
+      charactersArtifactId: true,
+      charactersRevisionNo: true,
+      plotArtifactId: true,
+      plotRevisionNo: true,
+      masterOutlineArtifactId: true,
+      masterOutlineRevisionNo: true,
+      volumeOutlineArtifactId: true,
+      volumeOutlineRevisionNo: true,
+      chapterOutlineArtifactId: true,
+      chapterOutlineRevisionNo: true,
+    },
+  });
+  if (version === null) {
+    throw dependencyInvalid();
+  }
+
+  // current_version 必须是该 Story Bible 的最新版本；不回退旧版本。
+  const latest = await tx.storyBibleVersion.aggregate({
+    where: { storyBibleId: header.id },
+    _max: { versionNo: true },
+  });
+  if (latest._max.versionNo === null || latest._max.versionNo !== header.currentVersion) {
+    throw dependencyInvalid();
+  }
+
+  const binding = await tx.novelRunWorkBinding.findUnique({
+    where: { id: header.bindingId },
+    select: { id: true, runId: true, authorId: true, workId: true },
+  });
+  if (binding === null || binding.authorId !== authorId || binding.workId !== workId) {
+    throw dependencyInvalid();
+  }
+
+  const sourceRevisions = await loadSourceRevisions(tx, {
+    authorId,
+    runId: binding.runId,
+    version,
+  });
+
+  const nodeRows = await tx.storyBibleNode.findMany({
+    where: { storyBibleId: header.id, versionNo: header.currentVersion },
+    select: {
+      nodeType: true,
+      nodeKey: true,
+      parentKey: true,
+      ordinal: true,
+      title: true,
+      body: true,
+      metadata: true,
+    },
+    orderBy: [{ nodeType: 'asc' }, { ordinal: 'asc' }, { nodeKey: 'asc' }],
+  });
+  if (nodeRows.length === 0) {
+    throw dependencyInvalid();
+  }
+
+  // 摘要与 facts 是两个独立子集，共用 eligible finalized 的前若干章。
+  const eligibleTotal = await countEligibleChapters(tx, { workId });
+  const chapterRows = await loadFinalizedChapters(tx, { workId, maxChapters });
+  const chapters: StoryMemorySnapshotChapter[] = chapterRows.map((row) => ({
+    chapterId: row.chapter_id,
+    chapterNo: row.chapter_no,
+    title: row.title,
+    versionId: row.version_id,
+    versionNo: row.version_no,
+    summaryId: row.summary_id,
+    summary: row.summary,
+    summaryCreatedAt: row.summary_created_at.toISOString(),
+  }));
+
+  const factRows = await loadAcceptedFacts(tx, { workId, maxChapters });
+  const factTotal = factRows.length === 0 ? 0 : Number(factRows[0]?.total ?? 0n);
+  const acceptedFacts: StoryMemorySnapshotFact[] = factRows.map((row) => {
+    const payload = (row.payload ?? {}) as Record<string, unknown>;
+    return {
+      candidateId: row.candidate_id,
+      chapterId: row.chapter_id,
+      chapterNo: row.chapter_no,
+      factType: row.fact_type,
+      summary: asString(payload['summary']),
+      reason: asString(payload['reason']),
+      subjectId: asNullableString(payload['subjectId']),
+      objectId: asNullableString(payload['objectId']),
+      name: asNullableString(payload['name']),
+      threadStatus: asNullableString(payload['threadStatus']),
+      sourceVersionId: row.source_version_id,
+      sourceVersionNo: row.version_no,
+      createdAt: row.created_at.toISOString(),
+    };
+  });
+
+  return {
+    workId,
+    storyBibleId: header.id,
+    storyBibleVersionNo: header.currentVersion,
+    storyBibleNodes: nodeRows.map((row) => ({
+      nodeType: toNodeType(row.nodeType),
+      nodeKey: row.nodeKey,
+      parentKey: row.parentKey,
+      ordinal: row.ordinal,
+      title: row.title,
+      body: row.body,
+      metadata: toMetadata(row.metadata),
+    })),
+    sourceRevisions,
+    finalizedChapters: chapters,
+    acceptedFacts,
+    truncated:
+      eligibleTotal > Math.min(eligibleTotal, maxChapters) || factTotal > acceptedFacts.length,
+  };
 }
 
 interface VersionSourceRow {

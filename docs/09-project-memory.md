@@ -57,7 +57,8 @@
   （workflow 1065 / 全量 2291 / 九段 E2E 261）；
   C1-D-B-REV-01 输入校验顺序本地复审通过
   （workflow 1067 / 全量 2293 / 九段 E2E 261）；
-  下一步 C1-D-C Continuity 候选只读输入装配与纯调用服务
+  C1-D-C Continuity 候选只读输入装配与纯调用 Trae 实现完成、待本地复审
+  （workflow 1087 / 全量 2313 / 九段 E2E 261）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1446,12 +1447,12 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / C1-D-B 经 REV-01 本地复审通过，下一步 C1-D-C |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / C1-D-B 经 REV-01 本地复审通过；C1-D-C 实现完成待本地复审 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
 | C1-D-B-REV-01 | 输入校验顺序 | 本地复审通过：先 `runner.run` 后语义上下文；畸形输入统一 `AGENT_INPUT_INVALID` 且 Provider 0 次；25 条纯内存，workflow 1067 / 全量 2293 |
-| C1-D-C | Continuity 候选输入装配 | 待执行：同一 Work / Chapter 的 candidate 正文 + 同一 RepeatableRead Story Memory 快照 → `runNovelContinuity` 安全结果；不持久化、不接 Runtime / API / UI |
+| C1-D-C | Continuity 候选输入装配 | 实现完成待本地复审：同一 RepeatableRead 事务内校验 Work / Chapter / candidate（`status='candidate'`）+ Story Memory 快照，事务后 `runNovelContinuity(temperature 0)`；12 字段 DTO、Provider 0 次门禁、零写入；20 条真实 PostgreSQL，workflow 1087 / 全量 2313 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1722,7 +1723,7 @@ C1-D-B 卡：
 C1-D-B-REV-01 卡：
 `docs/tasks/C1-D-B-REV-01-input-validation-order.md`（本地复审通过）。
 C1-D-C 卡：
-`docs/tasks/C1-D-C-continuity-candidate-service.md`（待执行）。
+`docs/tasks/C1-D-C-continuity-candidate-service.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2073,6 +2074,20 @@ C1-D-C 卡：
   全 0；灵敏度：把上下文构造挪回 `runner.run` 之前 → 第 24 条退回 TypeError，
   恢复后 25/25。Codex 独立复跑无新缺陷；下一步只做 C1-D-C Continuity 候选
   只读输入装配与纯调用服务，不持久化问题、不接 Runtime / ToolWorkflow / API / UI；
+- `C1-D-C` Trae 实现完成、待本地复审：新增
+  `reviewNovelChapterCandidateContinuity`，在同一个 `RepeatableRead` 事务内
+  依次校验 Work 属 author、Chapter 属 Work、Candidate 同属 Work + Chapter 且
+  `status='candidate'`，并复用抽出的
+  `buildStoryMemorySnapshotInTransaction` 组装严格 `NovelContinuityInput`；
+  事务提交后才 `runNovelContinuity(new AgentRunner(provider), input,
+  { temperature: 0 })`。返回 12 字段白名单 DTO；候选正文只作为 `draft`，
+  不持久化问题、不写 `task_contexts` / audit / Story Bible / `llm_call_logs`。
+  `buildStoryMemorySnapshot` 公开入口行为、错误码与 19 条既有测试不变。
+  20 条真实 PostgreSQL；workflow 1067 → **1087**、全量 2293 → **2313**
+  （15 / 10 / 95 / 132 / 1087 / 907 / 67）、九段 E2E **261** 回归、空库
+  24 / 33 / 35 / 101 与 lint / typecheck / format / build 全 0；三项灵敏度
+  分别命中第 12 / 第 14 / 第 1+2+19 条，恢复后三文件 64/64。下一步只做
+  C1-D 收尾评估，不接 Coordinator / Runtime / ToolWorkflow / API / UI；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

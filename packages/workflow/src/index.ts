@@ -947,3 +947,10 @@ export {
   pickContinuityMockEvidence,
   type NovelContinuityMockOptions,
 } from './novel/continuity-mock.js';
+
+export {
+  DEFAULT_CONTINUITY_MAX_CHAPTERS,
+  reviewNovelChapterCandidateContinuity,
+  type NovelChapterCandidateContinuityReview,
+  type ReviewNovelChapterCandidateContinuityInput,
+} from './novel/continuity-service.js';
