@@ -1979,3 +1979,24 @@ workflow 1136 → **1149**、全量 2362 → **2375**（15 / 10 / 95 / 132 / 114
 2. 删除 `lock_presence_check` → 第 30 条缺锁用例失败；
 3. 删除 `lock_absent_check` → 第 35 条终态带锁用例失败；
    三项恢复后 41/41。
+
+### 86a. C1-D-D-C-A-REV-01 新 run 首尝试强制
+
+> 复审事实：`DEFAULT 1` 只是默认值，直接 SQL 新建 running / succeeded / failed
+> run 并显式写 `attempt_no=2` 均成功，可绕过“新 run 从第 1 次尝试开始”。
+
+修复：在 `novel_continuity_review_runs_insert_guard` 最前面增加
+`IF NEW.attempt_no <> 1 THEN RAISE EXCEPTION '新 continuity review run 的
+attempt_no 必须为 1'`；省略列仍走 `DEFAULT 1`；不改 CHECK、token 轮换、
+lease guard、终态清锁、exact-count / append-only，不新增 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-634 | 新 run 首尝试强制 | 省略 `attempt_no` → 默认 1；显式 1 → 成功；2 / 0 / -1 → INSERT guard 拒绝且 0 行；succeeded / failed 伪造 2 被拒且原 failed 行不变；错误信息不回显 Work / candidate / digest；`failed(1) → running(2)` 仍成功（既有第 38 条） | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（42–45，38） |
+
+回归数字：persistence 41 → **45**（新增 4 条真实 PostgreSQL）；workflow
+1149 → **1153**、全量 2375 → **2379**（15 / 10 / 95 / 132 / 1153 / 907 / 67）、
+九段 E2E **261** 回归、空库 **25 / 35 / 40 / 121** 不变；静态与 build 全 0。
+
+灵敏度（执行后还原）：临时把 INSERT `attempt_no=1` 判断改成 `IF false` →
+第 44 条 `attempt_no=2` 绕过用例失败；恢复后 45/45。

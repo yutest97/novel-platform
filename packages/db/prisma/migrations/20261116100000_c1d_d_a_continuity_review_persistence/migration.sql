@@ -326,6 +326,13 @@ DECLARE
   rev JSONB;
   seen TEXT[] := ARRAY[]::TEXT[];
 BEGIN
+  -- C1-D-D-C-A-REV-01：新 run 必须从第 1 次尝试开始；
+  -- 默认值是便利，不是约束 —— 只有 failed → running 才能递增。
+  IF NEW."attempt_no" <> 1 THEN
+    RAISE EXCEPTION '新 continuity review run 的 attempt_no 必须为 1'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1
       FROM "story_bibles" sb

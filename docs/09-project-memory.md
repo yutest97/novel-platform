@@ -69,7 +69,9 @@
   （workflow 1136 / 全量 2362 / 九段 E2E 261）
   C1-D-D-C-A Continuity run 生命周期结构首次复审不通过
   （workflow 1149 / 全量 2375 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-C-A-REV-01 首次 attempt 强制
+  C1-D-D-C-A-REV-01 新 run 首尝试强制实现完成、待本地复审
+  （workflow 1153 / 全量 2379 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-C-A-REV-01 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1469,7 +1471,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-A-REV-01 | issue 数量一致性 | 本地复审通过：即时 guard + deferred exact-count；28 条真实 PostgreSQL，workflow 1118 / 全量 2344 |
 | C1-D-D-B | Continuity 成功结果持久化 | 本地复审通过：复用只读装配 + Agent，单事务原子写入 succeeded run 与完整 issues；同输入幂等、失败零写入；18 条真实 PostgreSQL，workflow 1136 / 全量 2362 |
 | C1-D-D-C-A | Continuity 生命周期结构 | 首次复审不通过：INSERT 可显式写 `attempt_no=2`；验收编号复用 AT-WF-622 |
-| C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 待执行：所有 INSERT 仅允许 attempt_no=1；后续递增只能经 failed→running；修正验收编号 |
+| C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 实现完成、待本地复审：INSERT guard 强制 attempt_no=1，默认 1 保留；新增 4 条真实 PostgreSQL；workflow 1153 / 全量 2379 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1752,7 +1754,7 @@ C1-D-D-B 卡：
 C1-D-D-C-A 卡：
 `docs/tasks/C1-D-D-C-A-continuity-review-lifecycle-schema.md`（首次复审不通过）。
 C1-D-D-C-A-REV-01 卡：
-`docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md`（待执行）。
+`docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md`（实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2199,6 +2201,19 @@ C1-D-D-C-A-REV-01 卡：
   三项灵敏度分别命中第 39 / 30 / 35 条，恢复后 41/41。复审实验新建
   running + `attempt_no=2` 被接受；下一步 C1-D-D-C-A-REV-01 强制所有 INSERT
   attempt_no=1，并修正重复验收编号；
+- `C1-D-D-C-A-REV-01` 实现完成、待本地复审：在
+  `novel_continuity_review_runs_insert_guard` 的 `BEGIN` 最前面加
+  `IF NEW.attempt_no <> 1` 拒绝，running / succeeded / failed 三类新建 run
+  都只能从 attempt 1 开始；省略列仍走 `DEFAULT 1`，显式 1 通过，0 / 2 / 负数
+  被拒。`attempt_no >= 1` CHECK、token 默认与轮换、`failed→running` 精确 +1、
+  lease 续租 / 过期、终态清锁、状态白名单、succeeded 终态、exact-count /
+  append-only 全部未动，无新 migration。persistence 41 → **45** 条真实
+  PostgreSQL（裸 INSERT 验证默认 1；显式 1；2/0/-1 拒绝且 0 行、错误不回显
+  Work / candidate / digest；succeeded/failed 伪造被拒且原 failed 行不变）；
+  workflow 1149 → **1153**、全量 2375 → **2379**（15 / 10 / 95 / 132 / 1153 /
+  907 / 67）、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 / build
+  全 0。一项灵敏度命中第 44 条，恢复后 45/45。下一步只做
+  C1-D-D-C-A-REV-01 本地复审；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3540,7 +3555,8 @@ D-118 C1-D-D-C-A 只扩展 Continuity run 的 attempt / worker / lease /
       提供基础；不接 claim 服务 / Worker / API / UI。
 D-119 Continuity review run 的新建行必须显式满足 `attempt_no=1`；`DEFAULT 1`
       不能替代 INSERT 约束。只有 failed→running 可以递增到 N+1，所有
-      running / succeeded / failed 初始 INSERT 传入非 1 都必须拒绝。
+      running / succeeded / failed 初始 INSERT 传入非 1 都必须由 INSERT guard
+      拒绝；`attempt_no >= 1` CHECK 只作兜底。
 ```
 
 ---

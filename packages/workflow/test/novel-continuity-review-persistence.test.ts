@@ -950,9 +950,11 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A + REV-01）', () => {
     ).rejects.toThrow(/check constraint/i);
   });
 
-  it('34. attempt_no=0 被拒绝', async () => {
+  it('34. attempt_no=0 被拒绝（INSERT guard 优先，CHECK 仍保留兜底）', async () => {
     const fixture = await seedCandidate();
-    await expect(insertRun(db, fixture, { attemptNo: 0 })).rejects.toThrow(/check constraint/i);
+    await expect(insertRun(db, fixture, { attemptNo: 0 })).rejects.toThrow(
+      /attempt_no 必须为 1|check constraint/i,
+    );
   });
 
   it('35. succeeded / failed 带锁字段被拒绝', async () => {
@@ -1183,5 +1185,89 @@ describe('novel_continuity_review_runs / issues（C1-D-D-A + REV-01）', () => {
         runId,
       ),
     ).rejects.toThrow(/不可删除/);
+  });
+
+  it('42. 省略 attempt_no 的新 running run 使用数据库默认值 1', async () => {
+    const fixture = await seedCandidate();
+    const id = randomUUID();
+    await db.$executeRawUnsafe(
+      `INSERT INTO "novel_continuity_review_runs"
+         ("id", "work_id", "chapter_id", "candidate_id", "story_bible_id",
+          "story_bible_version_no", "source_revisions", "source_revisions_digest",
+          "input_digest", "agent_name", "agent_version", "provider", "model",
+          "status", "passed", "issue_count", "memory_truncated", "error_code",
+          "created_at", "started_at", "finished_at",
+          "locked_by", "lease_until", "heartbeat_at")
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 1, $6::jsonb, $7, $8,
+               'novel.continuity', '1.0.0', 'mock', 'mock-model',
+               'running', NULL, 0, false, NULL,
+               clock_timestamp(), clock_timestamp() - interval '60 seconds', NULL,
+               'worker-default', clock_timestamp() + interval '5 minutes',
+               clock_timestamp() - interval '10 seconds')`,
+      id,
+      fixture.chain.workId,
+      fixture.chapterId,
+      fixture.candidateId,
+      fixture.chain.storyBibleId,
+      JSON.stringify(sourceRevisions()),
+      digest('a'),
+      digest('b'),
+    );
+
+    const row = await readRun(id);
+    expect(row).toMatchObject({ status: 'running', attemptNo: 1, lockedBy: 'worker-default' });
+  });
+
+  it('43. 显式 attempt_no=1 的新 run 可以写入', async () => {
+    const fixture = await seedCandidate();
+    const id = await insertRun(db, fixture, { attemptNo: 1 });
+    expect((await readRun(id)).attemptNo).toBe(1);
+  });
+
+  it('44. 新建 run 的 attempt_no 非 1 被 INSERT guard 拒绝且零写入', async () => {
+    const fixture = await seedCandidate();
+    for (const attemptNo of [2, 0, -1]) {
+      const error = await insertRun(db, fixture, {
+        attemptNo,
+        inputDigest: digest(String(attemptNo + 3)),
+      }).catch((caught: unknown) => caught);
+      const message = (error as Error).message;
+      expect(message).toMatch(/attempt_no 必须为 1/);
+      expect(message).not.toContain(fixture.chain.workId);
+      expect(message).not.toContain(fixture.candidateId);
+      expect(message).not.toContain(digest('a'));
+    }
+    expect(await countRuns(fixture)).toBe(0);
+  });
+
+  it('45. 新建 succeeded / failed 也不能伪造 attempt_no=2，原 failed 行不变', async () => {
+    const fixture = await seedCandidate();
+
+    const succeededError = await insertRun(db, fixture, {
+      status: 'succeeded',
+      attemptNo: 2,
+    }).catch((caught: unknown) => caught);
+    expect((succeededError as Error).message).toMatch(/attempt_no 必须为 1/);
+
+    const failedId = await insertRun(db, fixture, { status: 'failed', inputDigest: digest('c') });
+    const before = await readRun(failedId);
+    expect(before).toMatchObject({ status: 'failed', attemptNo: 1 });
+
+    const failedError = await insertRun(db, fixture, {
+      status: 'failed',
+      attemptNo: 2,
+      inputDigest: digest('d'),
+    }).catch((caught: unknown) => caught);
+    expect((failedError as Error).message).toMatch(/attempt_no 必须为 1/);
+
+    const collisionError = await insertRun(db, fixture, {
+      attemptNo: 2,
+      inputDigest: digest('c'),
+    }).catch((caught: unknown) => caught);
+    expect((collisionError as Error).message).toMatch(/attempt_no 必须为 1/);
+
+    expect(await countRuns(fixture)).toBe(1);
+    const after = await readRun(failedId);
+    expect(after).toEqual(before);
   });
 });

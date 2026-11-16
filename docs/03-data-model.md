@@ -1269,6 +1269,11 @@ created_at timestamptz not null default clock_timestamp()
   `btrim` 后非空；`running` 必须三件套齐全（presence），`succeeded / failed` 必须
   全部清空（absent）；`running` 时 `lease_until > heartbeat_at`，且二者都不早于
   `started_at`；
+- 新 run 首尝试强制（C1-D-D-C-A-REV-01）：INSERT guard 要求所有新 run
+  （`running / succeeded / failed`）`attempt_no = 1`，省略列时走默认 1；
+  0 / 2 / 负数一律拒绝。`attempt_no` 只能经 `failed → running` 递增，且必须
+  精确 `old + 1`；`running → succeeded / failed` 保持不变；CHECK `attempt_no >= 1`
+  继续作为兜底，不替代 INSERT guard；
 - 只允许受控更新（`running → succeeded / failed`、`failed → running`）；
   归属 / Story Bible 引用 / `source_revisions` 与摘要 / `input_digest` / Agent 身份 /
   `created_at` / `attempt_no` / `attempt_token` 不可变（重试除外）；

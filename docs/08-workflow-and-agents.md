@@ -6178,3 +6178,28 @@ scene / foreshadowing / question`。
   succeeded / failed 同样可伪造非 1。另本卡新增验收行错误复用了已有
   `AT-WF-622`。发 REV-01：所有 INSERT 强制 `attempt_no=1`，后续递增只能
   经 failed→running；同时把本卡验收行顺延为 623..632。
+
+**C1-D-D-C-A-REV-01 新 run 首尝试强制（实现完成，待本地复审）**
+
+- 修复点：`novel_continuity_review_runs_insert_guard` 的 `BEGIN` 最前面增加
+  `IF NEW."attempt_no" <> 1 THEN RAISE EXCEPTION '新 continuity review run 的
+  attempt_no 必须为 1'`。`DEFAULT 1` 保留为便利值，但不再是唯一防线。
+- 覆盖三类 INSERT：`running` / `succeeded` / `failed` 新建 run 都只能从
+  attempt 1 开始；省略列走默认 1，显式 1 同样通过；0 / 2 / 负数一律拒绝。
+- 未改动：`attempt_no >= 1` CHECK、`attempt_token` 默认与轮换、`failed →
+  running` 精确 +1、lease 续租 / 过期、终态清锁、状态迁移白名单、`succeeded`
+  终态、DELETE 拒绝、issue 即时 upper-bound / deferred exact-count /
+  append-only。无新 migration、无服务 / Worker / API / UI。
+- 测试：persistence 41 → **45** 条真实 PostgreSQL；第 42 条用裸 INSERT 省略
+  `attempt_no` 验证数据库默认 1；第 43 条显式 1；第 44 条 2 / 0 / -1 被拒且
+  run 行数为 0、错误信息只含固定文案（不回显 Work / candidate / digest）；
+  第 45 条 succeeded / failed 伪造 2 被拒，既有 failed 行逐字段不变（含
+  同 digest 竞争场景由 INSERT guard 先拒）。既有第 34 条改为“guard 优先，
+  CHECK 兜底”的断言，CHECK 本身保留。
+- 回归：workflow **1153**、全量 **2379**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 不变；静态与 build 全 0。
+- 灵敏度：把 INSERT 判断临时改成 `IF false` → 第 44 条 `attempt_no=2` 绕过
+  用例失败；恢复后 45/45。
+- 未做：claim / renew / fail / retry / takeover 服务；Provider 失败落库、
+  Worker 接线、API / UI / Coordinator / Runtime / ToolWorkflow；修改重试 /
+  lease / 清锁规则；新 migration、RAG / 图谱、推送远端。
