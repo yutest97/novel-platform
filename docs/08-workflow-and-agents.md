@@ -6215,3 +6215,51 @@ scene / foreshadowing / question`。
 - 下一步只做 `C1-D-D-C-B` 的 claim / renew / fail / retry / takeover 纯服务
   生命周期：显式 `workerId + attemptNo + attemptToken` fence、数据库时钟租约、
   过期接管确定性；暂不接 Provider 成功持久化、Worker / API / UI。
+
+**C1-D-D-C-B Continuity review 生命周期纯服务（实现完成，待本地复审）**
+
+- 新增 `packages/workflow/src/novel/continuity-review-lifecycle.ts`，从
+  `src/index.ts` 导出：
+  `claimNovelContinuityReviewRetry` / `renewNovelContinuityReviewLease` /
+  `failNovelContinuityReviewAttempt` /
+  `takeoverExpiredNovelContinuityReviewAttempt` /
+  `readNovelContinuityReviewLifecycle` 与
+  `CONTINUITY_REVIEW_LEASE_MS = 600000`。
+- 写操作固定顺序：只读 `SELECT` 解析 `work_id` 并校验 author → `runWorkWrite`
+  取 Work 级 advisory lock → 事务内 `SELECT ... FOR UPDATE` → 重验作者 / 状态 /
+  `locked_by` / `attempt_no` / `attempt_token` → 条件满足才写；任何一步不满足
+  都零副作用。
+- claim：只接受 `failed`；四项 fence（旧 worker / attemptNo / attemptToken）
+  一致才在同一事务 `attempt_no + 1`、`attempt_token = gen_random_uuid()`、
+  刷新 `started_at`、`locked_by = workerId`、写数据库时钟租约、清空失败结论。
+  并发 claim 由 Work 锁串行化，只有一个成功，另一个 `NOVEL_RUN_LEASE_LOST`。
+- renew：四项 fence 全匹配 + `clock_timestamp() < lease_until`；
+  `lease_until = GREATEST(lease_until, clock_timestamp() + leaseMs)`，
+  heartbeat 取数据库当前时间，因此只延不缩；任何不符或过期都
+  `NOVEL_RUN_LEASE_LOST` 且逐字段不变。
+- fail：同一四项 fence，只允许 `running → failed`；`error_code` 必须来自固定
+  安全白名单（Provider / Agent / 模型类稳定码），写 `finished_at = clock_timestamp()`、
+  attempt 身份不变、清空三个租约字段；旧 token 无法覆盖重试后的新 attempt。
+- expired takeover：输入新 `workerId` + `expectedWorkerId`（旧 owner）+ 旧
+  attempt 编号 / token；确认 `lease_until <= clock_timestamp()` 后，同一事务
+  先 `running → failed`（固定 `LEASE_EXPIRED`、清锁），再 `failed → running`
+  （attempt 精确 +1、换 token、刷新 startedAt、新 worker、新租约）。未过期 /
+  succeeded / 编号不符 / 跨作者都 `NOVEL_RUN_LEASE_LOST`；接管后旧 worker 的
+  renew / fail / takeover 全部失效。
+- read：14 字段白名单 DTO；时间字段由 SQL
+  `to_char(... AT TIME ZONE 'UTC', ...)` 生成 UTC ISO 字符串，不含正文、
+  Story Memory、source revisions JSON、digest、prompt、原始响应或 Key。
+- 租约与过期只用 `clock_timestamp()`，不传 JS `Date`；`leaseMs` 只接受
+  `1000..86400000` 的整数，非法值 `TASK_INPUT_INVALID`。
+- 错误语义固定：`TASK_INPUT_INVALID`（非法 UUID / workerId / attempt / lease /
+  errorCode）、`NOVEL_RUN_LEASE_LOST`（旧 fence / 过期 / 未过期接管 / 不存在 /
+  越权）、`WORKFLOW_INTERNAL_ERROR`（事务内行缺失等）。不拼接原始异常。
+- 测试：`test/novel-continuity-review-lifecycle.test.ts` 20 条真实 PostgreSQL；
+  workflow **1173**、全量 **2399**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 灵敏度：① 删除 claim 的 token 比对 → 第 2 条失败；② 删除 takeover 过期
+  判断 → 第 13 条失败；③ 删除 renew 的 attempt 身份 fence → 第 7 条失败；
+  恢复后 20/20。
+- 未做：调用 Continuity Provider、改造 C1-D-D-B 成功持久化；Worker / API / UI /
+  Coordinator / Runtime / ToolWorkflow；自动采纳 / 问题处置 / 正文改写；
+  新 migration / 表 / 列 / 放宽约束；RAG / 图谱、推送远端。

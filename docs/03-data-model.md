@@ -1288,6 +1288,18 @@ created_at timestamptz not null default clock_timestamp()
 > 不一致时会有小时级偏移；因此读写租约字段必须使用 SQL 时间表达式，不能
 > 传 JS `Date`。
 
+**C1-D-D-C-B 生命周期服务口径（无表变化）**：`continuity-review-lifecycle.ts`
+只管理已存在 run 的 claim / renew / fail / retry / takeover / read。写操作固定
+“只读取 `work_id` → `runWorkWrite` 取 Work 级 advisory lock → 事务内
+`SELECT ... FOR UPDATE` → 重验归属 / 状态 / worker / `attempt_no` /
+`attempt_token` → 写”，条件不满足零副作用。claim 与 takeover 通过数据库
+`attempt_no + 1` + `gen_random_uuid()` 轮换 token；renew 用 `GREATEST` 保证
+lease 只延不缩；fail 只接受固定安全错误码并清空锁；takeover 在同一事务内先
+`running → failed`（`LEASE_EXPIRED`）再 `failed → running`。所有时间写入与过期
+判断使用 `clock_timestamp()`，对外 DTO 的时间字段由 PostgreSQL 生成 UTC ISO
+字符串。服务不改候选 / 章节 / Story Bible / audit / task_contexts /
+llm_call_logs，不放宽任何 CHECK / guard，不新增 migration。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

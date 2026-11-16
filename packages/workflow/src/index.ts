@@ -962,3 +962,21 @@ export {
   type NovelChapterCandidateContinuityReviewRecord,
   type PersistNovelChapterCandidateContinuityReviewInput,
 } from './novel/continuity-review-store.js';
+
+export {
+  CONTINUITY_REVIEW_LEASE_MS,
+  claimNovelContinuityReviewRetry,
+  failNovelContinuityReviewAttempt,
+  readNovelContinuityReviewLifecycle,
+  renewNovelContinuityReviewLease,
+  takeoverExpiredNovelContinuityReviewAttempt,
+  type ClaimNovelContinuityReviewRetryInput,
+  type FailNovelContinuityReviewAttemptInput,
+  type NovelContinuityReviewAttemptHandle,
+  type NovelContinuityReviewFailureRecord,
+  type NovelContinuityReviewLeaseRecord,
+  type NovelContinuityReviewLifecycleRecord,
+  type ReadNovelContinuityReviewLifecycleInput,
+  type RenewNovelContinuityReviewLeaseInput,
+  type TakeoverExpiredNovelContinuityReviewAttemptInput,
+} from './novel/continuity-review-lifecycle.js';

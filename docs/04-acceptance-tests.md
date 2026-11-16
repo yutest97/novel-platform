@@ -2006,3 +2006,58 @@ lease guard、终态清锁、exact-count / append-only，不新增 migration。
 Provider 调用计数曾出现 `2 → 1` 的调度型波动；该用例单独连续复跑 5 次均通过，
 第二轮未修改代码的完整全量 **2379** 全绿。服务契约只要求唯一 run / issues，
 不要求两个并发调用都必须实际调用 Provider，因此不作为本次 REV-01 的阻断项。
+
+## 87. C1-D-D-C-B Continuity review 生命周期纯服务
+
+> 对应 `docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md`。
+> 只管理已存在 run 的 claim / renew / fail / retry / takeover / read；
+> 不调用 Provider，不改 C1-D-D-B 成功持久化，不接 Worker / API / UI /
+> Coordinator / Runtime / ToolWorkflow，无 migration、无新表 / 列 / 错误码。
+
+服务位置 `packages/workflow/src/novel/continuity-review-lifecycle.ts`，从
+`src/index.ts` 导出：
+
+- `claimNovelContinuityReviewRetry`：只 claim `failed`，四项 fence
+  （旧 `workerId` / `attemptNo` / `attemptToken`）一致才在同一事务
+  `attempt_no + 1`、`attempt_token = gen_random_uuid()`、刷新 `started_at`、
+  写 `locked_by / lease_until / heartbeat_at`、清空失败结论；
+- `renewNovelContinuityReviewLease`：run + worker + attemptNo + attemptToken
+  全匹配且旧 lease 未过期；`GREATEST` 保证 lease 只延不缩，heartbeat 取数据库
+  当前时间；
+- `failNovelContinuityReviewAttempt`：同一四项 fence，只允许 `running →
+  failed`；错误码来自固定安全白名单，写入 `finished_at`、保持 attempt 身份、
+  清空锁字段；旧 token 不能覆盖重试后的新 attempt；
+- `takeoverExpiredNovelContinuityReviewAttempt`：以旧 worker + attemptNumber +
+  token 锁定，确认 `lease_until <= clock_timestamp()` 后，同一事务先终结为
+  `failed`（`LEASE_EXPIRED`、清锁），再 `failed → running`（attempt +1、新
+  token、新 worker、新租约）；未过期 / succeeded / 编号不符一律拒绝；
+- `readNovelContinuityReviewLifecycle`：白名单 DTO（14 字段），时间一律由
+  PostgreSQL 生成 UTC ISO 字符串。
+
+所有写操作顺序固定：只读取 `workId` → `runWorkWrite` 取 Work 级 advisory
+lock → 事务内 `SELECT ... FOR UPDATE` → 重验归属 / 状态 / fence → 写；
+条件不满足零副作用。租约与过期只用 `clock_timestamp()`，不传 JS `Date`。
+
+错误语义：非法 UUID / 空白 workerId / 非法 attempt 或 lease → `TASK_INPUT_INVALID`；
+旧 worker / token / attempt、未过期接管、不存在或越权 → `NOVEL_RUN_LEASE_LOST`；
+事务内行缺失等不可恢复状态 → `WORKFLOW_INTERNAL_ERROR`。文案固定，不回显
+runId 以外的业务内容，不拼接原始异常。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-636 | claim / retry | `failed` + 四项 fence 才成功；attempt +1、token 轮换、锁字段合法；错误 token、旧 attempt、running / succeeded / 不存在 / 跨作者均 `NOVEL_RUN_LEASE_LOST` 且零写入；并发 claim 只一个成功、attempt 只 +1 | `packages/workflow/test/novel-continuity-review-lifecycle.test.ts`（1–5） |
+| AT-WF-637 | renew | 成功延长 lease / heartbeat；token / worker / attempt 任一不符或 lease 已过期均拒绝且逐字段不变；缩短请求不会让 lease / heartbeat 变小 | 同上（6–9） |
+| AT-WF-638 | fail | 成功清锁、保持 attempt 身份、写固定 errorCode / `finished_at`；旧 token 不覆盖新 attempt；非法或原始错误文本 `TASK_INPUT_INVALID` 且零写入 | 同上（10–12） |
+| AT-WF-639 | expired takeover | 未过期不可接管；过期后同一事务 `failed → running`、attempt 精确 +1、新 token / 新 worker；并发只一个成功；接管后旧 worker renew / fail / takeover 全 `LEASE_LOST`；succeeded 不可接管 | 同上（13–17） |
+| AT-WF-640 | reader / 零副作用 | DTO 仅 14 字段、时间为 UTC ISO、无正文 / digest / source JSON / prompt；claim / renew / fail / takeover 不改 candidate / chapter / Story Bible / audit / task_contexts / llm_call_logs | 同上（18、19、20） |
+
+回归数字：新增 **20** 条真实 PostgreSQL；workflow 1153 → **1173**、全量
+2379 → **2399**（15 / 10 / 95 / 132 / 1173 / 907 / 67）、九段 E2E **261** 回归、
+空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 删除 claim 的 `attemptToken` 比对 → 第 2 条错误 token claim 失败；
+2. 删除 takeover 的 lease 过期判断 → 第 13 条未过期接管失败；
+3. 删除 renew 的 attempt 身份 fence → 第 7 条旧 attempt 续租失败；
+   三项恢复后 20/20。

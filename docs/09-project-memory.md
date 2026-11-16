@@ -71,7 +71,9 @@
   （workflow 1149 / 全量 2375 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-C-A-REV-01 新 run 首尝试强制本地复审通过
   （workflow 1153 / 全量 2379 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-C-B Continuity review 生命周期纯服务
+  C1-D-D-C-B Continuity review 生命周期纯服务实现完成、待本地复审
+  （workflow 1173 / 全量 2399 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-C-B 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1460,7 +1462,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 均本地复审通过；下一步 C1-D-D-C-B |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 均本地复审通过；C1-D-D-C-B 实现完成、待本地复审 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1472,6 +1474,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-B | Continuity 成功结果持久化 | 本地复审通过：复用只读装配 + Agent，单事务原子写入 succeeded run 与完整 issues；同输入幂等、失败零写入；18 条真实 PostgreSQL，workflow 1136 / 全量 2362 |
 | C1-D-D-C-A | Continuity 生命周期结构 | 首次复审不通过：INSERT 可显式写 `attempt_no=2`；验收编号复用 AT-WF-622 |
 | C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 本地复审通过：直接 SQL 非 1 新建返回 23001 且 0 行；persistence 45/45；workflow 1153 / 全量 2379 |
+| C1-D-D-C-B | Continuity 生命周期纯服务 | 实现完成、待本地复审：claim / renew / fail / expired takeover / read，四项 fence + 数据库时钟租约；20 条真实 PostgreSQL；workflow 1173 / 全量 2399 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1756,7 +1759,7 @@ C1-D-D-C-A 卡：
 C1-D-D-C-A-REV-01 卡：
 `docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md`（本地复审通过）。
 C1-D-D-C-B 卡：
-`docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md`（待执行）。
+`docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md`（实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2220,6 +2223,22 @@ C1-D-D-C-B 卡：
   与完整复跑均通过，不要求并发双方都调用 Provider，故不阻断。下一步只做
   C1-D-D-C-B claim / renew / fail / retry / takeover 纯服务生命周期，暂不接
   Provider 成功持久化 / Worker / API / UI；
+- `C1-D-D-C-B` 实现完成、待本地复审：新增
+  `packages/workflow/src/novel/continuity-review-lifecycle.ts` 并导出 claim /
+  renew / fail / expired takeover / read 与 `CONTINUITY_REVIEW_LEASE_MS`。
+  写操作固定“只读 workId → `runWorkWrite` → 事务内 `FOR UPDATE` → 重验
+  作者 / 状态 / worker / attemptNo / attemptToken → 写”，不满足零副作用。
+  claim 只接受 failed，同事务 attempt+1、换 token、刷新 started_at、数据库
+  时钟租约；renew 用 `GREATEST` 只延不缩，过期与 fence 不符统一
+  `NOVEL_RUN_LEASE_LOST`；fail 只收固定安全码并清锁、保持 attempt 身份；
+  takeover 以旧 worker fence + 过期判断，同事务先 failed（`LEASE_EXPIRED`）
+  再 failed→running，换新 worker / token / attempt；read 为 14 字段白名单，
+  时间由 SQL 生成 UTC ISO。错误固定为 `TASK_INPUT_INVALID` /
+  `NOVEL_RUN_LEASE_LOST` / `WORKFLOW_INTERNAL_ERROR`，无 migration / Provider /
+  Worker / API / UI。新增 **20** 条真实 PostgreSQL；workflow 1153 → **1173**、
+  全量 2379 → **2399**（15 / 10 / 95 / 132 / 1173 / 907 / 67）、九段 E2E
+  **261**、空库 **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别
+  命中第 2 / 13 / 7 条，恢复后 20/20。下一步只做 C1-D-D-C-B 本地复审；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
