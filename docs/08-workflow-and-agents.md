@@ -6134,7 +6134,7 @@ scene / foreshadowing / question`。
   JSON / 租约。下一步 C1-D-D-C-A 只扩展 Continuity run 的 attempt / worker /
   lease / heartbeat 结构与数据库 guard，不接 claim 服务 / Worker / API。
 
-**C1-D-D-C-A Continuity 审阅生命周期表结构（实现完成，待本地复审）**
+**C1-D-D-C-A Continuity 审阅生命周期表结构（首次复审不通过；REV-01 待执行）**
 
 - 修改**尚未推送**的 `20261116100000_c1d_d_a_continuity_review_persistence`，
   不新增 migration：同一批 Continuity 表在本地只保留一份权威定义，避免
@@ -6171,3 +6171,10 @@ scene / foreshadowing / question`。
 - 未做：claim / renew / fail / retry / takeover 服务；Provider 失败落库、
   Worker 接线、API / UI / Coordinator / Runtime / ToolWorkflow；问题处置 /
   自动采纳 / 改写；新 migration、RAG / 图谱、推送远端。
+- **首次 Codex 本地复审不通过**：41 条既有数据库测试、租约完整性与次序、
+  failed→running token 轮换、续租边界、终态清锁及 exact-count / append-only
+  主链成立；但 `attempt_no` 仅设 DEFAULT 1，INSERT guard 没有强制新 run
+  为首尝试。复审直接 SQL 新建 running 并显式写 `attempt_no=2` 实际成功；
+  succeeded / failed 同样可伪造非 1。另本卡新增验收行错误复用了已有
+  `AT-WF-622`。发 REV-01：所有 INSERT 强制 `attempt_no=1`，后续递增只能
+  经 failed→running；同时把本卡验收行顺延为 623..632。

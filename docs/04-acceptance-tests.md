@@ -1956,16 +1956,17 @@ JS `Date` 参数写 `timestamptz` 时会按本地时间产生小时级偏移（�
 
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
-| AT-WF-622 | running 合法租约 | 三件套齐全可写入，`attempt_no` 默认 1、token 为 UUID、`lease > heartbeat` | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（29） |
-| AT-WF-623 | running 锁缺失 | 缺 `locked_by / lease_until / heartbeat_at` 任一被 CHECK 拒绝 | 同上（30） |
-| AT-WF-624 | locked_by 空白 | 纯空白被 CHECK 拒绝 | 同上（31） |
-| AT-WF-625 | 租约次序 | `lease_until <= heartbeat_at`、`heartbeat < started_at`、`lease < started_at` 均被拒绝 | 同上（32、33） |
-| AT-WF-626 | attempt 计数下限 | `attempt_no = 0` 被拒绝 | 同上（34） |
-| AT-WF-627 | 终态清锁 | `succeeded / failed` 带任一租约字段被拒绝 | 同上（35） |
-| AT-WF-628 | 正常终结 | `running → failed / succeeded` 设置结论、清空锁、attempt 身份不变 | 同上（36、37） |
-| AT-WF-629 | 重试身份 | `failed → running` 必须 `attempt_no + 1` 且换 token；复用 token 或计数不 +1 被拒 | 同上（38、39） |
-| AT-WF-630 | running 续租边界 | 可续租并更新 provider/model；改 attempt 身份 / locked_by / digest / 缩短 lease 被拒；过期 lease 不能续租 | 同上（40） |
-| AT-WF-631 | 原有不变量回归 | exact-count、issue append-only、succeeded 终态、DELETE 拒绝仍成立 | 同上（41） |
+| AT-WF-623 | running 合法租约 | 三件套齐全可写入，`attempt_no` 默认 1、token 为 UUID、`lease > heartbeat` | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（29） |
+| AT-WF-624 | running 锁缺失 | 缺 `locked_by / lease_until / heartbeat_at` 任一被 CHECK 拒绝 | 同上（30） |
+| AT-WF-625 | locked_by 空白 | 纯空白被 CHECK 拒绝 | 同上（31） |
+| AT-WF-626 | 租约次序 | `lease_until <= heartbeat_at`、`heartbeat < started_at`、`lease < started_at` 均被拒绝 | 同上（32、33） |
+| AT-WF-627 | attempt 计数下限 | `attempt_no = 0` 被拒绝 | 同上（34） |
+| AT-WF-628 | 终态清锁 | `succeeded / failed` 带任一租约字段被拒绝 | 同上（35） |
+| AT-WF-629 | 正常终结 | `running → failed / succeeded` 设置结论、清空锁、attempt 身份不变 | 同上（36、37） |
+| AT-WF-630 | 重试身份 | `failed → running` 必须 `attempt_no + 1` 且换 token；复用 token 或计数不 +1 被拒 | 同上（38、39） |
+| AT-WF-631 | running 续租边界 | 可续租并更新 provider/model；改 attempt 身份 / locked_by / digest / 缩短 lease 被拒；过期 lease 不能续租 | 同上（40） |
+| AT-WF-632 | 原有不变量回归 | exact-count、issue append-only、succeeded 终态、DELETE 拒绝仍成立 | 同上（41） |
+| AT-WF-633 | C1-D-D-C-A 首次本地复审不通过 | 41 条既有测试与租约 / token / exact-count / append-only 主链成立；但 INSERT 只设置 `attempt_no DEFAULT 1`，未强制新 run 必须为首次尝试。复审直接 SQL 新建 running 并显式写 `attempt_no=2` 实际成功，保存为 `status=running / attemptNo=2`；新建 succeeded / failed 同样可伪造非 1。另本卡新增验收行错误复用了已有 `AT-WF-622`。发 REV-01：所有 INSERT 必须强制 `attempt_no=1`，并把本卡验收行顺延为 623..632 | `migration.sql`、`novel-continuity-review-persistence.test.ts`、`docs/04` |
 
 回归数字：新增 **13** 条真实 PostgreSQL（41 条中 28 条既有用例调整 fixture 后保留）；
 workflow 1136 → **1149**、全量 2362 → **2375**（15 / 10 / 95 / 132 / 1149 / 907 / 67）、
