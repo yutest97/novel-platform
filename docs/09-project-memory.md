@@ -59,7 +59,8 @@
   （workflow 1067 / 全量 2293 / 九段 E2E 261）；
   C1-D-C Continuity 候选只读输入装配与纯调用首次复审不通过
   （workflow 1087 / 全量 2313 / 九段 E2E 261）；
-  下一步 C1-D-C-REV-01 `maxChapters` 运行时校验
+  C1-D-C-REV-01 `maxChapters` 运行时校验 Trae 实现完成、待本地复审
+  （workflow 1090 / 全量 2316 / 九段 E2E 261）；
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1454,7 +1455,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
 | C1-D-B-REV-01 | 输入校验顺序 | 本地复审通过：先 `runner.run` 后语义上下文；畸形输入统一 `AGENT_INPUT_INVALID` 且 Provider 0 次；25 条纯内存，workflow 1067 / 全量 2293 |
 | C1-D-C | Continuity 候选输入装配 | 首次复审不通过：主链 20 条通过；显式 `maxChapters: null` 被 `??` 当成缺省 50 并实际调用 Agent |
-| C1-D-C-REV-01 | `maxChapters` 运行时校验 | 待执行：仅 `undefined` 使用默认；`null` / 字符串 / `NaN` / `Infinity` / 0 / 负数 / 小数统一 `VALIDATION_FAILED` 且 Provider 0 次 |
+| C1-D-C-REV-01 | `maxChapters` 运行时校验 | 实现完成待本地复审：仅 `undefined` 使用默认 50；`null` / 字符串 / `NaN` / `Infinity` / 0 / 负数 / 小数统一 `VALIDATION_FAILED` 且 Provider 0 次；3 条表驱动，23 条真实 PostgreSQL，workflow 1090 / 全量 2316 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1727,7 +1728,7 @@ C1-D-B-REV-01 卡：
 C1-D-C 卡：
 `docs/tasks/C1-D-C-continuity-candidate-service.md`（首次复审不通过）。
 C1-D-C-REV-01 卡：
-`docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md`（待执行）。
+`docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md`（Trae 实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2099,6 +2100,16 @@ C1-D-C-REV-01 卡：
   被错误当成缺省 50，实测成功调用 Agent。卡面要求所有非安全正整数统一
   `VALIDATION_FAILED`。下一步 C1-D-C-REV-01 只修 `undefined` 与非法值分流，
   并补非数字 / `NaN` / `Infinity` / 0 / 负数 / 小数回归；
+- `C1-D-C-REV-01` Trae 实现完成、待本地复审：`maxChapters` 改为只有
+  `undefined` 使用默认 50，`null` / 字符串 / 布尔 / 对象 / `NaN` /
+  `±Infinity` / 0 / 负数 / 小数原样交给 Story Memory 的
+  `normalizeMaxChapters`，统一 `VALIDATION_FAILED` 且 Provider 0 次；
+  服务层不复制长度校验、不 catch 成默认值。未改同事务装配、12 字段 DTO、
+  身份门禁、Agent / Mock 与调用边界。新增第 21–23 条表驱动（原 20 条保留），
+  23 条真实 PostgreSQL；workflow 1087 → **1090**、全量 2313 → **2316**
+  （15 / 10 / 95 / 132 / 1090 / 907 / 67）、九段 E2E **261** 回归、空库
+  24 / 33 / 35 / 101 与静态 / build 全 0。灵敏度：恢复 `?? 50` → 第 22 条
+  `null` 用例失败，还原后 23/23；
 - 在后续卡之前不编辑 Story Bible 以外实体、不写 `work_settings` / `entities` /
   `entity_attributes`、不创建 Chapter / 正文。
 

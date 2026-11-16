@@ -168,6 +168,29 @@ async function review(
   });
 }
 
+/** 原样传入 `maxChapters`（含 null / 非 number / NaN 等运行时非法值）。 */
+async function reviewRaw(
+  fixture: CandidateFixture,
+  options: {
+    readonly provider: ModelProvider;
+    readonly maxChapters?: unknown;
+    readonly omit?: boolean;
+  },
+): Promise<NovelChapterCandidateContinuityReview> {
+  const base = {
+    authorId,
+    workId: fixture.chain.workId,
+    chapterId: fixture.chapterId,
+    candidateId: fixture.candidateId,
+    provider: options.provider,
+  };
+  const input = options.omit === true ? base : { ...base, maxChapters: options.maxChapters };
+  return reviewNovelChapterCandidateContinuity(
+    db,
+    input as unknown as Parameters<typeof reviewNovelChapterCandidateContinuity>[1],
+  );
+}
+
 async function expectCode(promise: Promise<unknown>, code: string): Promise<Error> {
   try {
     await promise;
@@ -666,5 +689,81 @@ describe('reviewNovelChapterCandidateContinuity', () => {
     });
     await expectCode(review(fixture), 'NOVEL_STORY_BIBLE_DEPENDENCY_INVALID');
     expect(await writeSnapshot(fixture, authorId)).toEqual(before);
+  });
+
+  it('21. maxChapters 省略 / undefined 使用默认 50，Provider 一次', async () => {
+    const fixture = await seedCandidate();
+    expect(DEFAULT_CONTINUITY_MAX_CHAPTERS).toBe(50);
+
+    const omitted = countingMock();
+    const omittedResult = await reviewRaw(fixture, { provider: omitted.provider, omit: true });
+    expect(omittedResult.memoryTruncated).toBe(false);
+    expect(omitted.calls()).toBe(1);
+
+    const explicit = countingMock();
+    const explicitResult = await reviewRaw(fixture, {
+      provider: explicit.provider,
+      maxChapters: undefined,
+    });
+    expect(explicitResult.memoryTruncated).toBe(false);
+    expect(explicit.calls()).toBe(1);
+  });
+
+  it('22. maxChapters 非法值统一 VALIDATION_FAILED、Provider 0 次且零写入', async () => {
+    const fixture = await seedCandidate();
+    const before = await writeSnapshot(fixture, authorId);
+    const invalidValues: readonly (readonly [string, unknown])[] = [
+      ['null', null],
+      ["'50'", '50'],
+      ['true', true],
+      ['{}', {}],
+      ['NaN', Number.NaN],
+      ['Infinity', Number.POSITIVE_INFINITY],
+      ['-Infinity', Number.NEGATIVE_INFINITY],
+      ['0', 0],
+      ['-1', -1],
+      ['1.5', 1.5],
+    ];
+
+    for (const [label, value] of invalidValues) {
+      const { provider, calls } = countingMock();
+      await expectCode(reviewRaw(fixture, { provider, maxChapters: value }), 'VALIDATION_FAILED');
+      expect(calls(), label).toBe(0);
+      expect(await writeSnapshot(fixture, authorId), label).toEqual(before);
+    }
+  });
+
+  it('23. maxChapters 1 / 50 / 101 / MAX_SAFE_INTEGER 按既有 clamp 与截断规则', async () => {
+    const fixture = await seedCandidate();
+    await db.chapter.update({ where: { id: fixture.chapterId }, data: { status: 'finalized' } });
+    await db.chapter.createMany({
+      data: [
+        {
+          workId: fixture.chain.workId,
+          chapterNo: fixture.chapterNo + 1,
+          title: '第二章',
+          status: 'finalized',
+        },
+        {
+          workId: fixture.chain.workId,
+          chapterNo: fixture.chapterNo + 2,
+          title: '第三章',
+          status: 'finalized',
+        },
+      ],
+    });
+    const legalValues: readonly (readonly [number, boolean])[] = [
+      [1, true],
+      [50, false],
+      [101, false],
+      [Number.MAX_SAFE_INTEGER, false],
+    ];
+
+    for (const [value, truncated] of legalValues) {
+      const { provider, calls } = countingMock();
+      const result = await reviewRaw(fixture, { provider, maxChapters: value });
+      expect(result.memoryTruncated, String(value)).toBe(truncated);
+      expect(calls(), String(value)).toBe(1);
+    }
   });
 });

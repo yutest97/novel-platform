@@ -34,7 +34,10 @@ export interface ReviewNovelChapterCandidateContinuityInput {
   readonly workId: string;
   readonly chapterId: string;
   readonly candidateId: string;
-  /** 缺省 50；非安全正整数 → `VALIDATION_FAILED`，超过上限由快照服务 clamp。 */
+  /**
+   * 缺省 50；只有 `undefined` 表示未提供。显式 `null`、非 number、非安全正
+   * 整数一律交给快照服务抛 `VALIDATION_FAILED`，超过 100 由快照服务 clamp。
+   */
   readonly maxChapters?: number;
   readonly provider: ModelProvider;
 }
@@ -102,7 +105,11 @@ export async function reviewNovelChapterCandidateContinuity(
   const workId = normalizeWorkId(input.workId);
   const chapterId = normalizeCandidateRouteId(input.chapterId);
   const candidateId = normalizeCandidateRouteId(input.candidateId);
-  const maxChapters = input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS;
+  // 只有 undefined 才算未提供；null / 非 number / 非法数值一律交给 Story
+  // Memory 既有校验（VALIDATION_FAILED），不在服务层复制长度规则，也不
+  // 把非法值 catch 成默认 50。
+  const maxChapters =
+    input.maxChapters === undefined ? DEFAULT_CONTINUITY_MAX_CHAPTERS : input.maxChapters;
 
   const prepared = await db.$transaction(
     async (tx) => {

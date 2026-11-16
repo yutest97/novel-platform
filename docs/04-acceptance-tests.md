@@ -1787,3 +1787,34 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | AT-WF-605 | 身份门禁、错误语义与 Provider 0 次 | 畸形 / 跨作者 Work、Work 不存在、无 Story Bible → `NOVEL_STORY_BIBLE_NOT_FOUND`；Chapter 不属于 Work、Candidate 不属于该 Chapter、随机 id、已 adopted 候选、畸形 chapterId / candidateId → `CHAPTER_CANDIDATE_NOT_FOUND`；Story Bible `currentVersion` 漂移 / source refs 类型漂移 → `NOVEL_STORY_BIBLE_DEPENDENCY_INVALID`；`maxChapters` 非安全正整数 → `VALIDATION_FAILED`。所有 DB 门禁在 Provider 之前，失败 Provider 0 次；Provider error / `AGENT_INPUT_INVALID` / `AGENT_OUTPUT_INVALID` 原样传播，不自动采纳 / 改写 / 重试 / 取消 | `packages/workflow/test/novel-continuity-service.test.ts`（4–18） |
 | AT-WF-606 | 零写入与回归 | 成功与失败（依赖损坏）前后 Story Bible 三表、候选行（含正文与状态）、`task_contexts`、`audit_logs`、`llm_call_logs` 计数与行快照完全一致。workflow 1067 → **1087**（新增 20 条真实 PostgreSQL）、全量 2293 → **2313**（15 / 10 / 95 / 132 / 1087 / 907 / 67）、九段 E2E **261** 回归、空库 **24 / 33 / 35 / 101**；无 migration / API / UI / Worker 模式 / Coordinator / Runtime / ToolWorkflow / 持久化服务 / 新错误码。灵敏度：① Candidate 查询去掉 `chapterId` → 第 12 条失败；② 状态过滤接受 adopted → 第 14 条失败；③ DTO 临时加入候选正文 → 第 1 / 2 / 19 条失败；均还原后 20/20 | `packages/workflow/test/novel-continuity-service.test.ts`（20）、workflow / 全量 / 九段 E2E 日志 |
 | AT-WF-607 | C1-D-C 首次本地复审不通过 | 合法候选、同事务候选 + Story Memory 装配、12 字段 DTO、跨章节 / 跨作者门禁、Provider 0 次与 20 条既有测试成立；但服务使用 `input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS`，显式 `null` 被当成“未提供”并使用默认 50。复审实验 `maxChapters: null` 实际成功调用 Agent，违反卡面“非安全正整数统一 `VALIDATION_FAILED`”。现有用例只覆盖 `0`，未覆盖 `null` / 字符串 / `NaN` / `Infinity` / 小数。发 REV-01，只修显式缺失与非法值区分并补表驱动回归 | `continuity-service.ts`、`novel-continuity-service.test.ts` |
+
+## 82. C1-D-C-REV-01 `maxChapters` 缺省与非法值分流
+
+> 对应 `docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md`。
+> 只修可选 `maxChapters` 的“缺省”与“显式非法值”分流；不改同事务装配、
+> 12 字段 DTO、身份门禁、Agent / Mock、调用边界、Runtime / API / UI，无 migration。
+
+失败根因：`input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS` 把显式
+`null` 当成“未提供”，静默使用默认 50；复审实验 `maxChapters: null` 返回
+`{"outcome":"accepted","memoryTruncated":false}`，Provider 被真实调用。
+
+分流规则：只有 `undefined`（省略或显式 undefined）表示未提供并使用
+`DEFAULT_CONTINUITY_MAX_CHAPTERS = 50`；其余值原样交给 Story Memory 既有
+`normalizeMaxChapters`，`null` / 非 number / `NaN` / `±Infinity` / 0 / 负数 /
+小数统一 `VALIDATION_FAILED`，大于 100 的安全正整数按 100 clamp。
+服务层不复制长度校验、不把非法值 catch 成默认 50。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-608 | 缺省 / 非法值分流与 Provider 0 次 | 省略与显式 `undefined` 使用默认 50、Provider 1 次、`memoryTruncated=false`；`null` / `'50'` / `true` / `{}` / `NaN` / `Infinity` / `-Infinity` / 0 / -1 / 1.5 逐例 `VALIDATION_FAILED`、Provider **0 次**，且每例前后 Story Bible 三表、候选行、`task_contexts`、`audit_logs`、`llm_call_logs` 快照不变 | `packages/workflow/test/novel-continuity-service.test.ts`（21、22） |
+| AT-WF-609 | 合法边界与 clamp / 截断 | 1 / 50 / 101 / `Number.MAX_SAFE_INTEGER` 均可调用且 Provider 1 次；3 个已定稿章节下 1 → `memoryTruncated=true`，50 / 101 / MAX 安全整数 → false（>100 按既有规则 clamp，不报错）；`DEFAULT_CONTINUITY_MAX_CHAPTERS === 50` | `packages/workflow/test/novel-continuity-service.test.ts`（21、23） |
+
+回归数字：`novel-continuity-service` 20 → **23** 条（原 20 条全部保留）；
+workflow 1087 → **1090**、全量 2313 → **2316**
+（15 / 10 / 95 / 132 / 1090 / 907 / 67）、九段 E2E **261** 回归、空库
+**24 / 33 / 35 / 101**，静态与 build 全 0。无 migration / API / UI /
+Worker 模式 / Coordinator / Runtime / ToolWorkflow / 持久化服务 / 新错误码。
+
+灵敏度：把分流恢复为 `input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS`
+→ 第 22 条 `null` 用例失败（`expected VALIDATION_FAILED, but the call resolved`）；
+恢复正确分流后 23/23。

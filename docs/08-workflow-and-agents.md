@@ -5947,3 +5947,33 @@ scene / foreshadowing / question`。
   发 REV-01：只有 `undefined` 使用默认 50；`null`、字符串、`NaN`、
   `Infinity`、0、负数、小数全部进入 Story Memory 的校验并稳定失败。
   不改同事务装配、身份门禁、DTO、Agent 或调用边界。
+
+**C1-D-C-REV-01 `maxChapters` 缺省与非法值分流（Trae 实现完成，待本地复审）**
+
+- 失败根因：`input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS` 把显式
+  `null` 当成“未提供”，静默使用默认 50；复审实验 `maxChapters: null`
+  返回成功结果并真实调用了 Provider。
+- 修复：只有 `undefined`（省略或显式 undefined）使用默认 50；其余值
+  （`null`、字符串、布尔、对象、`NaN`、`±Infinity`、0、负数、小数）
+  原样交给 Story Memory 既有 `normalizeMaxChapters`，统一
+  `VALIDATION_FAILED` 且 Provider 0 次。服务层不复制长度校验、不 catch
+  成默认值、不回退默认 50。
+- 不变：同事务候选 + Story Memory 装配、12 字段 DTO、身份门禁、Agent /
+  Mock、`temperature: 0` 调用边界、零写入、错误码集合均未改动。
+- 新增回归（保留原 20 条，共 23 条真实 PostgreSQL）：
+  1. 省略 / 显式 `undefined` → 默认 50、Provider 1 次、
+     `memoryTruncated=false`，并断言 `DEFAULT_CONTINUITY_MAX_CHAPTERS === 50`；
+  2. 表驱动非法值 `null` / `'50'` / `true` / `{}` / `NaN` / `Infinity` /
+     `-Infinity` / 0 / -1 / 1.5 → 逐例 `VALIDATION_FAILED`、Provider 0 次、
+     Story Bible 三表 / 候选行 / `task_contexts` / `audit_logs` /
+     `llm_call_logs` 快照不变；
+  3. 表驱动合法值 1 / 50 / 101 / `Number.MAX_SAFE_INTEGER` → 均可调用、
+     Provider 1 次；3 个已定稿章节下 1 → `memoryTruncated=true`，
+     50 / 101 / MAX 安全整数 → false（>100 由快照服务 clamp，不报错）。
+- 回归数字：workflow 1087 → **1090**、全量 2313 → **2316**
+  （15 / 10 / 95 / 132 / 1090 / 907 / 67）；静态与 build 全 0。
+- 灵敏度：恢复 `input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS` →
+  第 22 条 `null` 用例失败（`expected VALIDATION_FAILED, but the call
+  resolved`）；还原后 23/23。
+- 未做：修改 Story Memory 的 `maxChapters` 规则、结果持久化 / API / UI /
+  Runtime / Coordinator / Worker 接线、自动改写 / 采纳 / 重试、migration。
