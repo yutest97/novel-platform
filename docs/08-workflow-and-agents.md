@@ -5948,7 +5948,7 @@ scene / foreshadowing / question`。
   `Infinity`、0、负数、小数全部进入 Story Memory 的校验并稳定失败。
   不改同事务装配、身份门禁、DTO、Agent 或调用边界。
 
-**C1-D-C-REV-01 `maxChapters` 缺省与非法值分流（Trae 实现完成，待本地复审）**
+**C1-D-C-REV-01 `maxChapters` 缺省与非法值分流（本地复审通过）**
 
 - 失败根因：`input.maxChapters ?? DEFAULT_CONTINUITY_MAX_CHAPTERS` 把显式
   `null` 当成“未提供”，静默使用默认 50；复审实验 `maxChapters: null`
@@ -5977,3 +5977,11 @@ scene / foreshadowing / question`。
   resolved`）；还原后 23/23。
 - 未做：修改 Story Memory 的 `maxChapters` 规则、结果持久化 / API / UI /
   Runtime / Coordinator / Worker 接线、自动改写 / 采纳 / 重试、migration。
+- **Codex 本地复审通过（2026-11-16）**：独立复验
+  `maxChapters: null` 现返回 `AuthError / VALIDATION_FAILED`，Provider 0 次；
+  `undefined` 仍默认 50，合法值 1 / 50 / 101 / MAX_SAFE_INTEGER 的
+  clamp / truncated 行为保持一致。独立复跑三组定向 **67/67**、全量
+  **2316**、九段 E2E **261**、空库 **24 / 33 / 35 / 101** 与 lint /
+  typecheck / build / format / whitespace check，未发现新缺陷。下一步
+  C1-D-D-A 只建立 Continuity 审阅持久化表结构与数据库约束，不接服务 /
+  Worker / API / UI。

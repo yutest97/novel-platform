@@ -1808,6 +1808,7 @@ Reviewer/Continuity/Fact、RAG/图数据库、资源流水（M2-B4 暂停）、�
 | --- | --- | --- | --- |
 | AT-WF-608 | 缺省 / 非法值分流与 Provider 0 次 | 省略与显式 `undefined` 使用默认 50、Provider 1 次、`memoryTruncated=false`；`null` / `'50'` / `true` / `{}` / `NaN` / `Infinity` / `-Infinity` / 0 / -1 / 1.5 逐例 `VALIDATION_FAILED`、Provider **0 次**，且每例前后 Story Bible 三表、候选行、`task_contexts`、`audit_logs`、`llm_call_logs` 快照不变 | `packages/workflow/test/novel-continuity-service.test.ts`（21、22） |
 | AT-WF-609 | 合法边界与 clamp / 截断 | 1 / 50 / 101 / `Number.MAX_SAFE_INTEGER` 均可调用且 Provider 1 次；3 个已定稿章节下 1 → `memoryTruncated=true`，50 / 101 / MAX 安全整数 → false（>100 按既有规则 clamp，不报错）；`DEFAULT_CONTINUITY_MAX_CHAPTERS === 50` | `packages/workflow/test/novel-continuity-service.test.ts`（21、23） |
+| AT-WF-610 | C1-D-C-REV-01 本地复审通过 | Codex 独立确认只有 `undefined` 使用默认 50；`null`、`'50'`、布尔、对象、`NaN`、`±Infinity`、0、负数和 1.5 全部 `VALIDATION_FAILED` 且 Provider 0 次；合法值 1 / 50 / 101 / MAX_SAFE_INTEGER 的 clamp / truncated 行为正确。独立复跑三组定向 **67/67**、全量 **2316**（15 / 10 / 95 / 132 / 1090 / 907 / 67）、九段 E2E **261**、空库 **24 / 33 / 35 / 101**，lint / typecheck / build / format / whitespace check 全部通过；未发现新缺陷。下一步 C1-D-D-A Continuity 审阅持久化表结构与约束 | `packages/workflow/test/novel-continuity-service.test.ts`、全量 / 九段 E2E / 静态日志 |
 
 回归数字：`novel-continuity-service` 20 → **23** 条（原 20 条全部保留）；
 workflow 1087 → **1090**、全量 2313 → **2316**
