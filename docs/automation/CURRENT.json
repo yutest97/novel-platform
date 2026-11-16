@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-C-REV-01",
   "card": "docs/tasks/C1-D-C-REV-01-max-chapters-runtime-validation.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "814aeb6",
-  "traeCommit": null,
+  "traeCommit": "79050ec2ba49105d9ecdd97bb5fac6cb0aef6afd",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-16T12:37:15.5618663+08:00"
+  "updatedAt": "2026-11-16T13:42:24.0561304+08:00"
 }
