@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-B-REV-01",
-  "card": "docs/tasks/C1-D-B-REV-01-input-validation-order.md",
-  "status": "passed",
-  "baseCommit": "b7fd626",
-  "traeCommit": "2054f65c6dcc7176e7f37f1b9632726f79100142",
+  "taskId": "C1-D-C",
+  "card": "docs/tasks/C1-D-C-continuity-candidate-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "2054f65",
+  "traeCommit": "814aeb649ab6cc4ff662890ae38a2c2b68ae5eb8",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-C",
-  "updatedAt": "2026-11-15T23:21:55.8977306+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-16T12:32:55.0040462+08:00"
 }
