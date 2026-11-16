@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-B",
-  "card": "docs/tasks/C1-D-D-B-continuity-success-persistence-service.md",
-  "status": "passed",
-  "baseCommit": "4a8602d",
-  "traeCommit": "da27d0f7aa17e859ebb224305448c4666552314a",
+  "taskId": "C1-D-D-C-A",
+  "card": "docs/tasks/C1-D-D-C-A-continuity-review-lifecycle-schema.md",
+  "status": "ready_for_review",
+  "baseCommit": "da27d0f",
+  "traeCommit": "69d8c441a33ce0550b6fca002c680b8f941b4987",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-D-C-A",
-  "updatedAt": "2026-11-16T19:17:19.2062443+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-16T19:47:21.8195882+08:00"
 }
