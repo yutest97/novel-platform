@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-C-A-REV-01",
-  "card": "docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md",
-  "status": "passed",
-  "baseCommit": "69d8c44",
-  "traeCommit": "a37c4fcddbf85b4b68ec5de880534316361f430e",
+  "taskId": "C1-D-D-C-B",
+  "card": "docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "f1ec2de",
+  "traeCommit": "b68c69198f321265ea1bbf9887f97c79dad7b74a",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-D-C-B",
-  "updatedAt": "2026-11-17T03:07:04.1534086+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-17T03:33:32.8693566+08:00"
 }
