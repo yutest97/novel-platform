@@ -23,7 +23,11 @@ import {
   type NovelContinuityInput,
   type NovelContinuityIssue,
 } from './continuity-agent.js';
-import { buildStoryMemorySnapshotInTransaction } from './story-memory-snapshot.js';
+import {
+  buildStoryMemorySnapshotInTransaction,
+  MAX_STORY_MEMORY_CHAPTERS,
+  type StoryMemorySnapshot,
+} from './story-memory-snapshot.js';
 
 /** 默认最多带入的已定稿章节数；仍由 Story Memory 服务校验 / clamp。 */
 export const DEFAULT_CONTINUITY_MAX_CHAPTERS = 50;
@@ -85,7 +89,25 @@ function normalizeCandidateRouteId(value: unknown): string {
 }
 
 /**
- * 装配候选的 Continuity 输入并调用 Agent。
+ * 同快照的候选 Continuity 输入（C1-D-C / C1-D-D-B 共用）。
+ *
+ * 只在本包内部流转：`snapshot` 含 Story Memory 安全投影，`continuityInput`
+ * 是本轮 Agent 请求体。持久化服务据此计算摘要，但不得把 `draft` /
+ * `sourceRevisions` 原始 JSON 放进公开 DTO。
+ */
+export interface PreparedNovelContinuityCandidate {
+  readonly workId: string;
+  readonly chapterId: string;
+  readonly candidateId: string;
+  readonly chapterNo: number;
+  /** 校验 / clamp 后的有效章节上限。 */
+  readonly maxChapters: number;
+  readonly snapshot: StoryMemorySnapshot;
+  readonly continuityInput: NovelContinuityInput;
+}
+
+/**
+ * 装配候选的 Continuity 输入（同一 RepeatableRead 事务）。
  *
  * 门禁顺序（全部在 Provider 之前）：
  * 1. Work 属于 author（否则 Story Bible 404）；
@@ -94,13 +116,13 @@ function normalizeCandidateRouteId(value: unknown): string {
  * 4. 同一事务内构建 Story Memory 快照（当前 Story Bible 版本 / 七类 refs）；
  * 5. 组装 `NovelContinuityInput`，候选正文只作为本次 `draft`。
  *
- * Provider error、`AGENT_INPUT_INVALID`、`AGENT_OUTPUT_INVALID` 原样传播；
- * 不自动采纳 / 改写 / 重试 / 取消，也不写任何数据库行。
+ * 调用方不得复制这几步校验；`reviewNovelChapterCandidateContinuity` 与
+ * `persistNovelChapterCandidateContinuityReview` 都走这里。
  */
-export async function reviewNovelChapterCandidateContinuity(
+export async function prepareNovelChapterCandidateContinuityInput(
   db: PrismaClient,
   input: ReviewNovelChapterCandidateContinuityInput,
-): Promise<NovelChapterCandidateContinuityReview> {
+): Promise<PreparedNovelContinuityCandidate> {
   const authorId = normalizeWorkId(input.authorId);
   const workId = normalizeWorkId(input.workId);
   const chapterId = normalizeCandidateRouteId(input.chapterId);
@@ -111,7 +133,7 @@ export async function reviewNovelChapterCandidateContinuity(
   const maxChapters =
     input.maxChapters === undefined ? DEFAULT_CONTINUITY_MAX_CHAPTERS : input.maxChapters;
 
-  const prepared = await db.$transaction(
+  return db.$transaction(
     async (tx) => {
       const work = await tx.work.findFirst({
         where: { id: workId, authorId },
@@ -155,10 +177,32 @@ export async function reviewNovelChapterCandidateContinuity(
           truncated: snapshot.truncated,
         },
       };
-      return { snapshot, continuityInput, chapterNo: chapter.chapterNo };
+      return {
+        workId,
+        chapterId,
+        candidateId,
+        chapterNo: chapter.chapterNo,
+        // 快照校验通过后 maxChapters 必为安全正整数；这里记录实际生效值。
+        maxChapters: Math.min(maxChapters, MAX_STORY_MEMORY_CHAPTERS),
+        snapshot,
+        continuityInput,
+      };
     },
     { isolationLevel: 'RepeatableRead' },
   );
+}
+
+/**
+ * 装配候选的 Continuity 输入并调用 Agent。
+ *
+ * Provider error、`AGENT_INPUT_INVALID`、`AGENT_OUTPUT_INVALID` 原样传播；
+ * 不自动采纳 / 改写 / 重试 / 取消，也不写任何数据库行。
+ */
+export async function reviewNovelChapterCandidateContinuity(
+  db: PrismaClient,
+  input: ReviewNovelChapterCandidateContinuityInput,
+): Promise<NovelChapterCandidateContinuityReview> {
+  const prepared = await prepareNovelChapterCandidateContinuityInput(db, input);
 
   const result = await runNovelContinuity(
     new AgentRunner(input.provider),
@@ -167,9 +211,9 @@ export async function reviewNovelChapterCandidateContinuity(
   );
 
   return {
-    workId,
-    chapterId,
-    candidateId,
+    workId: prepared.workId,
+    chapterId: prepared.chapterId,
+    candidateId: prepared.candidateId,
     chapterNo: prepared.chapterNo,
     storyBibleId: prepared.snapshot.storyBibleId,
     storyBibleVersionNo: prepared.snapshot.storyBibleVersionNo,

@@ -950,7 +950,15 @@ export {
 
 export {
   DEFAULT_CONTINUITY_MAX_CHAPTERS,
+  prepareNovelChapterCandidateContinuityInput,
   reviewNovelChapterCandidateContinuity,
   type NovelChapterCandidateContinuityReview,
+  type PreparedNovelContinuityCandidate,
   type ReviewNovelChapterCandidateContinuityInput,
 } from './novel/continuity-service.js';
+
+export {
+  persistNovelChapterCandidateContinuityReview,
+  type NovelChapterCandidateContinuityReviewRecord,
+  type PersistNovelChapterCandidateContinuityReviewInput,
+} from './novel/continuity-review-store.js';

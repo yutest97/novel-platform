@@ -1887,3 +1887,48 @@ checks），静态与 build 全 0。
 1. 删除 deferred exact-count 约束触发器 → 第 26 条少插用例失败；
 2. 去掉即时 upper-bound → 第 25 条超量用例失败；
    两项恢复后 28/28。
+
+## 85. C1-D-D-B Continuity 成功结果原子持久化服务
+
+> 对应 `docs/tasks/C1-D-D-B-continuity-success-persistence-service.md`。
+> 只实现成功结果的持久化服务，复用 C1-D-C 的同一快照装配与现有
+> `runNovelContinuity`；不接 Worker / Coordinator / Runtime / ToolWorkflow /
+> API / UI，无 migration、无新错误码。
+
+服务入口 `persistNovelChapterCandidateContinuityReview(db, input)`：
+
+- `input` 为 `{ authorId, workId, chapterId, candidateId, maxChapters?, provider }`；
+- 复用 `prepareNovelChapterCandidateContinuityInput`（C1-D-C 公开入口同步改为
+  调用它，避免复制身份 / Story Bible / 候选校验）；
+- Provider 前先按 `(candidate_id, input_digest)` 找 `succeeded` run，命中则
+  `deduplicated=true`、`usage=null`、Provider **0 次**；非 `succeeded` 同 digest
+  行视为状态损坏，稳定 `WORKFLOW_INTERNAL_ERROR`，不覆盖；
+- 未命中才 `runNovelContinuity(..., { temperature: 0 })`；失败原样传播且零写入；
+- 成功后进入 `runWorkWrite`（作品级 advisory lock）单事务：事务内再查同 digest
+  （并发唯一键竞争），没有才 INSERT 一条 `succeeded` run + 按 ordinal 0..N-1
+  的全部 issue，同事务提交由 deferred exact-count 校验；任一行失败整体回滚；
+- DTO 白名单：`runId / deduplicated / workId / chapterId / candidateId /
+  chapterNo / storyBibleId / storyBibleVersionNo / passed / memoryTruncated /
+  issueCount / issues / provider / model / usage`；不含正文、prompt、原始响应、
+  Key / Cookie、source refs 原始 JSON、`input_digest`、租约或数据库内部行。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-616 | 成功落库与 passed 二态 | `passed=false` → 1 run + N issues、`actualCount=issue_count`、usage 非空；`passed=true` → 1 run + 0 issue | `packages/workflow/test/novel-continuity-review-store.test.ts`（1、6） |
+| AT-WF-617 | 摘要与来源 | `source_revisions` 与 Story Memory 七类完全一致；`source_revisions_digest` / `input_digest` 均为 64 位小写 hex 且互不相同；`input_digest` 对对象键顺序稳定；正文只进摘要与 Provider draft | 同上（3、4、5） |
+| AT-WF-618 | 同输入幂等与并发 | 第二次调用 `deduplicated=true`、同 `runId`、Provider **1 次**、不覆盖；两个并发同输入最终 1 条 run + 1 套 issues、`runId` 一致、Provider 2 次（本卡不消除并发重复调用） | 同上（2、12） |
+| AT-WF-619 | 失败零写入与稳定错误 | Provider error 原样传播、0 run / 0 issue；`AGENT_OUTPUT_INVALID` 保留安全 callMetadata 且零写入；非法 `maxChapters` 沿用 `VALIDATION_FAILED`、Provider 0 次；跨作者 / 跨章节 / adopted 候选 Provider 0 次、零写入 | 同上（8、9、10、11） |
+| AT-WF-620 | 零副作用与不可改 | 成功持久化不改候选 / 章节 / 任务 / Story Bible / audit / `task_contexts` / `llm_call_logs`；非 `succeeded` 同 digest 行报 `WORKFLOW_INTERNAL_ERROR` 且原行不变；成功后 UPDATE run / issue 被数据库拒绝；追加 issue 被即时 upper-bound 拒绝 | 同上（13、14、15、17） |
+| AT-WF-621 | 有效 maxChapters 与重试 | 默认 50 与显式 101（clamp 100）digest 不同、各自落一条；Provider 失败后重试成功只留一条 run + issue | 同上（16、18） |
+
+回归数字：新增 **18** 条真实 PostgreSQL；workflow 1118 → **1136**、
+全量 2344 → **2362**（15 / 10 / 95 / 132 / 1136 / 907 / 67）、九段 E2E
+**261** 回归、空库 **25 / 35 / 40 / 116**（无 migration），静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 移除 Provider 前的幂等前置读取 → 第 2 条 Provider 次数用例失败；
+2. 临时把候选正文放进公开 DTO → 第 3 条泄漏用例失败；
+3. 临时少插最后一条 issue → deferred exact-count 在提交时报
+   `RestrictViolation`，第 1 条成功落库用例整体失败；
+   三项恢复后 18/18。

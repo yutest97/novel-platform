@@ -6077,3 +6077,52 @@ scene / foreshadowing / question`。
   `issue_count=2` 少插在提交时由 deferred trigger 整体回滚，精确 2 条成功。
   未发现新缺陷。下一步 C1-D-D-B 只做 Continuity 成功结果原子持久化服务，
   不引入 running / failed 生命周期、Worker / API / UI。
+
+**C1-D-D-B Continuity 成功结果原子持久化服务（实现完成，待本地复审）**
+
+- 新增 `packages/workflow/src/novel/continuity-review-store.ts`：
+  `persistNovelChapterCandidateContinuityReview(db, { authorId, workId,
+  chapterId, candidateId, maxChapters?, provider })`。
+- 复用 C1-D-C：先把 `continuity-service.ts` 的装配抽成
+  `prepareNovelChapterCandidateContinuityInput`，公开入口
+  `reviewNovelChapterCandidateContinuity` 与新服务都调用它，不复制 Work /
+  Chapter / Candidate / Story Bible / Story Memory 校验。
+- 摘要：`source_revisions_digest = SHA-256(stableStringify(sourceRevisions))`；
+  `input_digest = SHA-256(stableStringify({ agent name/version, work/chapter/
+  candidate、正文、chapterNo/title、Story Bible id/version、seven refs、
+  finalizedChapters / acceptedFacts / truncated、effective maxChapters }))`。
+  两者均 64 位小写 hex；正文只用于摘要与 Provider 请求。
+- 幂等：Provider 前按 `(candidate_id, input_digest)` 查 run；`succeeded` 命中
+  直接读回 issues（按 ordinal），`deduplicated=true`、`usage=null`、Provider
+  0 次；非 `succeeded` 同 digest 行按状态损坏处理，稳定
+  `WORKFLOW_INTERNAL_ERROR`，不覆盖。未命中才
+  `runNovelContinuity(..., { temperature: 0 })`。
+- 原子提交：Provider 成功后进入 `runWorkWrite(db, workId, ...)`，事务内再查
+  同 digest 处理并发唯一键竞争；没有才写 1 条 `succeeded` run（`passed /
+  memory_truncated / issue_count` 来自校验输出，`provider / model` 来自真实
+  调用，`source_revisions` 与两个 digest 用准备阶段值），再按 ordinal 0..N-1
+  写全部 issue。run + issues 同事务；**不关闭 / 不绕过 / 不改写**
+  `DEFERRABLE INITIALLY DEFERRED` exact-count 触发器；任一行失败整体回滚。
+- 并发边界：允许两个并发调用都实际调用 Provider；Work 写锁 + 唯一键保证只
+  持久化一套 run + issues，两个调用最终返回同一 `runId`；running claim /
+  lease 留给后续生命周期卡。
+- 失败零写入：Provider error / `AGENT_INPUT_INVALID` / `AGENT_OUTPUT_INVALID`
+  原样传播，run / issue 均 0；`AGENT_OUTPUT_INVALID` 保留安全 callMetadata。
+  本卡不创建 `running` / `failed` run。
+- 安全 DTO 白名单：`runId / deduplicated / workId / chapterId / candidateId /
+  chapterNo / storyBibleId / storyBibleVersionNo / passed / memoryTruncated /
+  issueCount / issues / provider / model / usage`；不含正文、prompt、原始响应、
+  Key / Cookie、source refs 原始 JSON、`input_digest`、租约或内部行。
+- 无副作用：不改候选 / 章节 / 任务 / Story Bible / Entity / WorkSetting，
+  不写 `audit_logs` / `task_contexts` / `llm_call_logs`；无 migration、无新错误码。
+- 测试：`test/novel-continuity-review-store.test.ts` 18 条真实 PostgreSQL；
+  workflow 1118 → **1136**、全量 2344 → **2362**
+  （15 / 10 / 95 / 132 / 1136 / 907 / 67）；九段 E2E **261** 回归；
+  空库 **25 / 35 / 40 / 116** 不变。
+- 灵敏度：① 移除 Provider 前幂等读取 → 第 2 条 Provider 次数失败；
+  ② 把正文塞进 DTO → 第 3 条泄漏失败；③ 少插最后一条 issue → deferred
+  exact-count 在提交时报 `RestrictViolation`，第 1 条整体失败；恢复后 18/18。
+- 未做：running / failed 生命周期、失败 run、租约 / attempt token / 重试；
+  Worker / Coordinator / Runtime / ToolWorkflow；API / UI / 浏览器 E2E；
+  问题处置 / 自动采纳 / 改写；Librarian、Story Bible / Entity / WorkSetting
+  写回；RAG / 图谱、migration、推送远端。

@@ -1291,6 +1291,15 @@ ordinal 必须**小于** `issue_count` 且等于现有问题数（从 0 连续�
 核对 `COUNT(issues) = issue_count`：同事务先写 run、再逐条写 issue 是允许的，
 少插（实际 < 声明）整事务提交失败并回滚，多插由即时 upper-bound 先拒绝。
 
+**C1-D-D-B 服务口径（无表变化）**：`persistNovelChapterCandidateContinuityReview`
+只写**成功**结论——一条 `succeeded` run 与全部 issue 在同一个 Work 写锁事务内
+提交，靠 `DEFERRABLE INITIALLY DEFERRED` 的 exact-count 在事务结束时看到完整
+明细；不关闭、不绕过、不改成 immediate。同 `(candidate_id, input_digest)` 已有
+成功结果时直接读回（`deduplicated=true`、`usage=null`），不重复调用 Provider；
+Provider / 输入 / 输出错误与非 `succeeded` 同 digest 行都零写入并原样传播稳定
+错误，不覆盖旧结论。服务不改候选、章节、任务、Story Bible、Entity、
+WorkSetting，也不写 `audit_logs` / `task_contexts` / `llm_call_logs`。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）
