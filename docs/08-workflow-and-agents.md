@@ -6179,7 +6179,7 @@ scene / foreshadowing / question`。
   `AT-WF-622`。发 REV-01：所有 INSERT 强制 `attempt_no=1`，后续递增只能
   经 failed→running；同时把本卡验收行顺延为 623..632。
 
-**C1-D-D-C-A-REV-01 新 run 首尝试强制（实现完成，待本地复审）**
+**C1-D-D-C-A-REV-01 新 run 首尝试强制（本地复审通过）**
 
 - 修复点：`novel_continuity_review_runs_insert_guard` 的 `BEGIN` 最前面增加
   `IF NEW."attempt_no" <> 1 THEN RAISE EXCEPTION '新 continuity review run 的
@@ -6203,3 +6203,15 @@ scene / foreshadowing / question`。
 - 未做：claim / renew / fail / retry / takeover 服务；Provider 失败落库、
   Worker 接线、API / UI / Coordinator / Runtime / ToolWorkflow；修改重试 /
   lease / 清锁规则；新 migration、RAG / 图谱、推送远端。
+- **Codex 独立复审通过**：persistence **45/45**；直接 SQL 新建 running +
+  `attempt_no=2` 现在返回 PostgreSQL `23001`，错误只含固定文案，run 行数
+  仍为 0；显式 / 默认 1 与 `failed(1) → running(2)` 的 token 轮换保持通过。
+  全量 **2379**（15 / 10 / 95 / 132 / 1153 / 907 / 67）、九段 E2E **261**、
+  空库 **25 / 35 / 40 / 121** 与 lint / typecheck / build / 格式 /
+  whitespace 全绿。首轮全量曾出现既有 `novel-continuity-review-store`
+  并发 Provider 调用计数的调度型波动；该用例单独连续复跑 5 次、第二轮完整
+  全量均通过，契约只要求唯一 run / issues，不要求并发双方都调用 Provider，
+  不构成本卡缺陷。
+- 下一步只做 `C1-D-D-C-B` 的 claim / renew / fail / retry / takeover 纯服务
+  生命周期：显式 `workerId + attemptNo + attemptToken` fence、数据库时钟租约、
+  过期接管确定性；暂不接 Provider 成功持久化、Worker / API / UI。

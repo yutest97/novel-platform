@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-C-A-REV-01",
   "card": "docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "69d8c44",
   "traeCommit": "a37c4fcddbf85b4b68ec5de880534316361f430e",
   "reviewCommit": null,
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-17T02:38:14.0504895+08:00"
+  "nextTask": "C1-D-D-C-B",
+  "updatedAt": "2026-11-17T03:07:04.1534086+08:00"
 }

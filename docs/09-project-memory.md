@@ -69,9 +69,9 @@
   （workflow 1136 / 全量 2362 / 九段 E2E 261）
   C1-D-D-C-A Continuity run 生命周期结构首次复审不通过
   （workflow 1149 / 全量 2375 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-C-A-REV-01 新 run 首尝试强制实现完成、待本地复审
+  C1-D-D-C-A-REV-01 新 run 首尝试强制本地复审通过
   （workflow 1153 / 全量 2379 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-C-A-REV-01 本地复审
+  下一步 C1-D-D-C-B Continuity review 生命周期纯服务
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1460,7 +1460,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B 均本地复审通过；C1-D-D-C-A 首次复审不通过 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 均本地复审通过；下一步 C1-D-D-C-B |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1471,7 +1471,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-A-REV-01 | issue 数量一致性 | 本地复审通过：即时 guard + deferred exact-count；28 条真实 PostgreSQL，workflow 1118 / 全量 2344 |
 | C1-D-D-B | Continuity 成功结果持久化 | 本地复审通过：复用只读装配 + Agent，单事务原子写入 succeeded run 与完整 issues；同输入幂等、失败零写入；18 条真实 PostgreSQL，workflow 1136 / 全量 2362 |
 | C1-D-D-C-A | Continuity 生命周期结构 | 首次复审不通过：INSERT 可显式写 `attempt_no=2`；验收编号复用 AT-WF-622 |
-| C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 实现完成、待本地复审：INSERT guard 强制 attempt_no=1，默认 1 保留；新增 4 条真实 PostgreSQL；workflow 1153 / 全量 2379 |
+| C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 本地复审通过：直接 SQL 非 1 新建返回 23001 且 0 行；persistence 45/45；workflow 1153 / 全量 2379 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1754,7 +1754,9 @@ C1-D-D-B 卡：
 C1-D-D-C-A 卡：
 `docs/tasks/C1-D-D-C-A-continuity-review-lifecycle-schema.md`（首次复审不通过）。
 C1-D-D-C-A-REV-01 卡：
-`docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md`（实现完成，待本地复审）。
+`docs/tasks/C1-D-D-C-A-REV-01-initial-attempt-and-acceptance-ids.md`（本地复审通过）。
+C1-D-D-C-B 卡：
+`docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md`（待执行）。
 
 当前下一步：
 
@@ -2201,7 +2203,7 @@ C1-D-D-C-A-REV-01 卡：
   三项灵敏度分别命中第 39 / 30 / 35 条，恢复后 41/41。复审实验新建
   running + `attempt_no=2` 被接受；下一步 C1-D-D-C-A-REV-01 强制所有 INSERT
   attempt_no=1，并修正重复验收编号；
-- `C1-D-D-C-A-REV-01` 实现完成、待本地复审：在
+- `C1-D-D-C-A-REV-01` 本地复审通过：在
   `novel_continuity_review_runs_insert_guard` 的 `BEGIN` 最前面加
   `IF NEW.attempt_no <> 1` 拒绝，running / succeeded / failed 三类新建 run
   都只能从 attempt 1 开始；省略列仍走 `DEFAULT 1`，显式 1 通过，0 / 2 / 负数
@@ -2212,8 +2214,12 @@ C1-D-D-C-A-REV-01 卡：
   Work / candidate / digest；succeeded/failed 伪造被拒且原 failed 行不变）；
   workflow 1149 → **1153**、全量 2375 → **2379**（15 / 10 / 95 / 132 / 1153 /
   907 / 67）、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 / build
-  全 0。一项灵敏度命中第 44 条，恢复后 45/45。下一步只做
-  C1-D-D-C-A-REV-01 本地复审；
+  全 0。一项灵敏度命中第 44 条，恢复后 45/45。Codex 独立 SQL 探针确认
+  `attempt_no=2` 新建现在由 `23001` 拒绝且 0 行；全量第二个干净轮次 2379
+  全绿。首轮既有 store 并发 Provider 计数有一次调度型波动，焦点连续复跑
+  与完整复跑均通过，不要求并发双方都调用 Provider，故不阻断。下一步只做
+  C1-D-D-C-B claim / renew / fail / retry / takeover 纯服务生命周期，暂不接
+  Provider 成功持久化 / Worker / API / UI；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3557,6 +3563,11 @@ D-119 Continuity review run 的新建行必须显式满足 `attempt_no=1`；`DEF
       不能替代 INSERT 约束。只有 failed→running 可以递增到 N+1，所有
       running / succeeded / failed 初始 INSERT 传入非 1 都必须由 INSERT guard
       拒绝；`attempt_no >= 1` CHECK 只作兜底。
+D-120 C1-D-D-C-B 只实现 Continuity review run 的数据库生命周期服务：
+      claim / renew / fail / retry / takeover 必须用显式
+      `workerId + attemptNo + attemptToken` fence，租约读写统一用数据库时钟；
+      过期接管在同一事务内终结旧 attempt 并以 N+1 新 token 重新 claim。
+      暂不接 Provider 成功持久化、Worker / API / UI。
 ```
 
 ---

@@ -1993,6 +1993,7 @@ lease guard、终态清锁、exact-count / append-only，不新增 migration。
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-634 | 新 run 首尝试强制 | 省略 `attempt_no` → 默认 1；显式 1 → 成功；2 / 0 / -1 → INSERT guard 拒绝且 0 行；succeeded / failed 伪造 2 被拒且原 failed 行不变；错误信息不回显 Work / candidate / digest；`failed(1) → running(2)` 仍成功（既有第 38 条） | `packages/workflow/test/novel-continuity-review-persistence.test.ts`（42–45，38） |
+| AT-WF-635 | C1-D-D-C-A-REV-01 本地复审通过 | 独立复跑 persistence **45/45**；直接 SQL 新建 running + `attempt_no=2` 现在由 PostgreSQL `23001` 拒绝，固定文案不含业务标识，run 行数为 0；显式 / 默认 1 与 `failed(1) → running(2)` 保持通过。全量 **2379**、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与 lint / typecheck / build / 格式 / whitespace 均通过；未发现剩余缺陷。下一步 C1-D-D-C-B 纯服务生命周期 | `novel-continuity-review-persistence.test.ts`、全量 / 九段 E2E / 静态日志 |
 
 回归数字：persistence 41 → **45**（新增 4 条真实 PostgreSQL）；workflow
 1149 → **1153**、全量 2375 → **2379**（15 / 10 / 95 / 132 / 1153 / 907 / 67）、
@@ -2000,3 +2001,8 @@ lease guard、终态清锁、exact-count / append-only，不新增 migration。
 
 灵敏度（执行后还原）：临时把 INSERT `attempt_no=1` 判断改成 `IF false` →
 第 44 条 `attempt_no=2` 绕过用例失败；恢复后 45/45。
+
+复审说明：首次全量运行时，既有 `novel-continuity-review-store` 的并发同输入
+Provider 调用计数曾出现 `2 → 1` 的调度型波动；该用例单独连续复跑 5 次均通过，
+第二轮未修改代码的完整全量 **2379** 全绿。服务契约只要求唯一 run / issues，
+不要求两个并发调用都必须实际调用 Provider，因此不作为本次 REV-01 的阻断项。
