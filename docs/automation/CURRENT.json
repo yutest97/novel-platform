@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-C-B",
-  "card": "docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md",
-  "status": "ready_for_review",
-  "baseCommit": "f1ec2de",
-  "traeCommit": "b68c69198f321265ea1bbf9887f97c79dad7b74a",
+  "taskId": "C1-D-D-C-B-REV-01",
+  "card": "docs/tasks/C1-D-D-C-B-REV-01-renew-lease-expiry-error.md",
+  "status": "ready_for_trae",
+  "baseCommit": "b68c691",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-17T03:33:32.8693566+08:00"
+  "updatedAt": "2026-11-17T12:44:12.4105872+08:00"
 }

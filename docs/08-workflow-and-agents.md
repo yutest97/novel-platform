@@ -6263,3 +6263,22 @@ scene / foreshadowing / question`。
 - 未做：调用 Continuity Provider、改造 C1-D-D-B 成功持久化；Worker / API / UI /
   Coordinator / Runtime / ToolWorkflow；自动采纳 / 问题处置 / 正文改写；
   新 migration / 表 / 列 / 放宽约束；RAG / 图谱、推送远端。
+
+**C1-D-D-C-B 首次本地复审不通过**
+
+- 直达 lifecycle 测试 **20/20** 通过，claim / renew / fail / expired takeover /
+  read 主链与既有 fence 均成立。
+- 复审发现一个未覆盖的时间窗口：`renewNovelContinuityReviewLease` 先在同一
+  事务内读取 `clock_timestamp() >= lease_until` 为 false，随后执行 UPDATE 时
+  数据库 guard 会再次取 `clock_timestamp()`。若 lease 恰好在这两个时刻之间
+  过期，UPDATE 抛 PostgreSQL `23001`，Prisma 暴露为 `P2010`，调用方无法收到
+  约定的 `NOVEL_RUN_LEASE_LOST`。
+- 确定性复现方式：在测试库临时创建按字母序先执行的 BEFORE UPDATE trigger，
+  `pg_sleep(1.5)`，把 running run 的 lease 设为 1 秒后；服务完成首读后，
+  数据库 guard 在 UPDATE 时必然看到过期。实际错误为
+  `PrismaClientKnownRequestError(P2010)`，底层 `23001` 文案为
+  `continuity review run 的 lease 已过期，不能续租`。临时 trigger / function
+  已在探针结束后清理。
+- 发 `C1-D-D-C-B-REV-01`：只在续租 UPDATE 精确命中该 lease 过期数据库错误时
+  收敛为 `NOVEL_RUN_LEASE_LOST`；不得 catch 所有数据库异常。新增同样的
+  trigger 延迟真实 PostgreSQL 回归，并保持误报错误不被吞掉。

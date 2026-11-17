@@ -2061,3 +2061,7 @@ runId 以外的业务内容，不拼接原始异常。
 2. 删除 takeover 的 lease 过期判断 → 第 13 条未过期接管失败；
 3. 删除 renew 的 attempt 身份 fence → 第 7 条旧 attempt 续租失败；
    三项恢复后 20/20。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-641 | C1-D-D-C-B 首次本地复审不通过 | 20 条既有 PostgreSQL 测试通过，claim / renew / fail / takeover 主链成立；但 `renew` 在服务内先读到 lease 未过期、随后数据库 guard 再次取时钟时可能已经过期。用名为 `aaa_*` 的临时 BEFORE UPDATE trigger 延迟 1.5 秒稳定复现后，调用方收到 Prisma `P2010 / PostgreSQL 23001`，而不是约定的 `NOVEL_RUN_LEASE_LOST`。发 REV-01：只对这一精确数据库竞态做稳定错误归一化，并加入确定性真实 PostgreSQL 回归 | `novel-continuity-review-lifecycle.test.ts`、一次性并发探针、`docs/04` |
