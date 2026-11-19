@@ -9,12 +9,17 @@ import type { PrismaClient } from '@novel/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { NovelContinuityIssue } from '../src/novel/continuity-agent.js';
-import { executeNovelContinuityReviewAttempt } from '../src/novel/continuity-review-execution.js';
+import {
+  executeNovelContinuityReviewAttempt,
+  retryNovelContinuityReviewAttemptFromPrepared,
+} from '../src/novel/continuity-review-execution.js';
 import { startNovelContinuityReviewAttempt } from '../src/novel/continuity-review-attempts.js';
 import {
   failNovelContinuityReviewAttempt,
+  readNovelContinuityReviewLifecycle,
   takeoverExpiredNovelContinuityReviewAttempt,
 } from '../src/novel/continuity-review-lifecycle.js';
+import { prepareNovelChapterCandidateContinuityInput } from '../src/novel/continuity-service.js';
 import { ModelProviderError, type ModelProvider } from '../src/model-types.js';
 import {
   C1_LONG_TEXT,
@@ -159,14 +164,16 @@ interface StubOptions {
   readonly fail?: Error;
   readonly onCall?: () => Promise<void>;
   readonly resultIdentity?: { readonly provider: string; readonly model: string };
+  readonly name?: string;
+  readonly defaultModel?: string;
 }
 
 function stubProvider(respond: () => unknown, options: StubOptions = {}): StubProvider {
   let calls = 0;
   const identity = options.resultIdentity ?? { provider: 'stub', model: 'stub-model' };
   const provider: ModelProvider = {
-    name: 'stub',
-    defaultModel: 'stub-model',
+    name: options.name ?? 'stub',
+    defaultModel: options.defaultModel ?? 'stub-model',
     async generateJson() {
       calls += 1;
       if (options.delayMs !== undefined) {
@@ -202,6 +209,7 @@ function executeInput(
     readonly candidateId?: string;
     readonly maxChapters?: number;
     readonly writerWorkerId?: string;
+    readonly retryFailed?: boolean;
   } = {},
 ) {
   return {
@@ -210,6 +218,7 @@ function executeInput(
     chapterId: overrides.chapterId ?? fixture.chapterId,
     candidateId: overrides.candidateId ?? fixture.candidateId,
     ...(overrides.maxChapters === undefined ? {} : { maxChapters: overrides.maxChapters }),
+    ...(overrides.retryFailed === undefined ? {} : { retryFailed: overrides.retryFailed }),
     provider,
     writerWorkerId: overrides.writerWorkerId ?? 'worker-exec',
   };
@@ -348,6 +357,34 @@ async function forceTakeover(candidateId: string): Promise<void> {
     expectedAttemptNo: row.attemptNo,
     expectedAttemptToken: row.attemptToken,
   });
+}
+
+/** 用旧 Provider 身份制造 attempt 1 failed，返回 runId。 */
+async function createFailedAttempt(
+  fixture: Fixture,
+  candidateId = fixture.candidateId,
+): Promise<string> {
+  const failing = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+    fail: new ModelProviderError('MODEL_TIMEOUT', '第一次执行失败'),
+    name: 'old-provider',
+    defaultModel: 'old-model',
+  });
+  await expect(
+    executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, failing.provider, { candidateId }),
+    ),
+  ).rejects.toMatchObject({ code: 'MODEL_TIMEOUT' });
+
+  const rows = await db.$queryRawUnsafe<Array<{ runId: string }>>(
+    'SELECT "id" AS "runId" FROM "novel_continuity_review_runs" WHERE "candidate_id" = $1::uuid',
+    candidateId,
+  );
+  const runId = rows[0]?.runId;
+  if (runId === undefined) {
+    throw new Error('没有 failed run');
+  }
+  return runId;
 }
 
 describe('Continuity review execution（C1-D-D-D-A）', () => {
@@ -863,5 +900,340 @@ describe('Continuity review execution（C1-D-D-D-A）', () => {
     expect(terminal.status).toBe('terminal');
     expect(terminalStub.calls()).toBe(0);
     expect(JSON.stringify(terminal)).not.toContain(C1_LONG_TEXT);
+  });
+
+  it('16. 默认 retryFailed=false：failed → retry_required、Provider 0 次、attempt 不变', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const before = await readRun(runId);
+
+    const next = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, next.provider),
+    );
+
+    expect(result).toEqual({ status: 'retry_required', runId, attemptNo: 1 });
+    expect(next.calls()).toBe(0);
+    expect(await readRun(runId)).toEqual(before);
+    expect(before).toMatchObject({
+      status: 'failed',
+      attemptNo: 1,
+      provider: 'old-provider',
+      model: 'old-model',
+    });
+  });
+
+  it('17. retryFailed=true：failed attempt1 → claim attempt2、Provider 1 次、succeeded', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      resultIdentity: { provider: 'gateway', model: 'gateway-model' },
+    });
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, {
+        retryFailed: true,
+        writerWorkerId: 'worker-retry',
+      }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'succeeded',
+      runId,
+      attemptNo: 2,
+      passed: true,
+      issueCount: 0,
+      provider: 'gateway',
+      model: 'gateway-model',
+    });
+    expect(stub.calls()).toBe(1);
+    expect(await countRunsByWork(fixture.chain.workId)).toBe(1);
+    expect(await readRun(runId)).toMatchObject({
+      status: 'succeeded',
+      attemptNo: 2,
+      passed: true,
+      issueCount: 0,
+      lockedBy: null,
+      provider: 'gateway',
+      model: 'gateway-model',
+    });
+  });
+
+  it('18. retry attempt2 Provider 失败：attempt2 failed、固定码、无 issue、claim 写入当前身份', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const failure = new ModelProviderError('MODEL_TIMEOUT', '重试仍然超时');
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      fail: failure,
+      name: 'stub',
+      defaultModel: 'stub-model',
+    });
+
+    const caught = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, {
+        retryFailed: true,
+        writerWorkerId: 'worker-retry',
+      }),
+    ).catch((error: unknown) => error);
+
+    expect(caught).toBe(failure);
+    expect(stub.calls()).toBe(1);
+    const row = await readRun(runId);
+    expect(row).toMatchObject({
+      status: 'failed',
+      attemptNo: 2,
+      errorCode: 'MODEL_TIMEOUT',
+      passed: null,
+      issueCount: 0,
+      lockedBy: null,
+      provider: 'stub',
+      model: 'stub-model',
+    });
+    expect(await countIssues(runId)).toBe(0);
+  });
+
+  it('19. retry 成功后 completion 前 takeover：LEASE_LOST，attempt3 不被旧结果覆盖', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      onCall: async () => {
+        await forceTakeover(fixture.candidateId);
+      },
+    });
+
+    await expect(
+      executeNovelContinuityReviewAttempt(
+        db,
+        executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-retry' }),
+      ),
+    ).rejects.toMatchObject({ code: 'NOVEL_RUN_LEASE_LOST' });
+    expect(stub.calls()).toBe(1);
+
+    const row = await readRun(runId);
+    expect(row).toMatchObject({
+      status: 'running',
+      attemptNo: 3,
+      lockedBy: 'worker-new',
+      passed: null,
+      issueCount: 0,
+    });
+    expect(await countIssues(runId)).toBe(0);
+  });
+
+  it('20. retry Provider 失败后 fail 前 takeover：LEASE_LOST，新 attempt 保持', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      fail: new ModelProviderError('MODEL_TIMEOUT', '重试超时'),
+      onCall: async () => {
+        await forceTakeover(fixture.candidateId);
+      },
+    });
+
+    const caught = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-retry' }),
+    ).catch((error: unknown) => error);
+
+    expect((caught as { code?: string }).code).toBe('NOVEL_RUN_LEASE_LOST');
+    expect(await readRun(runId)).toMatchObject({
+      status: 'running',
+      attemptNo: 3,
+      lockedBy: 'worker-new',
+      passed: null,
+      errorCode: null,
+    });
+  });
+
+  it('21. 并发 retryFailed=true：只一个 claim 成功、Provider 最多 1 次', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      delayMs: 200,
+    });
+
+    const settled = await Promise.allSettled([
+      executeNovelContinuityReviewAttempt(
+        db,
+        executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-a' }),
+      ),
+      executeNovelContinuityReviewAttempt(
+        db,
+        executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-b' }),
+      ),
+    ]);
+
+    const succeeded = settled.filter(
+      (entry) => entry.status === 'fulfilled' && entry.value.status === 'succeeded',
+    );
+    expect(succeeded).toHaveLength(1);
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') {
+        if (entry.value.status !== 'succeeded') {
+          expect(entry.value.status).toBe('busy');
+        }
+      } else {
+        expect((entry.reason as { code?: string }).code).toBe('NOVEL_RUN_LEASE_LOST');
+      }
+    }
+    expect(stub.calls()).toBe(1);
+    expect(await readRun(runId)).toMatchObject({
+      status: 'succeeded',
+      attemptNo: 2,
+      passed: true,
+    });
+    expect(await countRunsByWork(fixture.chain.workId)).toBe(1);
+  });
+
+  it('22. read 后 claim 前 token 变化：LEASE_LOST、Provider 0 次', async () => {
+    const fixture = await seedCandidate();
+    const runId = await createFailedAttempt(fixture);
+    const prepared = await prepareNovelChapterCandidateContinuityInput(db, {
+      authorId,
+      workId: fixture.chain.workId,
+      chapterId: fixture.chapterId,
+      candidateId: fixture.candidateId,
+    });
+    const stale = await readNovelContinuityReviewLifecycle(db, { authorId, runId });
+    expect(stale).toMatchObject({ status: 'failed', attemptNo: 1 });
+
+    await tamperWithDisabledTriggers(db, ['novel_continuity_review_runs'], async (tx) => {
+      await tx.$executeRawUnsafe(
+        'UPDATE "novel_continuity_review_runs" SET "attempt_token" = gen_random_uuid() WHERE "id" = $1::uuid',
+        runId,
+      );
+    });
+
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const caught = await retryNovelContinuityReviewAttemptFromPrepared(db, {
+      prepared,
+      runId,
+      failedAttemptNo: stale.attemptNo,
+      failedAttemptToken: stale.attemptToken,
+      authorId,
+      provider: stub.provider,
+      writerWorkerId: 'worker-retry',
+    }).catch((error: unknown) => error);
+
+    expect((caught as { code?: string }).code).toBe('NOVEL_RUN_LEASE_LOST');
+    expect(stub.calls()).toBe(0);
+    expect(await readRun(runId)).toMatchObject({ status: 'failed', attemptNo: 1 });
+  });
+
+  it('23. terminal / busy 即使 retryFailed=true：Provider 0 次、零覆盖', async () => {
+    const terminalFixture = await seedCandidate();
+    const first = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const created = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(terminalFixture, first.provider),
+    );
+    if (created.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+    const terminalBefore = await readRun(created.runId);
+    const terminalStub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const terminal = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(terminalFixture, terminalStub.provider, { retryFailed: true }),
+    );
+    expect(terminal.status).toBe('terminal');
+    expect(terminalStub.calls()).toBe(0);
+    expect(await readRun(created.runId)).toEqual(terminalBefore);
+
+    const busyFixture = await seedCandidate();
+    const started = await startNovelContinuityReviewAttempt(db, {
+      authorId,
+      workId: busyFixture.chain.workId,
+      chapterId: busyFixture.chapterId,
+      candidateId: busyFixture.candidateId,
+      provider: 'manual',
+      model: 'manual-model',
+      writerWorkerId: 'worker-owner',
+    });
+    if (started.status !== 'running') {
+      throw new Error('期望 running');
+    }
+    const busyBefore = await readRun(started.runId);
+    const busyStub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const busy = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(busyFixture, busyStub.provider, { retryFailed: true }),
+    );
+    expect(busy).toEqual({ status: 'busy', runId: started.runId, attemptNo: 1 });
+    expect(busyStub.calls()).toBe(0);
+    expect(await readRun(started.runId)).toEqual(busyBefore);
+  });
+
+  it('24. 无现有 run 时 retryFailed=true：正常创建并执行 attempt1', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, { retryFailed: true }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'succeeded',
+      attemptNo: 1,
+      passed: true,
+      issueCount: 0,
+    });
+    expect(stub.calls()).toBe(1);
+    expect(await countRunsByWork(fixture.chain.workId)).toBe(1);
+  });
+
+  it('25. retry 成功 DTO / 数据库行 / 业务表零副作用', async () => {
+    const fixture = await seedCandidate();
+    const before = await sideEffectSnapshot(fixture);
+    const runId = await createFailedAttempt(fixture);
+    expect(await sideEffectSnapshot(fixture)).toEqual(before);
+
+    const stub = stubProvider(() => ({
+      passed: false,
+      memoryTruncated: false,
+      issues: [issue()],
+    }));
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-retry' }),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+    expect(result).toMatchObject({ runId, attemptNo: 2, passed: false, issueCount: 1 });
+
+    const dto = JSON.stringify(result);
+    for (const forbidden of [
+      C1_LONG_TEXT,
+      '候选正文',
+      'inputDigest',
+      'sourceRevisions',
+      'digest',
+      'prompt',
+      'messages',
+      'lease',
+      'locked',
+    ]) {
+      expect(dto).not.toContain(forbidden);
+    }
+
+    const rows = await db.$queryRawUnsafe<Array<{ runJson: string; issueJson: string }>>(
+      `SELECT (SELECT row_to_json(r)::text FROM "novel_continuity_review_runs" r
+                WHERE r."id" = $1::uuid) AS "runJson",
+              (SELECT row_to_json(i)::text FROM "novel_continuity_review_issues" i
+                WHERE i."run_id" = $1::uuid) AS "issueJson"`,
+      runId,
+    );
+    const stored = `${rows[0]?.runJson ?? ''}${rows[0]?.issueJson ?? ''}`;
+    expect(stored).not.toContain(C1_LONG_TEXT);
+    expect(stored).not.toContain('候选正文');
+    expect(stored).not.toContain('messages');
+
+    expect(await sideEffectSnapshot(fixture)).toEqual(before);
   });
 });

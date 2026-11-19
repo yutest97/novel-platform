@@ -1345,6 +1345,22 @@ fence 丢失时传播 `NOVEL_RUN_LEASE_LOST`。completion fence 不符同样直�
 `NOVEL_RUN_LEASE_LOST`，不尝试 fail、不覆盖 takeover 后的新 attempt。本服务不接
 Worker / API / UI，不写 `llm_call_logs` / `task_contexts`，无 migration。
 
+**C1-D-D-D-B 显式 failed retry（无表变化）**：
+`executeNovelContinuityReviewAttempt` 新增可选 `retryFailed`，默认 `false`，
+保持 failed → `retry_required`、Provider 0 次、零写入、不 claim。
+显式 `retryFailed=true` 时：start 仍按 `(candidate_id, input_digest)` 返回同一
+failed run；服务只读 `readNovelContinuityReviewLifecycle` 取得当前 failed
+`attempt_no / attempt_token`，确认 work / chapter / candidate 与本次 prepared
+一致后，调既有 `claimNovelContinuityReviewRetry`（owner = 本次
+`writerWorkerId`，expected attempt / token = 刚读到的 failed 行）升级到
+attempt N+1，再用**同一 prepared** 调 Provider 并沿用 completion / fail。
+读取后、claim 前 token 变化或 takeover → claim 抛
+`NOVEL_RUN_LEASE_LOST`，Provider 0 次。claim 与 takeover 共用
+`updateToRunning`；claim 可额外传入当前服务端 `provider / model`，在同一事务
+写入 attempt N+1 的初始身份（未提供时保持原值，既有调用方行为不变）。新 run
+与 retry 共用同一 `executeRunningNovelContinuityReviewAttempt`，只有一套错误
+映射与 success / fail 逻辑。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

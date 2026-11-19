@@ -1,13 +1,16 @@
 /**
- * C1-D-D-D-A：Continuity review **Provider 执行编排**。
+ * C1-D-D-D-A / C1-D-D-D-B：Continuity review **Provider 执行编排**。
  *
- * 只把已验收的四段能力串起来：
- * prepare 一次 → start / 复用 run → Provider 调用 → success / fail 终结。
+ * 把已验收能力串起来：
+ * prepare 一次 → start / 复用 run（可选显式 retry claim）→ Provider 调用 →
+ * success / fail 终结。
  *
  * 边界：
  * - 不接 Worker / HTTP API / UI / Coordinator / Runtime / ToolWorkflow；
- * - 不自动 claim / 重试 / renew / heartbeat / takeover；
- * - 每个新 running attempt 只调用 Provider 一次；
+ * - 默认不自动 claim：只有显式 `retryFailed=true` 才把 failed run 升级为
+ *   下一 attempt；
+ * - 不做 renew / heartbeat / 自动 takeover；
+ * - 每个 running attempt 只调用 Provider 一次；
  * - terminal / busy / retry_required 三种复用状态 Provider 0 次、零写入；
  * - 失败只写固定安全错误码，不落库原始异常、prompt、正文或 HTTP 响应；
  * - 本模块只在 workflow 内部使用，不进入 `src/index.ts`。
@@ -16,7 +19,7 @@
 import type { PrismaClient } from '@novel/db';
 
 import { AgentInputInvalidError, AgentOutputInvalidError, AgentRunner } from '../agent.js';
-import { WorkflowError } from '../errors.js';
+import { NonRetryableTaskError, WorkflowError } from '../errors.js';
 import { isModelProviderError, type ModelProvider } from '../model-types.js';
 import { NOVEL_CONTINUITY_AGENT, runNovelContinuity } from './continuity-agent.js';
 import {
@@ -28,9 +31,16 @@ import {
   type NovelContinuityReviewSuccessRecord,
   type NovelContinuityReviewTerminalAttempt,
 } from './continuity-review-attempts.js';
-import { failNovelContinuityReviewAttempt } from './continuity-review-lifecycle.js';
+import {
+  claimNovelContinuityReviewRetry,
+  failNovelContinuityReviewAttempt,
+  readNovelContinuityReviewLifecycle,
+  type NovelContinuityReviewAttemptHandle,
+  type NovelContinuityReviewLifecycleRecord,
+} from './continuity-review-lifecycle.js';
 import {
   prepareNovelChapterCandidateContinuityInput,
+  type PreparedNovelContinuityCandidate,
   type PrepareNovelContinuityCandidateInput,
 } from './continuity-service.js';
 
@@ -45,12 +55,23 @@ type FailErrorCode =
   | 'MODEL_INVALID_RESPONSE'
   | 'WORKFLOW_STEP_FAILED';
 
+function invalidInput(message: string): NonRetryableTaskError {
+  return new NonRetryableTaskError('TASK_INPUT_INVALID', message);
+}
+
 export interface ExecuteNovelContinuityReviewAttemptInput extends PrepareNovelContinuityCandidateInput {
   /** 只在本次 attempt 内使用；不把 Key / prompt / 原始响应带出。 */
   readonly provider: ModelProvider;
   readonly writerWorkerId: string;
   readonly leaseMs?: number;
   readonly signal?: AbortSignal;
+  /**
+   * 默认 `false`：已有 failed 只返回 `retry_required`。
+   *
+   * 显式 `true` 时才读取当前 failed attempt 的 fence、调用既有 claim 服务
+   * 升级到 attempt N+1，再用同一 prepared 执行。
+   */
+  readonly retryFailed?: boolean;
 }
 
 export type ExecuteNovelContinuityReviewAttemptResult =
@@ -81,38 +102,59 @@ function mapFailureErrorCode(error: unknown): FailErrorCode {
   return 'WORKFLOW_STEP_FAILED';
 }
 
-/**
- * 执行一次 Continuity review attempt。
- *
- * 成功路径使用**同一份 prepared** 调用 Provider 与创建 run，避免重复装配
- * 产生不同 digest；失败路径先用本轮 handle 的四项 fence 把 running 稳定终结
- * 为 failed，再原样抛出 Provider / Agent 错误。fail 自身失败时优先传播
- * fail 的错误（fence 丢失 → `NOVEL_RUN_LEASE_LOST`），不用旧错误掩盖。
- *
- * completion 的 fence 不符直接传播 `NOVEL_RUN_LEASE_LOST`，不尝试 fail，
- * 也不覆盖 takeover 后的新 attempt。
- */
-export async function executeNovelContinuityReviewAttempt(
-  db: PrismaClient,
-  input: ExecuteNovelContinuityReviewAttemptInput,
-): Promise<ExecuteNovelContinuityReviewAttemptResult> {
-  const prepared = await prepareNovelChapterCandidateContinuityInput(db, input);
-  const runner = new AgentRunner(input.provider);
-
-  const started = await startNovelContinuityReviewAttemptFromPrepared(db, prepared, {
-    provider: input.provider.name,
-    model: runner.resolveModel(NOVEL_CONTINUITY_AGENT),
-    writerWorkerId: input.writerWorkerId,
-    ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }),
-  });
-  if (started.status !== 'running') {
-    return started;
+function resolveRetryFailed(value: unknown): boolean {
+  if (value === undefined) {
+    return false;
   }
-  const handle: NovelContinuityReviewStartedAttempt = started;
+  if (typeof value !== 'boolean') {
+    throw invalidInput('retryFailed 不合法');
+  }
+  return value;
+}
+
+/**
+ * start 返回的 failed run 必须与本次 prepared 的 work / chapter / candidate 一致；
+ * 不按 candidateId 盲目 claim 其它 digest。
+ */
+function assertRetryTarget(
+  prepared: PreparedNovelContinuityCandidate,
+  runId: string,
+  lifecycle: NovelContinuityReviewLifecycleRecord,
+): void {
+  if (
+    lifecycle.runId !== runId ||
+    lifecycle.workId !== prepared.workId ||
+    lifecycle.chapterId !== prepared.chapterId ||
+    lifecycle.candidateId !== prepared.candidateId
+  ) {
+    throw new WorkflowError('WORKFLOW_INTERNAL_ERROR', 'Continuity 审阅重试目标与输入不一致');
+  }
+}
+
+export interface ExecuteRunningNovelContinuityReviewAttemptInput {
+  readonly prepared: PreparedNovelContinuityCandidate;
+  readonly handle: NovelContinuityReviewAttemptHandle;
+  readonly authorId: string;
+  readonly provider: ModelProvider;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * 用当前 running handle 执行一次 Provider，并按现有 success / fail 服务终结。
+ *
+ * 新 run 与显式 retry 共用本 helper，只有一套错误映射与 success / fail 逻辑。
+ * completion fence 不符直接传播 `NOVEL_RUN_LEASE_LOST`，不尝试 fail；fail
+ * 自身失败时传播 fail 的错误（fence 丢失 → `NOVEL_RUN_LEASE_LOST`）。
+ */
+export async function executeRunningNovelContinuityReviewAttempt(
+  db: PrismaClient,
+  input: ExecuteRunningNovelContinuityReviewAttemptInput,
+): Promise<NovelContinuityReviewSuccessRecord> {
+  const runner = new AgentRunner(input.provider);
 
   let result: Awaited<ReturnType<typeof runNovelContinuity>>;
   try {
-    result = await runNovelContinuity(runner, prepared.continuityInput, {
+    result = await runNovelContinuity(runner, input.prepared.continuityInput, {
       temperature: 0,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
@@ -122,10 +164,10 @@ export async function executeNovelContinuityReviewAttempt(
     try {
       await failNovelContinuityReviewAttempt(db, {
         authorId: input.authorId,
-        runId: handle.runId,
-        workerId: handle.lockedBy,
-        expectedAttemptNo: handle.attemptNo,
-        expectedAttemptToken: handle.attemptToken,
+        runId: input.handle.runId,
+        workerId: input.handle.lockedBy,
+        expectedAttemptNo: input.handle.attemptNo,
+        expectedAttemptToken: input.handle.attemptToken,
         errorCode,
       });
     } catch (caught) {
@@ -141,14 +183,116 @@ export async function executeNovelContinuityReviewAttempt(
 
   return completeNovelContinuityReviewAttemptSuccess(db, {
     authorId: input.authorId,
-    runId: handle.runId,
-    writerWorkerId: handle.lockedBy,
-    expectedAttemptNo: handle.attemptNo,
-    expectedAttemptToken: handle.attemptToken,
+    runId: input.handle.runId,
+    writerWorkerId: input.handle.lockedBy,
+    expectedAttemptNo: input.handle.attemptNo,
+    expectedAttemptToken: input.handle.attemptToken,
     passed: result.output.passed,
     memoryTruncated: result.output.memoryTruncated,
     issues: result.output.issues,
     provider: result.provider,
     model: result.model,
   });
+}
+
+export interface RetryNovelContinuityReviewAttemptFromPreparedInput {
+  readonly prepared: PreparedNovelContinuityCandidate;
+  readonly runId: string;
+  /** 读取时的 failed attempt fence；claim 失败时 Provider 0 次。 */
+  readonly failedAttemptNo: number;
+  readonly failedAttemptToken: string;
+  readonly authorId: string;
+  readonly provider: ModelProvider;
+  readonly writerWorkerId: string;
+  readonly leaseMs?: number;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * 显式把 failed run claim 成 attempt N+1，再用同一 prepared 执行一次。
+ *
+ * claim 使用调用方提供的 failed fence（来自只读生命周期快照）；若读取后
+ * attempt / token 已变化或被 takeover，claim 抛 `NOVEL_RUN_LEASE_LOST`，
+ * Provider 0 次。claim 成功时同一事务写入当前服务端 Provider 身份。
+ */
+export async function retryNovelContinuityReviewAttemptFromPrepared(
+  db: PrismaClient,
+  input: RetryNovelContinuityReviewAttemptFromPreparedInput,
+): Promise<NovelContinuityReviewSuccessRecord> {
+  const runner = new AgentRunner(input.provider);
+  const handle = await claimNovelContinuityReviewRetry(db, {
+    authorId: input.authorId,
+    runId: input.runId,
+    workerId: input.writerWorkerId,
+    expectedAttemptNo: input.failedAttemptNo,
+    expectedAttemptToken: input.failedAttemptToken,
+    provider: input.provider.name,
+    model: runner.resolveModel(NOVEL_CONTINUITY_AGENT),
+    ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }),
+  });
+  return executeRunningNovelContinuityReviewAttempt(db, {
+    prepared: input.prepared,
+    handle,
+    authorId: input.authorId,
+    provider: input.provider,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  });
+}
+
+/**
+ * 执行一次 Continuity review attempt。
+ *
+ * 成功路径使用**同一份 prepared** 调用 Provider 与创建 run，避免重复装配
+ * 产生不同 digest；默认不 claim failed run；只有 `retryFailed=true` 才读取
+ * 当前 failed fence、显式 claim 下一 attempt 并执行。
+ *
+ * completion 的 fence 不符直接传播 `NOVEL_RUN_LEASE_LOST`，不尝试 fail，
+ * 也不覆盖 takeover 后的新 attempt。
+ */
+export async function executeNovelContinuityReviewAttempt(
+  db: PrismaClient,
+  input: ExecuteNovelContinuityReviewAttemptInput,
+): Promise<ExecuteNovelContinuityReviewAttemptResult> {
+  const retryFailed = resolveRetryFailed(input.retryFailed);
+  const prepared = await prepareNovelChapterCandidateContinuityInput(db, input);
+  const runner = new AgentRunner(input.provider);
+
+  const started = await startNovelContinuityReviewAttemptFromPrepared(db, prepared, {
+    provider: input.provider.name,
+    model: runner.resolveModel(NOVEL_CONTINUITY_AGENT),
+    writerWorkerId: input.writerWorkerId,
+    ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }),
+  });
+
+  if (started.status === 'running') {
+    const handle: NovelContinuityReviewStartedAttempt = started;
+    return executeRunningNovelContinuityReviewAttempt(db, {
+      prepared,
+      handle,
+      authorId: input.authorId,
+      provider: input.provider,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
+  }
+
+  if (started.status === 'retry_required' && retryFailed) {
+    const lifecycle = await readNovelContinuityReviewLifecycle(db, {
+      authorId: input.authorId,
+      runId: started.runId,
+    });
+    assertRetryTarget(prepared, started.runId, lifecycle);
+    return retryNovelContinuityReviewAttemptFromPrepared(db, {
+      prepared,
+      runId: started.runId,
+      failedAttemptNo: lifecycle.attemptNo,
+      failedAttemptToken: lifecycle.attemptToken,
+      authorId: input.authorId,
+      provider: input.provider,
+      writerWorkerId: input.writerWorkerId,
+      ...(input.leaseMs === undefined ? {} : { leaseMs: input.leaseMs }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
+  }
+
+  return started;
 }

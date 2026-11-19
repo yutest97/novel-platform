@@ -2186,3 +2186,44 @@ resolveModel(NOVEL_CONTINUITY_AGENT)`；成功后 completion 使用实际
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-654 | C1-D-D-D-A 本地复审通过 | 独立复跑 execution **15/15**、workflow **1206/1206**、全量 **2432**；单一 prepared、Provider 0/1 次、success / fail 终结、固定错误码、completion / fail takeover 隔离与安全 DTO 均成立。typecheck、ESLint、Prettier、`git diff --check`、`git show --check` 与 build（Next 安全 nudge 后原样重试）通过；专用测试库全量稳定通过。未发现阻断项 | `novel-continuity-review-execution.test.ts`、workflow / 全量 / build 日志 |
+
+## 90. C1-D-D-D-B Continuity review 显式 retry 执行
+
+> 对应 `docs/tasks/C1-D-D-D-B-continuity-review-explicit-retry.md`。
+> 默认 failed 仍返回 `retry_required`；只有显式 `retryFailed=true` 才读取
+> 同一 failed attempt fence、调用既有 claim 升级到 N+1，并用首次 prepared
+> snapshot 执行 Provider / success / fail。不接 Worker / API / UI，不自动
+> claim，无 migration。
+
+单一 prepared：整次调用只 prepare 一次；start、retry claim 与 Provider 共用
+同一 `prepared`；claim 前确认 start 返回的 run 与 prepared 的
+work / chapter / candidate 一致，不按 candidateId 盲目 claim。
+
+执行阶段抽取：新 run 与显式 retry 共用
+`executeRunningNovelContinuityReviewAttempt`，只有一套 Provider 调用、固定
+错误映射与 success / fail 逻辑。
+
+claim 身份：`ClaimNovelContinuityReviewRetryInput` 新增可选
+`provider / model`；claim 成功时在同一事务写入当前服务端 Provider 身份，
+未提供时保持原值（既有 22 条 lifecycle 行为不变）。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-655 | 默认关闭与显式 retry | 默认 `retryFailed=false`：failed → retry_required、Provider 0 次、attempt 不变、provider / model 不变；`retryFailed=true`：attempt1 failed → claim attempt2、Provider 1 次、succeeded、0 issue、清锁；无现有 run 时 `retryFailed=true` 正常创建 attempt1 | `packages/workflow/test/novel-continuity-review-execution.test.ts`（16、17、24） |
+| AT-WF-656 | retry 失败 / stale fence / 并发 | retry attempt2 Provider 失败 → attempt2 failed、固定安全码、无 issue、provider / model 为当前 claim 身份；read 后 claim 前 token 变化 → `NOVEL_RUN_LEASE_LOST`、Provider 0 次；并发 retryFailed=true 只一个 claim 成功、Provider 最多 1 次 | 同上（18、21、22） |
+| AT-WF-657 | takeover 隔离 | retry 成功后 completion 前 takeover → `NOVEL_RUN_LEASE_LOST`，attempt3 不被旧结果覆盖、无 issue；retry Provider 失败后 fail 前 takeover → `NOVEL_RUN_LEASE_LOST`，新 attempt 保持且 error_code 为空 | 同上（19、20） |
+| AT-WF-658 | 非 retry 状态 / 安全与零副作用 | terminal / busy 即使 `retryFailed=true` 也 Provider 0 次、零覆盖；retry 成功 DTO 与数据库行不含正文 / Story Memory / source JSON / digest / prompt / raw / 租约；retry 成功与失败均不改 candidate / chapter / Story Bible / generation_tasks / audit / task_contexts / llm_call_logs | 同上（23、25） |
+
+回归数字：execution 15 → **25** 条真实 PostgreSQL（新增 **10** 条）；
+workflow 1206 → **1216**、全量 2432 → **2442**
+（15 / 10 / 95 / 132 / 1216 / 907 / 67）、九段 E2E **261** 回归、空库
+**25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 默认 `retryFailed=false` 仍自动 claim → 第 16 条被执行为 succeeded 而失败；
+2. claim 去掉 expected attempt token 校验 → 第 22 条 stale token 被接受而失败；
+3. retry 路径另起一套 Provider / completion 且漏掉 fail → 第 18 条 run 仍为
+   running、error_code 为空。
+
+恢复后 25/25。

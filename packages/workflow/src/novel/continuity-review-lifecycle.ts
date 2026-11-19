@@ -191,6 +191,8 @@ async function updateToRunning(
   runId: string,
   workerId: string,
   leaseMs: number,
+  provider?: string,
+  model?: string,
 ): Promise<AttemptUpdateRow> {
   const rows = await tx.$queryRawUnsafe<AttemptUpdateRow[]>(
     `UPDATE "novel_continuity_review_runs"
@@ -201,6 +203,8 @@ async function updateToRunning(
             "locked_by" = $2,
             "lease_until" = clock_timestamp() + ($3::int * interval '1 millisecond'),
             "heartbeat_at" = clock_timestamp(),
+            "provider" = COALESCE($4::text, "provider"),
+            "model" = COALESCE($5::text, "model"),
             "passed" = NULL,
             "issue_count" = 0,
             "error_code" = NULL,
@@ -214,6 +218,8 @@ async function updateToRunning(
     runId,
     workerId,
     leaseMs,
+    provider ?? null,
+    model ?? null,
   );
   const row = rows[0];
   if (row === undefined) {
@@ -285,6 +291,30 @@ export interface ClaimNovelContinuityReviewRetryInput {
   readonly expectedAttemptNo: number;
   readonly expectedAttemptToken: string;
   readonly leaseMs?: number;
+  /**
+   * 可选：claim 成功时同时记录本次服务端 Provider 身份。
+   *
+   * 只允许 failed → running 或 running 期间更新（由数据库 guard 保证）；
+   * 未提供时保持原值，既有调用方行为不变。
+   */
+  readonly provider?: string;
+  readonly model?: string;
+}
+
+const MAX_IDENTITY_LENGTH = 128;
+
+function resolveOptionalIdentity(value: unknown, label: string): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (
+    typeof value !== 'string' ||
+    value.trim() === '' ||
+    value.trim().length > MAX_IDENTITY_LENGTH
+  ) {
+    throw invalidInput(`${label} 不合法`);
+  }
+  return value.trim();
 }
 
 /**
@@ -303,6 +333,11 @@ export async function claimNovelContinuityReviewRetry(
   const expectedAttemptNo = assertAttemptNo(input.expectedAttemptNo);
   const expectedAttemptToken = assertAttemptToken(input.expectedAttemptToken);
   const leaseMs = resolveLeaseMs(input.leaseMs);
+  const provider = resolveOptionalIdentity(input.provider, 'provider');
+  const model = resolveOptionalIdentity(input.model, 'model');
+  if ((provider === undefined) !== (model === undefined)) {
+    throw invalidInput('provider / model 必须同时提供');
+  }
   const workId = await readWorkIdForAuthor(db, runId, input.authorId);
 
   return runWorkWrite(db, workId, async (tx) => {
@@ -316,7 +351,7 @@ export async function claimNovelContinuityReviewRetry(
     ) {
       throw leaseLost();
     }
-    const attempt = await updateToRunning(tx, runId, workerId, leaseMs);
+    const attempt = await updateToRunning(tx, runId, workerId, leaseMs, provider, model);
     return {
       runId,
       workId,

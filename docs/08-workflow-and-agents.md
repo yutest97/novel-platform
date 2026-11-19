@@ -6444,3 +6444,47 @@ scene / foreshadowing / question`。
   retry 策略，读同一 failed attempt 后走现有 claim，拿到 N+1 handle 后复用
   同一 prepared snapshot 执行 Provider / success / fail。暂不接 Worker /
   API / UI，不做无条件自动 claim / heartbeat，无 migration。
+
+**C1-D-D-D-B Continuity review 显式 retry 执行（实现完成，待本地复审）**
+
+- API：`ExecuteNovelContinuityReviewAttemptInput` 新增可选 `retryFailed`
+  （默认 `false`）。默认时保持 D-A 行为：failed → `retry_required`、
+  Provider 0 次、零写入、不 claim。显式 `true` 时才允许从 `retry_required`
+  继续。
+- 显式 retry 流程：
+  1. start 仍按 `(candidate_id, input_digest)` 返回同一 failed run；
+  2. 只读 `readNovelContinuityReviewLifecycle` 取得当前 failed
+     `attemptNo / attemptToken`；
+  3. 校验 run / work / chapter / candidate 与本次 prepared 一致（不按
+     candidateId 盲目 claim 其它 digest）；
+  4. 调 `claimNovelContinuityReviewRetry`（owner = `writerWorkerId`，
+     expected attempt / token = 刚读到的 failed 行）升级到 attempt N+1；
+  5. 用**同一 prepared** 调 Provider，并沿用 completion / fail。
+- claim 身份：`ClaimNovelContinuityReviewRetryInput` 新增可选
+  `provider / model`；claim 与 takeover 共用的 `updateToRunning` 在
+  failed → running 时用 `COALESCE` 写入（未提供保持原值）。执行服务传入
+  当前 `provider.name` 与 `resolveModel(NOVEL_CONTINUITY_AGENT)`，因此
+  retry attempt N+1 的初始身份来自当前服务端配置。
+- 执行阶段抽取：新增
+  `executeRunningNovelContinuityReviewAttempt(db, { prepared, handle,
+  authorId, provider, signal? })`，新 run 与显式 retry 共用同一 Provider
+  调用、固定错误映射与 success / fail 逻辑。
+- fence：read 后 claim 前 token 变化 / takeover → claim 抛
+  `NOVEL_RUN_LEASE_LOST`，Provider 0 次；retry 成功后 completion 前
+  takeover → 旧结果不覆盖新 attempt；retry Provider 失败后 fail 前
+  takeover → 传播 `NOVEL_RUN_LEASE_LOST`，新 attempt 保持。
+- 并发：同 failed run 的并发 `retryFailed=true` 只有一个 claim 成功并调用
+  Provider，另一路 busy 或 `NOVEL_RUN_LEASE_LOST`，Provider 总数最多 1 次。
+- 测试：`novel-continuity-review-execution.test.ts` 15 → **25** 条真实
+  PostgreSQL（新增 10 条），既有 execution 前 15 条、start/completion 16 条、
+  lifecycle 22 条全部回归。
+- 回归：workflow 1206 → **1216**、全量 2432 → **2442**
+  （15 / 10 / 95 / 132 / 1216 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 灵敏度（执行后还原）：默认仍自动 claim → 第 16 条失败；claim 去掉
+  token fence → 第 22 条失败；retry 路径另起一套逻辑漏掉 fail → 第 18 条
+  run 仍为 running。恢复后 25/25。
+- 未做：Worker / 任务入队 / `llm_call_logs` / task_contexts；HTTP API / UI /
+  E2E 用户路径；Coordinator / Runtime / ToolWorkflow；无条件自动 claim /
+  heartbeat / 自动 takeover；自动采纳 / 问题处置 / 正文改写；新 migration /
+  表 / 列；RAG / 图谱；推送远端。
