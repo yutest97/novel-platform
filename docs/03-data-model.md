@@ -1326,6 +1326,25 @@ ordinal 写全部 issues。`passed=true` 必须 0 条；`passed=false` 必须 1.
 整体回滚，run 保持 running。两个服务都不调用 Provider，不改 claim / renew /
 fail / takeover / read，无 migration、无新表 / 列 / 错误码。
 
+**C1-D-D-D-A Provider 执行编排（无表变化）**：
+`continuity-review-execution.ts` 的 `executeNovelContinuityReviewAttempt` 只
+prepare 一次，用同一 `prepared.continuityInput` 调用
+`runNovelContinuity(new AgentRunner(provider), ..., { temperature: 0, signal? })`，
+并把同一 `prepared` 交给 `startNovelContinuityReviewAttemptFromPrepared` 创建 /
+复用 run，禁止重复装配或另算 digest。初始 running 的 `provider` 取
+`provider.name`、`model` 取 `AgentRunner.resolveModel(NOVEL_CONTINUITY_AGENT)`；
+成功后 completion 使用本轮实际 `result.provider / result.model`。
+terminal / busy / retry_required 三种复用状态 Provider 0 次、零写入。
+
+Provider / Agent 失败先用本轮 handle 的 worker / `attempt_no` /
+`attempt_token` 把 running 终结为 failed，只写固定安全 `error_code`
+（MODEL_TIMEOUT / MODEL_NETWORK_ERROR / MODEL_HTTP_ERROR /
+MODEL_INVALID_RESPONSE / PROVIDER_ERROR / AGENT_INPUT_INVALID /
+AGENT_OUTPUT_INVALID / WORKFLOW_STEP_FAILED），再原样重抛业务错误；fail 自身
+fence 丢失时传播 `NOVEL_RUN_LEASE_LOST`。completion fence 不符同样直接传播
+`NOVEL_RUN_LEASE_LOST`，不尝试 fail、不覆盖 takeover 后的新 attempt。本服务不接
+Worker / API / UI，不写 `llm_call_logs` / `task_contexts`，无 migration。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

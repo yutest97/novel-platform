@@ -2145,3 +2145,40 @@ completion：只读 workId → `runWorkWrite` → `FOR UPDATE` 四项 fence；
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-649 | C1-D-D-C-C 本地复审通过 | 独立复跑定向 **16/16**、workflow **1191/1191**、全量 **2417**；start 四态、共享 digest、数据库默认 attempt/token、completion 四项 fence、exact-count 回滚、stale takeover 隔离与安全 DTO 均成立。workflow typecheck、涉及文件 ESLint / Prettier、`git diff --check` 与 `git show --check` 通过；工作区仅 `.tmp/`。全量首轮因当前 PATH 缺 Git Bash 有 2 条既有 secret-ledger 失败，恢复 Git Bash 后原样 2417 全绿。未发现阻断项 | `novel-continuity-review-start-completion.test.ts`、workflow / 全量日志 |
+
+## 89. C1-D-D-D-A Continuity review Provider 执行编排
+
+> 对应 `docs/tasks/C1-D-D-D-A-continuity-review-execution-service.md`。
+> 只把已验收的输入装配、running start、Provider 调用与 success / fail 终结
+> 串成内部执行服务；不接 Worker / HTTP API / UI / Coordinator / Runtime /
+> ToolWorkflow，不自动重试，无 migration。
+
+单一 prepared：从 `continuity-review-attempts.ts` 抽出内部
+`startNovelContinuityReviewAttemptFromPrepared`；原 start 仍先 prepare 再委托，
+行为与 16 条既有测试不变。执行服务只 prepare 一次，用同一
+`prepared.continuityInput` 调 `runNovelContinuity`，并用同一 prepared 创建 /
+复用 run；helper 与 digest 均不进入公开 `src/index.ts`。
+
+Provider 身份：初始 running 的 `provider = provider.name`、`model =
+resolveModel(NOVEL_CONTINUITY_AGENT)`；成功后 completion 使用实际
+`result.provider / result.model`。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-650 | 四态与 Provider 0/1 次 | 新 run passed=true → Provider 1 次、succeeded、0 issue、清锁、实际身份落库；passed=false → N 条 issue 与 issue_count / ordinal 一致；已有 succeeded → terminal、Provider 0 次、逐字段不变；已有 running → busy、Provider 0 次、owner / token / lease 不变；已有 failed → retry_required、attempt 不自动 +1 | `packages/workflow/test/novel-continuity-review-execution.test.ts`（1–5） |
+| AT-WF-651 | 单一 prepared / 并发 / 不同候选 | 同 candidate + digest 并发 execute 只一条 run、Provider 最多 1 次、另一路 busy；不同候选各自 start / execute、不同 runId 与 digest、互不覆盖；跨作者 / 跨章节 / 跨候选 / 非 candidate / 非法 maxChapters 稳定错误、Provider 0 次、零 run | 同上（6–8） |
+| AT-WF-652 | 失败终结与 takeover 隔离 | MODEL_TIMEOUT / MODEL_NETWORK_ERROR / MODEL_HTTP_ERROR / MODEL_INVALID_RESPONSE 保留安全码并原样重抛；Agent 输出失败 → AGENT_OUTPUT_INVALID；未知异常 → WORKFLOW_STEP_FAILED 且 DB 无原文；run 均 failed、无 issue、清锁；Provider 成功后 completion 前 takeover → `NOVEL_RUN_LEASE_LOST` 且新 attempt 不被旧结果覆盖；Provider 失败后 fail 前 takeover → `NOVEL_RUN_LEASE_LOST` 且新 attempt 保持；失败后再次 execute → retry_required、Provider 0 次 | 同上（9–14） |
+| AT-WF-653 | 安全 DTO / 数据库行 / 零副作用 | 成功与 terminal DTO 不含正文 / Story Memory / source refs JSON / digest / prompt / raw / 租约；运行行只保留既定 digest / source refs 元数据，不保存候选正文、prompt 或模型原始响应；candidate / chapter / Story Bible / generation_tasks / audit / task_contexts / llm_call_logs / Entity / WorkSetting 零副作用 | 同上（15） |
+
+回归数字：新增 **15** 条真实 PostgreSQL；workflow 1191 → **1206**、全量
+2417 → **2432**（15 / 10 / 95 / 132 / 1206 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 让 terminal 仍调用 Provider → 第 3 条 Provider 计数断言失败；
+2. Provider 失败后跳过 fail 写入 → 第 9 条 run 仍为 running、error_code 为空；
+3. completion 忽略 `NOVEL_RUN_LEASE_LOST` 并返回成功 → 第 12 条 takeover
+   隔离用例被错误判定为成功。
+
+恢复后 15/15。

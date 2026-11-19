@@ -37,6 +37,7 @@ import {
 } from './continuity-review-store.js';
 import {
   prepareNovelChapterCandidateContinuityInput,
+  type PreparedNovelContinuityCandidate,
   type PrepareNovelContinuityCandidateInput,
 } from './continuity-service.js';
 
@@ -225,29 +226,33 @@ export type StartNovelContinuityReviewAttemptResult =
   | NovelContinuityReviewBusyAttempt
   | NovelContinuityReviewRetryRequiredAttempt;
 
+/** start helper 的服务端身份与租约配置（不含任何客户端输入）。 */
+export interface StartNovelContinuityReviewAttemptFromPreparedOptions {
+  readonly provider: string;
+  readonly model: string;
+  readonly writerWorkerId: string;
+  readonly leaseMs?: number;
+}
+
 /**
- * 创建或复用一条 Continuity review run 的首次 attempt。
+ * 用**同一份已准备快照**创建或复用 run。
  *
- * 流程：
- * 1. 复用 `prepareNovelChapterCandidateContinuityInput` 的同一装配与门禁
- *    （身份 / 候选 / Story Bible / Story Memory 全部在 Provider 之前）；
- * 2. 计算与 D-B 完全相同的 `source_revisions_digest` / `input_digest`；
- * 3. 进入 Work 写锁事务，按 `(candidate_id, input_digest)` 锁读现有 run；
- * 4. 无行 → 插入 running（attempt_no / attempt_token 交给数据库默认值）；
- * 5. succeeded → terminal；running → busy；failed → retry_required。
+ * 执行服务只 prepare 一次，再与本 helper 共用 `prepared`，避免两次装配产生
+ * 不同正文 / Story Memory / digest。本函数只在 workflow 内部使用，不进入
+ * `src/index.ts`。
  *
  * 并发 start 由 Work 锁串行化，只会产生一条 run。
  */
-export async function startNovelContinuityReviewAttempt(
+export async function startNovelContinuityReviewAttemptFromPrepared(
   db: PrismaClient,
-  input: StartNovelContinuityReviewAttemptInput,
+  prepared: PreparedNovelContinuityCandidate,
+  options: StartNovelContinuityReviewAttemptFromPreparedOptions,
 ): Promise<StartNovelContinuityReviewAttemptResult> {
-  const writerWorkerId = assertWorkerId(input.writerWorkerId);
-  const provider = assertIdentity(input.provider, 'provider');
-  const model = assertIdentity(input.model, 'model');
-  const leaseMs = resolveLeaseMs(input.leaseMs);
+  const writerWorkerId = assertWorkerId(options.writerWorkerId);
+  const provider = assertIdentity(options.provider, 'provider');
+  const model = assertIdentity(options.model, 'model');
+  const leaseMs = resolveLeaseMs(options.leaseMs);
 
-  const prepared = await prepareNovelChapterCandidateContinuityInput(db, input);
   const sourceRevisionsDigest = buildSourceRevisionsDigest(prepared);
   const inputDigest = buildInputDigest(prepared, sourceRevisionsDigest);
 
@@ -357,6 +362,37 @@ export async function startNovelContinuityReviewAttempt(
       leaseUntil: attempt.leaseUntil,
       heartbeatAt: attempt.heartbeatAt,
     };
+  });
+}
+
+/**
+ * 创建或复用一条 Continuity review run 的首次 attempt。
+ *
+ * 流程：
+ * 1. 复用 `prepareNovelChapterCandidateContinuityInput` 的同一装配与门禁
+ *    （身份 / 候选 / Story Bible / Story Memory 全部在 Provider 之前）；
+ * 2. 计算与 D-B 完全相同的 `source_revisions_digest` / `input_digest`；
+ * 3. 进入 Work 写锁事务，按 `(candidate_id, input_digest)` 锁读现有 run；
+ * 4. 无行 → 插入 running（attempt_no / attempt_token 交给数据库默认值）；
+ * 5. succeeded → terminal；running → busy；failed → retry_required。
+ *
+ * 并发 start 由 Work 锁串行化，只会产生一条 run。
+ */
+export async function startNovelContinuityReviewAttempt(
+  db: PrismaClient,
+  input: StartNovelContinuityReviewAttemptInput,
+): Promise<StartNovelContinuityReviewAttemptResult> {
+  const writerWorkerId = assertWorkerId(input.writerWorkerId);
+  const provider = assertIdentity(input.provider, 'provider');
+  const model = assertIdentity(input.model, 'model');
+  const leaseMs = resolveLeaseMs(input.leaseMs);
+
+  const prepared = await prepareNovelChapterCandidateContinuityInput(db, input);
+  return startNovelContinuityReviewAttemptFromPrepared(db, prepared, {
+    provider,
+    model,
+    writerWorkerId,
+    leaseMs,
   });
 }
 

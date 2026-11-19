@@ -6386,3 +6386,53 @@ scene / foreshadowing / question`。
   与输入门禁 Provider 0 次，失败固定码终结并原样重抛业务错误。暂不接
   Worker / HTTP API / UI，不做自动 claim / Provider 重试 / heartbeat /
   takeover，无 migration。
+
+**C1-D-D-D-A Continuity review Provider 执行编排（实现完成，待本地复审）**
+
+- 重构：`continuity-review-attempts.ts` 新增内部
+  `startNovelContinuityReviewAttemptFromPrepared(db, prepared, { provider,
+  model, writerWorkerId, leaseMs? })`；原
+  `startNovelContinuityReviewAttempt` 仍先校验 / prepare / 算 digest，再委托
+  该 helper，四态与 16 条既有测试不变。helper 与 digest 均不进入
+  `src/index.ts`。
+- 新增 `packages/workflow/src/novel/continuity-review-execution.ts`（内部，
+  不进入 index）：
+  - `executeNovelContinuityReviewAttempt(db, { authorId, workId, chapterId,
+    candidateId, maxChapters?, provider: ModelProvider, writerWorkerId,
+    leaseMs?, signal? })`；
+  - 只 prepare 一次，用同一 `prepared.continuityInput` 调用
+    `runNovelContinuity(new AgentRunner(provider), ..., { temperature: 0,
+    signal? })`，并用同一 `prepared` 调 start helper，避免二次装配产生不同
+    正文 / Story Memory / digest；
+  - 初始 running 的 `provider = provider.name`、`model =
+    new AgentRunner(provider).resolveModel(NOVEL_CONTINUITY_AGENT)`；成功后
+    completion 使用实际 `result.provider / result.model`；
+  - 四态：`terminal` / `busy` / `retry_required` 直接返回 start 结果，
+    Provider 0 次、零写入；`running` 才调用 Provider 一次并返回 completion
+    的 `succeeded` DTO；
+  - 失败：先按固定映射选择安全码（MODEL_TIMEOUT / MODEL_NETWORK_ERROR /
+    MODEL_HTTP_ERROR / MODEL_INVALID_RESPONSE 保留；其它
+    `ModelProviderError` → PROVIDER_ERROR；Agent 输入 / 输出错误 →
+    AGENT_INPUT_INVALID / AGENT_OUTPUT_INVALID；未知 → WORKFLOW_STEP_FAILED），
+    用本轮 handle 的 worker / attemptNo / attemptToken 调 fail，成功后原样
+    重抛业务错误；fail 自身失败时传播 fail 的错误（fence 丢失 →
+    `NOVEL_RUN_LEASE_LOST`）；
+  - completion fence 不符直接传播 `NOVEL_RUN_LEASE_LOST`，不尝试 fail，也
+    不覆盖 takeover 后的新 attempt。
+- 新增 `packages/workflow/test/novel-continuity-review-execution.test.ts`
+  **15** 条真实 PostgreSQL：新 run passed=true / passed=false、terminal /
+  busy / retry_required 三态 Provider 0 次、并发同 digest 单 run / Provider
+  最多 1 次、不同候选互不覆盖、输入门禁零 run、四类 Provider 安全码与未知
+  异常、Agent 输出校验失败、completion / fail 前 takeover 的 LEASE_LOST
+  隔离、失败后 retry_required、安全 DTO / 数据库行 / 业务表零副作用。
+- 回归：workflow 1191 → **1206**、全量 2417 → **2432**
+  （15 / 10 / 95 / 132 / 1206 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 灵敏度（执行后还原）：让 terminal 仍调用 Provider → 第 3 条 Provider 计数
+  失败；Provider 失败后跳过 fail 写入 → 第 9 条 run 仍为 running；completion
+  忽略 `NOVEL_RUN_LEASE_LOST` 并返回成功 → 第 12 条 takeover 隔离失败。
+  恢复后 15/15。
+- 未做：Worker / 任务入队 / `llm_call_logs` / task_contexts；HTTP API / UI /
+  E2E 用户路径；Coordinator / Runtime / ToolWorkflow；自动 claim / 重试 /
+  heartbeat / takeover；自动采纳 / 问题处置 / 正文改写；新 migration / 表 /
+  列；RAG / 图谱；推送远端。
