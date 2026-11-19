@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-D-B",
-  "card": "docs/tasks/C1-D-D-D-B-continuity-review-explicit-retry.md",
-  "status": "passed",
-  "baseCommit": "ec984df",
-  "traeCommit": "3726ebd618d0f4940cb95b7928d562421d55dab8",
+  "taskId": "C1-D-D-D-C",
+  "card": "docs/tasks/C1-D-D-D-C-continuity-review-execution-telemetry.md",
+  "status": "ready_for_review",
+  "baseCommit": "d9615e7",
+  "traeCommit": "5afe80c68fca9ecadc6e23be5151bbd31779cd2e",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-D-D-C",
-  "updatedAt": "2026-11-19T19:06:56.306+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-19T20:01:58.668+08:00"
 }
