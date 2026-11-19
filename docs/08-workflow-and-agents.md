@@ -6517,7 +6517,7 @@ scene / foreshadowing / question`。
   heartbeat / takeover；自动采纳 / 问题处置 / 正文改写；新 migration / 表 /
   列；RAG / 图谱；推送远端。
 
-**C1-D-D-D-C-REV-01 执行遥测运行时校验（实现完成，待本地复审）**
+**C1-D-D-D-C-REV-01 执行遥测运行时校验（本地复审通过）**
 
 - 新增内部纯函数 `sanitizeNovelContinuityExecutionTelemetry(result)`：
   - `usage` 必须是非 null 对象；
@@ -6546,6 +6546,16 @@ scene / foreshadowing / question`。
   retry 策略、completion / fail / lifecycle / 数据库；Worker / 任务入队 /
   `llm_call_logs` / task_contexts；HTTP API / UI / Coordinator / Runtime /
   ToolWorkflow；新 migration / 表 / 列；RAG / 图谱；推送远端。
+- **Codex 独立复审通过**：execution **40/40**、workflow **1231/1231**、
+  全仓 **2457**；负 / 小数 / NaN / Infinity token 与 latency、null / 错型 /
+  缺字段全部 fixed `MODEL_INVALID_RESPONSE`，无原生 TypeError；额外 usage
+  字段被剥离，0 值合法，new / retry 一致。workflow typecheck/build、相关
+  ESLint / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过。
+- 下一步只做 `C1-D-D-D-D` Continuity review 任务幂等入队：作者边界校验同一
+  Work / Chapter 的 `candidate`，以 `continuity.review` + 仅
+  `{ candidateId, maxChapters? }` 安全 snapshot 调既有
+  `createGenerationTask`。暂不注册 Worker、不调 Provider、不建 review run、
+  不写日志 / task_contexts，无 migration。
 - **Codex 独立复审通过**：execution **25/25**、workflow **1216/1216**、
   全量 **2442**；默认 / 显式 retry 分流、单一 prepared、claim token fence、
   Provider 0/1 次、并发 claim 与 completion / fail takeover 隔离均成立；

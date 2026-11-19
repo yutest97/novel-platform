@@ -2306,3 +2306,7 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 3. 返回 Provider 原始 usage 对象 → 第 37 条额外字段泄漏用例失败。
 
 恢复后 40/40。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-669 | C1-D-D-D-C-REV-01 本地复审通过 | 独立复跑 execution **40/40**、workflow **1231/1231**、全仓 **2457**；负 / 小数 / NaN / Infinity token 与 latency 均 fixed `MODEL_INVALID_RESPONSE`，null / 错型 / 缺字段无原生 TypeError，额外 usage 字段被剥离，0 值合法，new / retry 一致。workflow typecheck/build、相关 ESLint / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度删除非负整数校验后第 32 条如预期失败，恢复后 40/40。未发现剩余缺陷 | `novel-continuity-review-execution.test.ts`、workflow / 全仓 / 静态日志 |
