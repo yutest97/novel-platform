@@ -6282,3 +6282,34 @@ scene / foreshadowing / question`。
 - 发 `C1-D-D-C-B-REV-01`：只在续租 UPDATE 精确命中该 lease 过期数据库错误时
   收敛为 `NOVEL_RUN_LEASE_LOST`；不得 catch 所有数据库异常。新增同样的
   trigger 延迟真实 PostgreSQL 回归，并保持误报错误不被吞掉。
+
+**C1-D-D-C-B-REV-01 renew 过期竞态错误归一化（实现完成，待本地复审）**
+
+- 触发条件：renew 事务内首读 `leaseExpired=false`，随后 UPDATE 的数据库 guard
+  再次取 `clock_timestamp()` 时 lease 已过期，PostgreSQL 抛 `23001`。
+- 精确映射：`isContinuityReviewLeaseExpiredDatabaseError` 同时校验
+  Prisma `P2010`、PostgreSQL `23001`、固定文案
+  `continuity review run 的 lease 已过期，不能续租`；Prisma 7 driver adapter
+  的实际结构为 `meta.driverAdapterError.cause.originalCode / originalMessage`，
+  同时兼容旧 `meta.code + message`。命中才抛
+  `WorkflowError('NOVEL_RUN_LEASE_LOST', 'Continuity 审阅租约已失效')`；
+  其它 `23001`、其它 Prisma / 网络 / 未知异常原样传播。
+- 事务回滚：映射抛错发生在 `runWorkWrite` 内，整个事务回滚，run 的
+  status / attempt / token / lease / heartbeat 逐字段不变。
+- 测试：`novel-continuity-review-lifecycle.test.ts` 20 → **22** 条真实
+  PostgreSQL：
+  - 第 21 条创建 `aaa_*` BEFORE UPDATE trigger + `pg_sleep(1.5)`，`WHEN`
+    只匹配本测试 run；首读未过期、UPDATE 时过期；断言
+    `NOVEL_RUN_LEASE_LOST` 固定文案、行逐字段不变，`finally` 删除 trigger /
+    function 后 `pg_trigger` / `pg_proc` 均为 0。
+  - 第 22 条创建 `aab_*` trigger 抛不同文案的 `23001`；断言错误原样传播、
+    不是 `NOVEL_RUN_LEASE_LOST`，同样在 `finally` 清理并断言为 0。
+- 回归：workflow **1175**、全量 **2401**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 既有 `novel-continuity-review-store` 第 12 条并发用例按先前复审说明收敛为
+  “Provider 调用 1 或 2 次”，唯一 run / issues 契约不变。
+- 灵敏度：临时去掉 `23001` 与固定文案判定 → 第 21 条收到原始 P2010 而失败；
+  恢复后 22/22。
+- 未做：claim / fail / takeover / read 行为、状态机、attempt / token / lease
+  规则；Worker / Provider / API / UI / Coordinator / Runtime / ToolWorkflow；
+  新 migration / 表 / 列 / 放宽约束；RAG / 图谱、推送远端。

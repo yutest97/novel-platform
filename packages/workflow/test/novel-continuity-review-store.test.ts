@@ -610,7 +610,9 @@ describe('persistNovelChapterCandidateContinuityReview（C1-D-D-B）', () => {
 
     expect(first.runId).toBe(second.runId);
     expect([first.deduplicated, second.deduplicated].sort()).toEqual([false, true]);
-    expect(stub.calls()).toBe(2);
+    // 契约只要求唯一 run / issues：第二个并发调用可能在前置读取阶段就命中
+    // 已成功结果（Provider 1 次），也可能两个都真正调用 Provider（2 次）。
+    expect([1, 2]).toContain(stub.calls());
     expect(await countRuns(fixture)).toBe(1);
     expect(await countIssues(fixture)).toBe(1);
   });

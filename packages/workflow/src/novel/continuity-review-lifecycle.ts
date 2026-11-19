@@ -340,10 +340,52 @@ export interface RenewNovelContinuityReviewLeaseInput {
 }
 
 /**
+ * 精确识别「续租时数据库 guard 才发现 lease 已过期」的竞态错误。
+ *
+ * 仅当 Prisma `P2010` + PostgreSQL `23001` + 数据库固定文案三者同时匹配时
+ * 才视为租约丢失；其它 23001（例如别的 guard 或 CHECK 触发器）、网络错误与
+ * 未知异常必须原样传播，不能 catch-all 伪装成 LEASE_LOST。
+ */
+function isContinuityReviewLeaseExpiredDatabaseError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const candidate = error as {
+    readonly code?: unknown;
+    readonly meta?: {
+      readonly code?: unknown;
+      readonly driverAdapterError?: {
+        readonly cause?: {
+          readonly originalCode?: unknown;
+          readonly originalMessage?: unknown;
+        };
+      };
+    };
+    readonly message?: unknown;
+  };
+  if (candidate.code !== 'P2010') {
+    return false;
+  }
+  const cause = candidate.meta?.driverAdapterError?.cause;
+  const pgCode = String(cause?.originalCode ?? candidate.meta?.code);
+  if (pgCode !== '23001') {
+    return false;
+  }
+  const fixedText = 'continuity review run 的 lease 已过期，不能续租';
+  if (typeof cause?.originalMessage === 'string') {
+    return cause.originalMessage === fixedText;
+  }
+  return typeof candidate.message === 'string' && candidate.message.includes(fixedText);
+}
+
+/**
  * 续租：必须同时匹配 run / worker / attemptNo / attemptToken，且旧 lease 未过期。
  *
  * `lease_until` 用 `GREATEST` 保证只延不缩；heartbeat 取数据库当前时间。
  * 任何 fence 不符、过期或非 running 都返回 `NOVEL_RUN_LEASE_LOST` 且零写入。
+ *
+ * 事务内首次读取与 UPDATE guard 之间的时间窗内 lease 可能过期；此时数据库
+ * 抛 `23001`，这里只把该固定文案映射为 `NOVEL_RUN_LEASE_LOST`，其余错误原样传播。
  */
 export async function renewNovelContinuityReviewLease(
   db: PrismaClient,
@@ -367,24 +409,35 @@ export async function renewNovelContinuityReviewLease(
       throw leaseLost();
     }
 
-    const rows = await tx.$queryRawUnsafe<
-      Array<{ attemptNo: number; attemptToken: string; leaseUntil: string; heartbeatAt: string }>
-    >(
-      `UPDATE "novel_continuity_review_runs"
-          SET "lease_until" = GREATEST("lease_until",
-                clock_timestamp() + ($3::int * interval '1 millisecond')),
-              "heartbeat_at" = clock_timestamp()
-        WHERE "id" = $1::uuid
-          AND "locked_by" = $2
-          AND "status" = 'running'
-        RETURNING "attempt_no" AS "attemptNo",
-                  "attempt_token" AS "attemptToken",
-                  ${iso('"lease_until"')} AS "leaseUntil",
-                  ${iso('"heartbeat_at"')} AS "heartbeatAt"`,
-      runId,
-      workerId,
-      leaseMs,
-    );
+    let rows: Array<{
+      attemptNo: number;
+      attemptToken: string;
+      leaseUntil: string;
+      heartbeatAt: string;
+    }>;
+    try {
+      rows = await tx.$queryRawUnsafe(
+        `UPDATE "novel_continuity_review_runs"
+            SET "lease_until" = GREATEST("lease_until",
+                  clock_timestamp() + ($3::int * interval '1 millisecond')),
+                "heartbeat_at" = clock_timestamp()
+          WHERE "id" = $1::uuid
+            AND "locked_by" = $2
+            AND "status" = 'running'
+          RETURNING "attempt_no" AS "attemptNo",
+                    "attempt_token" AS "attemptToken",
+                    ${iso('"lease_until"')} AS "leaseUntil",
+                    ${iso('"heartbeat_at"')} AS "heartbeatAt"`,
+        runId,
+        workerId,
+        leaseMs,
+      );
+    } catch (error) {
+      if (isContinuityReviewLeaseExpiredDatabaseError(error)) {
+        throw leaseLost();
+      }
+      throw error;
+    }
     const updated = rows[0];
     if (updated === undefined) {
       throw leaseLost();

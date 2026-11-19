@@ -963,4 +963,124 @@ describe('Continuity review lifecycle（C1-D-D-C-B）', () => {
     const row = await readRun(runId);
     expect(row).toMatchObject({ status: 'failed', attemptNo: 1 });
   });
+
+  it('21. 续租竞态：首读未过期、UPDATE 时已过期，归一为 NOVEL_RUN_LEASE_LOST 且零写入', async () => {
+    const fixture = await seedCandidate();
+    const token = randomUUID();
+    const runId = await insertRun(fixture, {
+      status: 'running',
+      attemptToken: token,
+      lockedBy: 'worker-renew',
+      startedSecondsAgo: 10,
+      heartbeatSecondsAgo: 1,
+      leaseSecondsFromNow: 1,
+    });
+    const before = await readRun(runId);
+
+    // 按字母序先于既有 guard 执行；只匹配本测试 run，避免影响并发测试。
+    await db.$executeRawUnsafe(
+      `CREATE OR REPLACE FUNCTION "aaa_c1ddcb_rev01_sleep_fn"() RETURNS trigger AS $$
+       BEGIN
+         PERFORM pg_sleep(1.5);
+         RETURN NEW;
+       END;
+       $$ LANGUAGE plpgsql`,
+    );
+    await db.$executeRawUnsafe(
+      `CREATE TRIGGER "aaa_c1ddcb_rev01_sleep"
+         BEFORE UPDATE ON "novel_continuity_review_runs"
+         FOR EACH ROW
+         WHEN (OLD."id" = '${runId}'::uuid)
+         EXECUTE FUNCTION "aaa_c1ddcb_rev01_sleep_fn"()`,
+    );
+
+    try {
+      await expect(
+        renewNovelContinuityReviewLease(db, {
+          authorId,
+          runId,
+          workerId: 'worker-renew',
+          expectedAttemptNo: 1,
+          expectedAttemptToken: token,
+        }),
+      ).rejects.toMatchObject({
+        code: 'NOVEL_RUN_LEASE_LOST',
+        message: 'Continuity 审阅租约已失效',
+      });
+    } finally {
+      await db.$executeRawUnsafe(
+        'DROP TRIGGER IF EXISTS "aaa_c1ddcb_rev01_sleep" ON "novel_continuity_review_runs"',
+      );
+      await db.$executeRawUnsafe('DROP FUNCTION IF EXISTS "aaa_c1ddcb_rev01_sleep_fn"()');
+    }
+
+    expect(await readRun(runId)).toEqual(before);
+    await expectNoTemporaryObjects('aaa_c1ddcb_rev01_sleep', 'aaa_c1ddcb_rev01_sleep_fn');
+  });
+
+  it('22. 其它 23001 / 非固定文案不会被误映射为 LEASE_LOST', async () => {
+    const fixture = await seedCandidate();
+    const token = randomUUID();
+    const runId = await insertRun(fixture, {
+      status: 'running',
+      attemptToken: token,
+      lockedBy: 'worker-renew',
+      leaseSecondsFromNow: 300,
+    });
+    const before = await readRun(runId);
+
+    await db.$executeRawUnsafe(
+      `CREATE OR REPLACE FUNCTION "aab_c1ddcb_rev01_other_fn"() RETURNS trigger AS $$
+       BEGIN
+         RAISE EXCEPTION 'c1ddcb_rev01 其它 guard 错误'
+           USING ERRCODE = 'restrict_violation';
+       END;
+       $$ LANGUAGE plpgsql`,
+    );
+    await db.$executeRawUnsafe(
+      `CREATE TRIGGER "aab_c1ddcb_rev01_other"
+         BEFORE UPDATE ON "novel_continuity_review_runs"
+         FOR EACH ROW
+         WHEN (OLD."id" = '${runId}'::uuid)
+         EXECUTE FUNCTION "aab_c1ddcb_rev01_other_fn"()`,
+    );
+
+    let caught: unknown;
+    try {
+      await renewNovelContinuityReviewLease(db, {
+        authorId,
+        runId,
+        workerId: 'worker-renew',
+        expectedAttemptNo: 1,
+        expectedAttemptToken: token,
+      });
+    } catch (error) {
+      caught = error;
+    } finally {
+      await db.$executeRawUnsafe(
+        'DROP TRIGGER IF EXISTS "aab_c1ddcb_rev01_other" ON "novel_continuity_review_runs"',
+      );
+      await db.$executeRawUnsafe('DROP FUNCTION IF EXISTS "aab_c1ddcb_rev01_other_fn"()');
+    }
+
+    expect(caught).toBeDefined();
+    expect((caught as { code?: string }).code).not.toBe('NOVEL_RUN_LEASE_LOST');
+    expect((caught as Error).message).toContain('c1ddcb_rev01 其它 guard 错误');
+    expect(await readRun(runId)).toEqual(before);
+    await expectNoTemporaryObjects('aab_c1ddcb_rev01_other', 'aab_c1ddcb_rev01_other_fn');
+  });
 });
+
+/** 断言本卡创建的临时 trigger / function 已完全清理。 */
+async function expectNoTemporaryObjects(triggerName: string, functionName: string): Promise<void> {
+  const triggers = await db.$queryRawUnsafe<Array<{ total: number }>>(
+    'SELECT count(*)::int AS "total" FROM pg_trigger WHERE "tgname" = $1',
+    triggerName,
+  );
+  const functions = await db.$queryRawUnsafe<Array<{ total: number }>>(
+    'SELECT count(*)::int AS "total" FROM pg_proc WHERE "proname" = $1',
+    functionName,
+  );
+  expect(triggers[0]?.total).toBe(0);
+  expect(functions[0]?.total).toBe(0);
+}

@@ -73,7 +73,9 @@
   （workflow 1153 / 全量 2379 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-C-B Continuity review 生命周期纯服务首次复审不通过
   （workflow 1173 / 全量 2399 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-C-B-REV-01 renew 过期竞态错误归一化
+  C1-D-D-C-B-REV-01 renew 过期竞态错误归一化实现完成、待本地复审
+  （workflow 1175 / 全量 2401 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-C-B-REV-01 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1475,7 +1477,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-C-A | Continuity 生命周期结构 | 首次复审不通过：INSERT 可显式写 `attempt_no=2`；验收编号复用 AT-WF-622 |
 | C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 本地复审通过：直接 SQL 非 1 新建返回 23001 且 0 行；persistence 45/45；workflow 1153 / 全量 2379 |
 | C1-D-D-C-B | Continuity 生命周期纯服务 | 首次复审不通过：20 条主链测试通过，但 renew 读取与 UPDATE guard 之间过期时泄漏 Prisma P2010 / 23001 |
-| C1-D-D-C-B-REV-01 | renew 过期竞态错误归一化 | 待执行：只将该精确数据库错误收敛为 NOVEL_RUN_LEASE_LOST，其他 DB 错误不得误吞 |
+| C1-D-D-C-B-REV-01 | renew 过期竞态错误归一化 | 实现完成、待本地复审：P2010 + 23001 + 固定文案精确映射，其余错误原样传播；+2 条真实 PostgreSQL；workflow 1175 / 全量 2401 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1762,7 +1764,7 @@ C1-D-D-C-A-REV-01 卡：
 C1-D-D-C-B 卡：
 `docs/tasks/C1-D-D-C-B-continuity-review-lifecycle-service.md`（首次复审不通过）。
 C1-D-D-C-B-REV-01 卡：
-`docs/tasks/C1-D-D-C-B-REV-01-renew-lease-expiry-error.md`（待执行）。
+`docs/tasks/C1-D-D-C-B-REV-01-renew-lease-expiry-error.md`（实现完成，待本地复审）。
 
 当前下一步：
 
@@ -2245,6 +2247,20 @@ C1-D-D-C-B-REV-01 卡：
   延迟 1.5 秒，让 lease 在服务首读后、数据库 guard 再次取时钟前过期；
   实际向调用方泄漏 Prisma `P2010 / PostgreSQL 23001`，不是
   `NOVEL_RUN_LEASE_LOST`。下一步只做 C1-D-D-C-B-REV-01 精确错误归一化；
+- `C1-D-D-C-B-REV-01` 实现完成、待本地复审：renew 的 UPDATE 外层只把
+  Prisma `P2010` + PostgreSQL `23001` + 固定文案
+  `continuity review run 的 lease 已过期，不能续租` 三项同时匹配的错误转成
+  `NOVEL_RUN_LEASE_LOST`；按 Prisma 7 driver adapter 实际结构
+  `meta.driverAdapterError.cause.originalCode / originalMessage` 判定并兼容旧
+  `meta.code`，其它 `23001` 原样传播。新增 2 条真实 PostgreSQL：`aaa_*`
+  BEFORE UPDATE trigger + `pg_sleep(1.5)`（`WHEN OLD.id = 本 run`）稳定复现
+  竞态，断言固定文案与逐字段不变；`aab_*` trigger 抛不同文案 `23001`，
+  断言不误吞；临时对象 `finally` 删除并断言 `pg_trigger` / `pg_proc` 为 0。
+  lifecycle 20 → **22**；workflow 1173 → **1175**、全量 2399 → **2401**
+  （15 / 10 / 95 / 132 / 1175 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 与静态 / build 全 0。既有 store 第 12 条并发断言
+  按先前复审说明收敛为 Provider 调用 1 或 2 次，唯一 run / issues 契约不变。
+  一项灵敏度命中第 21 条，恢复后 22/22。下一步只做 C1-D-D-C-B-REV-01 本地复审；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式

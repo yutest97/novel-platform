@@ -2065,3 +2065,29 @@ runId 以外的业务内容，不拼接原始异常。
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-641 | C1-D-D-C-B 首次本地复审不通过 | 20 条既有 PostgreSQL 测试通过，claim / renew / fail / takeover 主链成立；但 `renew` 在服务内先读到 lease 未过期、随后数据库 guard 再次取时钟时可能已经过期。用名为 `aaa_*` 的临时 BEFORE UPDATE trigger 延迟 1.5 秒稳定复现后，调用方收到 Prisma `P2010 / PostgreSQL 23001`，而不是约定的 `NOVEL_RUN_LEASE_LOST`。发 REV-01：只对这一精确数据库竞态做稳定错误归一化，并加入确定性真实 PostgreSQL 回归 | `novel-continuity-review-lifecycle.test.ts`、一次性并发探针、`docs/04` |
+
+### 87a. C1-D-D-C-B-REV-01 renew 过期竞态错误归一化
+
+> 只修 `renewNovelContinuityReviewLease` 的数据库竞态错误收敛；claim / fail /
+> takeover / read、状态机、租约规则、既有错误码与 migration 全部不动。
+
+修复：续租 UPDATE 外层只在 **Prisma `P2010` + PostgreSQL `23001` + 固定数据库
+文案 `continuity review run 的 lease 已过期，不能续租`** 三项同时匹配时转换为
+`WorkflowError('NOVEL_RUN_LEASE_LOST', 'Continuity 审阅租约已失效')`；P2010 的
+实际结构是 `meta.driverAdapterError.cause.originalCode / originalMessage`，
+同时兼容旧 `meta.code`。其它 `23001`、其它 Prisma 错误、网络与未知异常原样
+传播；事务完整回滚，run 逐字段不变。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-642 | 确定性续租竞态 | 临时 `aaa_*` BEFORE UPDATE trigger（`pg_sleep(1.5)`、`WHEN OLD.id = 本 run`）使首读未过期、UPDATE guard 时过期；调用方收到 `NOVEL_RUN_LEASE_LOST` 固定文案而非 P2010；status / attempt / token / lease / heartbeat 逐字段不变；`finally` 删除 trigger / function 后 `pg_trigger` / `pg_proc` 均为 0 | `packages/workflow/test/novel-continuity-review-lifecycle.test.ts`（21） |
+| AT-WF-643 | 错误映射不误吞 | 临时 `aab_*` trigger 抛不同文案的 `23001`；错误原样传播、不是 `NOVEL_RUN_LEASE_LOST`，run 不变；临时对象在 `finally` 清理并断言为 0 | 同上（22） |
+
+回归数字：lifecycle 20 → **22** 条真实 PostgreSQL；workflow 1173 → **1175**、
+全量 2399 → **2401**（15 / 10 / 95 / 132 / 1175 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+既有 `novel-continuity-review-store` 第 12 条断言按既有复审说明收敛为
+“Provider 调用 1 或 2 次”，唯一 run / issues 契约不变。
+
+灵敏度（执行后还原）：临时去掉 `23001` 与固定文案判定 → 第 21 条确定性竞态
+用例收到原始 P2010 而失败；恢复后 22/22。

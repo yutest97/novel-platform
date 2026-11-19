@@ -1300,6 +1300,11 @@ lease 只延不缩；fail 只接受固定安全错误码并清空锁；takeover 
 字符串。服务不改候选 / 章节 / Story Bible / audit / task_contexts /
 llm_call_logs，不放宽任何 CHECK / guard，不新增 migration。
 
+renew 还存在“服务首读未过期、数据库 UPDATE guard 再次取时钟时已过期”的竞态：
+此时数据库抛 `23001`。C1-D-D-C-B-REV-01 起，只有 Prisma `P2010` + PostgreSQL
+`23001` + 固定文案 `continuity review run 的 lease 已过期，不能续租` 三项同时
+匹配才归一为 `NOVEL_RUN_LEASE_LOST`；其它 `23001` 与未知异常原样传播。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 
