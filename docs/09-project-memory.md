@@ -81,9 +81,9 @@
   （workflow 1206 / 全量 2432 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-B Continuity review 显式 retry 执行本地复审通过
   （workflow 1216 / 全量 2442 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-D-C Continuity review 执行遥测实现完成、待本地复审
+  C1-D-D-D-C Continuity review 执行遥测首次复审不通过
   （workflow 1222 / 全量 2448 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-C 本地复审
+  下一步 C1-D-D-D-C-REV-01 执行遥测运行时校验
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1472,7 +1472,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B 均本地复审通过；C1-D-D-D-C 实现完成、待本地复审 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B 均本地复审通过；C1-D-D-D-C 首次复审不通过 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1489,7 +1489,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-C-C | running start / success completion | 本地复审通过：创建 attempt 1 running 四态复用；按 worker / attempt / token fence 原子终结为 succeeded 并同事务写完整 issues；16 条真实 PostgreSQL，workflow 1191 / 全量 2417 |
 | C1-D-D-D-A | Provider 执行编排 | 本地复审通过：同一 prepared snapshot 串联 start → Provider → success / fail；非 running 三态与输入门禁 Provider 0 次，失败固定码终结；15 条真实 PostgreSQL，workflow 1206 / 全量 2432 |
 | C1-D-D-D-B | 显式 retry 执行 | 本地复审通过：默认 failed 仍 retry_required；显式 `retryFailed=true` 读同一 failed fence 后 claim N+1，同一 prepared 执行 Provider / success / fail；execution 25 条，workflow 1216 / 全量 2442 |
-| C1-D-D-D-C | 执行遥测 | 实现完成、待本地复审：成功结果返回本轮真实 usage / latency；terminal / busy / retry_required 不伪造；失败保留 callMetadata；新增 6 条（execution 31），workflow 1222 / 全量 2448 |
+| C1-D-D-D-C | 执行遥测 | 首次复审不通过：31 条既有测试通过，但畸形 usage / latency 未校验，额外 usage 字段可进入成功 DTO |
+| C1-D-D-D-C-REV-01 | 执行遥测运行时校验 | 待执行：非负整数 token / latency，精确白名单 usage；非法遥测固定 MODEL_INVALID_RESPONSE 失败 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1784,7 +1785,9 @@ C1-D-D-D-A 卡：
 C1-D-D-D-B 卡：
 `docs/tasks/C1-D-D-D-B-continuity-review-explicit-retry.md`（本地复审通过）。
 C1-D-D-D-C 卡：
-`docs/tasks/C1-D-D-D-C-continuity-review-execution-telemetry.md`（实现完成、待本地复审）。
+`docs/tasks/C1-D-D-D-C-continuity-review-execution-telemetry.md`（首次复审不通过）。
+C1-D-D-D-C-REV-01 卡：
+`docs/tasks/C1-D-D-D-C-REV-01-telemetry-runtime-validation.md`（待执行）。
 
 当前下一步：
 
@@ -2350,7 +2353,7 @@ C1-D-D-D-C 卡：
   fail），恢复后 25/25。Codex 独立复跑 execution 25/25、workflow 1216/1216、
   全量 2442、typecheck、ESLint、Prettier、whitespace 与 build，未发现阻断项；
   下一步只做 C1-D-D-D-C 执行遥测，不接 Worker / API / UI；
-- `C1-D-D-D-C` 实现完成、待本地复审：执行层成功结果新增
+- `C1-D-D-D-C` 首次复审不通过：执行层成功结果新增
   `NovelContinuityReviewExecutionSuccessRecord`（completion DTO +
   `usage: ModelUsage` + `latencyMs`），`executeRunningNovelContinuityReviewAttempt`
   在 completion 成功后返回本轮 `result.usage / result.latencyMs`；新 run 与
@@ -2363,7 +2366,9 @@ C1-D-D-D-C 卡：
   （15 / 10 / 95 / 132 / 1222 / 907 / 67）、九段 E2E **261**、空库
   **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别命中第 26 /
   28 / 29 条（硬编码 0 计量、retry 覆盖旧计量、terminal 伪造计量），
-  恢复后 31/31。下一步 C1-D-D-D-C 本地复审；
+  恢复后 31/31。malformed Provider 探针进一步返回负 token、1.5 completion、
+  NaN latency 与额外 `prompt` 字段，当前实现仍 succeeded 并原样展开 usage，
+  证明运行时白名单缺失；下一步只做 C1-D-D-D-C-REV-01 精确校验与安全重建；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3737,6 +3742,10 @@ D-125 C1-D-D-D-C 只补 Continuity review 执行成功路径的安全调用遥�
       实际结果；terminal / busy / retry_required 不伪造遥测；失败路径保留既有
       callMetadata。遥测不进入持久化 DTO、数据库、input digest 或历史结果比较；
       暂不写 `llm_call_logs` / task_contexts，不接 Worker / API / UI，无 migration。
+D-126 执行层遥测必须做运行时白名单校验：`promptTokens` / `completionTokens`
+      与 `latencyMs` 均为非负整数；成功 DTO 必须重建只含两个 token 字段的
+      usage 对象。畸形 Provider 遥测固定按 `MODEL_INVALID_RESPONSE` 终结
+      failed，不得 succeeded 返回或携带额外字段。
 ```
 
 ---

@@ -2265,3 +2265,7 @@ workflow 1216 → **1222**、全量 2442 → **2448**
 3. terminal 等复用返回伪造 usage / latency → 第 29 条 `'usage' in result` 失败。
 
 恢复后 31/31。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-664 | C1-D-D-D-C 首次本地复审不通过 | 既有 execution **31/31** 通过；但成功 DTO 直接展开 Provider 返回的原始 `usage` / `latencyMs`，没有校验非负整数，也没有重建白名单对象。复审探针返回 `promptTokens=-1`、`completionTokens=1.5`、`latencyMs=NaN`，并附带 `prompt: "must-not-leak"`；当前实现仍以 succeeded 返回，畸形值进入结果，额外字段也随 usage 展开进入 DTO。发 REV-01：在 completion 前校验并创建只含两个 token 字段的安全对象，畸形遥测走固定失败路径 | `novel-continuity-review-execution.test.ts`、一次性 malformed Provider 探针 |

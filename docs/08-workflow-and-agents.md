@@ -6489,7 +6489,7 @@ scene / foreshadowing / question`。
   heartbeat / 自动 takeover；自动采纳 / 问题处置 / 正文改写；新 migration /
   表 / 列；RAG / 图谱；推送远端。
 
-**C1-D-D-D-C Continuity review 执行遥测（实现完成，待本地复审）**
+**C1-D-D-D-C Continuity review 执行遥测（首次本地复审不通过）**
 
 - 新增执行层成功类型
   `NovelContinuityReviewExecutionSuccessRecord = NovelContinuityReviewSuccessRecord
@@ -6523,3 +6523,12 @@ scene / foreshadowing / question`。
 - 下一步只做 `C1-D-D-D-C`：成功执行结果携带本轮真实 usage / latency，
   失败保留安全 callMetadata；terminal / busy / retry_required 不伪造遥测。
   暂不写 `llm_call_logs` / task_contexts，不接 Worker / API / UI，无 migration。
+- **首次 Codex 本地复审不通过**：现有 execution **31/31** 通过，但成功路径
+  直接展开 Provider 原始 `usage` / `latencyMs`，没有执行运行时校验。探针
+  返回 `promptTokens=-1`、`completionTokens=1.5`、`latencyMs=NaN` 以及
+  `usage.prompt="must-not-leak"`；当前实现仍返回 succeeded，畸形值进入
+  DTO，额外字段也随对象展开泄漏。
+- 发 `C1-D-D-D-C-REV-01`：在 `runNovelContinuity` 成功后、completion 前校验
+  token / latency 均为非负整数，并重建只含 `promptTokens / completionTokens`
+  的对象；非法遥测固定以 `MODEL_INVALID_RESPONSE` 走 failed 路径。new run
+  与显式 retry 共用该边界，不新增错误码、migration 或 Worker / API / UI。
