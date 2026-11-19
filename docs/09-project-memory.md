@@ -87,9 +87,9 @@
   （workflow 1231 / 全量 2457 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-D Continuity review 任务幂等入队首次复审不通过
   （workflow 1243 / 全量 2469 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-D-D-REV-01 入队幂等优先与原子边界实现完成、待本地复审
+  C1-D-D-D-D-REV-01 入队幂等优先与原子边界本地复审通过
   （workflow 1249 / 全量 2475 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-D-REV-01 本地复审
+  下一步 C1-D-D-D-E Continuity review 任务输入与执行适配器
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1478,7 +1478,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B / D-D-C-REV-01 均本地复审通过；C1-D-D-D-D 首次复审不通过 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B / D-D-C-REV-01 / D-D-D-REV-01 均本地复审通过；下一步 C1-D-D-D-E |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1498,7 +1498,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-C | 执行遥测 | 首次复审不通过：31 条既有测试通过，但畸形 usage / latency 未校验，额外 usage 字段可进入成功 DTO |
 | C1-D-D-D-C-REV-01 | 执行遥测运行时校验 | 本地复审通过：非负安全整数 token / latency，精确重建 usage；非法遥测固定 MODEL_INVALID_RESPONSE 失败；execution 40，workflow 1231 / 全仓 2457 |
 | C1-D-D-D-D | 任务幂等入队 | 首次复审不通过：Candidate 状态后变 adopted 时，同 requestId 重试拿不回既有 task；校验与创建未在 Work 锁内原子化 |
-| C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 实现完成、待复审：整个入队决策在 `runWorkWrite`；既有 task 路径不读 Candidate；同 fingerprint 返回既有 / 异 fingerprint 冲突；仅首次创建校验 candidate；`createGenerationTask` 插入前只读命中（唯一冲突在事务内会 25P02）；workflow 1249 / 全仓 2475 |
+| C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 本地复审通过：既有 task 幂等优先、Work 锁原子化、首次创建 / adoption 串行；enqueue 18、workflow 1249 / 全仓 2475 |
+| C1-D-D-D-E | 任务输入与执行适配器 | 待执行：严格解析 `{ candidateId, maxChapters? }`，调用执行服务四态；不注册 Worker / 不写日志 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1799,7 +1800,9 @@ C1-D-D-D-C-REV-01 卡：
 C1-D-D-D-D 卡：
 `docs/tasks/C1-D-D-D-D-continuity-review-task-enqueue.md`（首次复审不通过）。
 C1-D-D-D-D-REV-01 卡：
-`docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md`（实现完成、待本地复审）。
+`docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md`（本地复审通过）。
+C1-D-D-D-E 卡：
+`docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md`（待执行）。
 
 当前下一步：
 
@@ -2419,7 +2422,7 @@ C1-D-D-D-D-REV-01 卡：
   `CHAPTER_CANDIDATE_NOT_FOUND`，无法拿回既有 task；同时 Candidate 校验与
   `createGenerationTask` 不在同一 Work 写锁事务，存在竞争窗口。下一步只做
   C1-D-D-D-D-REV-01 的幂等优先与原子化；
-- `C1-D-D-D-D-REV-01` 实现完成、待本地复审：整张入队决策移入
+- `C1-D-D-D-D-REV-01` 本地复审通过：整张入队决策移入
   `runWorkWrite`；锁内先按 `(work_id, request_id)` 查既有 task，命中时
   不读 Candidate，直接由 `createGenerationTask` 复核 fingerprint（同 →
   `created=false`；异 → `TASK_REQUEST_CONFLICT`）；仅未命中才校验 Candidate
@@ -2431,7 +2434,11 @@ C1-D-D-D-D-REV-01 卡：
   404、并发首次创建与 adoption 串行化、幂等路径零副作用）；workflow
   1243 → **1249**、全量 2469 → **2475**（15 / 10 / 95 / 132 / 1249 /
   907 / 67）、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 /
-  build 全 0。三项灵敏度分别命中第 13 / 17 / 14 条，恢复后 18/18；
+  build 全 0。三项灵敏度分别命中第 13 / 17 / 14 条，恢复后 18/18。
+  Codex 独立复跑 enqueue 18/18、queue+enqueue 45/45、workflow 1249/1249、
+  全仓 2475，并确认 lint / typecheck / build / 格式 / whitespace 与空库
+  25 / 35 / 40 / 121；未发现阻断项。下一步只做 C1-D-D-D-E 严格任务
+  input parser 与执行适配器，不注册 Worker、不写日志；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3825,6 +3832,10 @@ D-129 事务内复用 `createGenerationTask` 必须走只读幂等分支：Postg
       插入前先读 `(workId, requestId)`，命中即比较 `input_hash` 返回
       `created=false` 或 `TASK_REQUEST_CONFLICT`；唯一冲突兜底只用于跨连接
       并发的首次创建。
+D-130 C1-D-D-D-E 只实现 continuity task snapshot 的严格 parser 与执行适配器：
+      只接受 `{ candidateId, maxChapters? }`，使用服务端 author / work /
+      chapter / worker / Provider 配置调用执行服务并透传四态。暂不注册
+      Worker、不写 llm_call_logs / task_contexts / audit，无 migration。
 ```
 
 ---

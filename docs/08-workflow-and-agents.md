@@ -6592,7 +6592,7 @@ scene / foreshadowing / question`。
   之间变化存在竞争窗口。发 `C1-D-D-D-D-REV-01`：同 Work 写锁内先按
   requestId 查既有 task；已有 fingerprint 时由既有幂等 / 冲突语义决定结果，
   不再依赖 Candidate 当前状态；只有首次创建才校验 `status='candidate'`。
-- **C1-D-D-D-D-REV-01 实现（待本地复审）**：`continuity-review-enqueue.ts`
+- **C1-D-D-D-D-REV-01（本地复审通过）**：`continuity-review-enqueue.ts`
   的整个入队决策移入 `runWorkWrite(db, workId, async (tx) => ...)`：
   `requireOwnedWork` → 按 `(workId, requestId)` 查既有 task → 命中时**不读
   Candidate**，直接调用 `createGenerationTask(tx, input)` 复核完整
@@ -6606,3 +6606,14 @@ scene / foreshadowing / question`。
   review run / issue / task_contexts / llm_call_logs / audit 0 条，不读
   Story Memory / 正文。新增 6 条真实 PostgreSQL（workflow 1249 / 全量
   2475）；不注册 Worker、无 migration。
+- **Codex 独立复审通过**：enqueue **18/18**、queue+enqueue **45/45**、
+  workflow **1249/1249**、全仓 **2475**；adopted / deleted 后同 requestId
+  仍幂等，异 fingerprint 冲突，新 requestId + adopted 404，first create 与
+  adoption 在 Work 锁内串行，既有 task 路径零副作用。lint / workflow
+  typecheck / build / 相关 Prettier、空库 **25 / 35 / 40 / 121** 与
+  whitespace 通过。
+- 下一步只做 `C1-D-D-D-E`：严格解析 continuity task snapshot
+  `{ candidateId, maxChapters? }`，以服务端 author / work / chapter /
+  worker / Provider 配置调用 `executeNovelContinuityReviewAttempt`，返回
+  succeeded / terminal / busy / retry_required 四态。暂不注册 Worker、
+  不写 `llm_call_logs` / task_contexts / audit，无 migration。

@@ -2380,3 +2380,7 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 3. 既有 task 路径重新要求 Candidate 当前状态 → 第 14 条（事后删除仍幂等）失败。
 
 恢复后 18/18。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-681 | C1-D-D-D-D-REV-01 本地复审通过 | 独立复跑 enqueue **18/18**、queue + enqueue **45/45**、workflow **1249/1249**、全仓 **2475**；adopted / deleted 后同 requestId 仍返回既有 task，异 fingerprint 冲突，新 requestId + adopted 404，首次创建与 adoption 在 Work 锁内串行，既有路径零副作用。lint / workflow typecheck / build / 相关 Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度恢复优先分支后第 13 条失败，恢复后 18/18。未发现剩余缺陷 | `novel-continuity-review-enqueue.test.ts`、`queue.test.ts`、全仓 / 静态日志 |
