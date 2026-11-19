@@ -1407,6 +1407,21 @@ Work + Chapter 且 `status='candidate'`（失败统一
 不调 Provider、不创建 review run / issue、不写 task_contexts /
 llm_call_logs / audit；不新增表 / 列 / 迁移。
 
+**C1-D-D-D-E Continuity review 任务输入与执行适配器（无表变化）**：
+`continuity-review-task-adapter.ts` 的 `parseNovelContinuityReviewTaskInput`
+只接受 null 原型或普通对象，且只允许 `candidateId / maxChapters` 两个键；
+candidateId 必须是 UUID 并统一小写；maxChapters 只有 `undefined` 表示省略，
+显式 null / 0 / 负数 / 小数 / NaN / Infinity / 字符串 / boolean / 非安全整数
+一律固定 `TASK_INPUT_INVALID`，错误文案不回显输入、正文、candidateId 或
+snapshot。适配器 `executeNovelContinuityReviewTask` 先 parse，再把 parser 的
+candidateId / maxChapters 与服务端 author / work / chapter / worker 组合后调用
+既有 `executeNovelContinuityReviewAttempt`，provider / signal / leaseMs 直接
+透传，四态（succeeded / terminal / busy / retry_required）原样返回；不传
+`retryFailed`，failed 只返回 `retry_required`。terminal / busy /
+retry_required 与 parser 失败均 Provider 0 次、零写入；不注册 Worker /
+workflow、不写 task_contexts / llm_call_logs / audit、不改 generation task
+状态 / 租约 / cancel 标志；不进入 `src/index.ts`。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

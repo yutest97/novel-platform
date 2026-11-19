@@ -2384,3 +2384,33 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-681 | C1-D-D-D-D-REV-01 本地复审通过 | 独立复跑 enqueue **18/18**、queue + enqueue **45/45**、workflow **1249/1249**、全仓 **2475**；adopted / deleted 后同 requestId 仍返回既有 task，异 fingerprint 冲突，新 requestId + adopted 404，首次创建与 adoption 在 Work 锁内串行，既有路径零副作用。lint / workflow typecheck / build / 相关 Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度恢复优先分支后第 13 条失败，恢复后 18/18。未发现剩余缺陷 | `novel-continuity-review-enqueue.test.ts`、`queue.test.ts`、全仓 / 静态日志 |
+
+## 95. C1-D-D-D-E Continuity review 任务输入与执行适配器
+
+> 对应 `docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md`。
+> 严格 parser 只接受 `{ candidateId, maxChapters? }`，再把白名单字段与
+> 服务端上下文交给既有执行服务；不注册 Worker / workflow、不写
+> task_contexts / llm_call_logs / audit、不改 task 状态，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-682 | parser 白名单与 maxChapters 边界 | 合法 `{candidateId}` / `{candidateId, maxChapters}` 精确返回白名单对象、UUID 小写、不复制原引用；null / 字符串 / 数组 / 缺 candidateId / 未知键 / `__proto__` / constructor / snapshot 字符串 / Symbol / 畸形 UUID / maxChapters null / 0 / 负数 / 小数 / NaN / Infinity / 字符串 / boolean / 非安全整数均固定 `TASK_INPUT_INVALID` | `packages/workflow/test/novel-continuity-review-task-adapter.test.ts`（1–7） |
+| AT-WF-683 | 解析错误不回显 | 固定文案不含输入、candidateId、snapshot、raw | 同上（8） |
+| AT-WF-684 | 新 run 执行 | Parser + 执行服务串通；Provider 1 次、status=succeeded、usage / latency 为本轮真实值、DB run succeeded | 同上（9） |
+| AT-WF-685 | 已有 succeeded | status=terminal、attemptNo 不变、Provider 0 次、无新 run | 同上（10） |
+| AT-WF-686 | 已有 running | status=busy、Provider 0 次、run owner / attempt 不被覆盖 | 同上（11） |
+| AT-WF-687 | 已有 failed | status=retry_required、Provider 0 次、不自动 claim / 不新增 attempt | 同上（12） |
+| AT-WF-688 | parser 失败零副作用 | `TASK_INPUT_INVALID`、Provider 0 次、零 run；task / candidate / chapter 状态与 task_contexts / llm_call_logs / audit 快照不变 | 同上（13） |
+| AT-WF-689 | 安全 DTO | 结果不含正文、Story Memory、snapshot 原文、prompt、raw、digest、租约或封面字段 | 同上（14） |
+
+回归数字：workflow 1249 → **1263**（新增 **14** 条：8 纯 parser + 6 真实 PostgreSQL）、
+全量 2475 → **2489**（15 / 10 / 95 / 132 / 1263 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. parser 去掉未知键门禁 → 第 4 / 8 条失败；
+2. maxChapters 用 `??` 吞 null → 第 6 条失败；
+3. adapter 自动传 `retryFailed=true` → 第 12 条失败。
+
+恢复后 14/14。

@@ -89,7 +89,9 @@
   （workflow 1243 / 全量 2469 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-D-REV-01 入队幂等优先与原子边界本地复审通过
   （workflow 1249 / 全量 2475 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-E Continuity review 任务输入与执行适配器
+  C1-D-D-D-E 任务输入与执行适配器实现完成、待本地复审
+  （workflow 1263 / 全量 2489 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-E 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1499,7 +1501,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-C-REV-01 | 执行遥测运行时校验 | 本地复审通过：非负安全整数 token / latency，精确重建 usage；非法遥测固定 MODEL_INVALID_RESPONSE 失败；execution 40，workflow 1231 / 全仓 2457 |
 | C1-D-D-D-D | 任务幂等入队 | 首次复审不通过：Candidate 状态后变 adopted 时，同 requestId 重试拿不回既有 task；校验与创建未在 Work 锁内原子化 |
 | C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 本地复审通过：既有 task 幂等优先、Work 锁原子化、首次创建 / adoption 串行；enqueue 18、workflow 1249 / 全仓 2475 |
-| C1-D-D-D-E | 任务输入与执行适配器 | 待执行：严格解析 `{ candidateId, maxChapters? }`，调用执行服务四态；不注册 Worker / 不写日志 |
+| C1-D-D-D-E | 任务输入与执行适配器 | 实现完成、待复审：严格 parser 只接受 `{ candidateId, maxChapters? }`；适配器透传四态、Provider 0/1 次、零副作用；workflow 1263 / 全仓 2489 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1802,7 +1804,7 @@ C1-D-D-D-D 卡：
 C1-D-D-D-D-REV-01 卡：
 `docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md`（本地复审通过）。
 C1-D-D-D-E 卡：
-`docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md`（待执行）。
+`docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2439,6 +2441,25 @@ C1-D-D-D-E 卡：
   全仓 2475，并确认 lint / typecheck / build / 格式 / whitespace 与空库
   25 / 35 / 40 / 121；未发现阻断项。下一步只做 C1-D-D-D-E 严格任务
   input parser 与执行适配器，不注册 Worker、不写日志；
+- `C1-D-D-D-E` 实现完成、待本地复审：新增内部
+  `packages/workflow/src/novel/continuity-review-task-adapter.ts`。
+  `parseNovelContinuityReviewTaskInput` 只接受 null 原型或普通对象，且只允许
+  `candidateId / maxChapters` 两个键；candidateId 必须是 UUID 并统一小写；
+  maxChapters 只有 `undefined` 表示省略，显式 null / 0 / 负数 / 小数 /
+  NaN / Infinity / 字符串 / boolean / 非安全整数一律固定
+  `TASK_INPUT_INVALID`，不复制原对象、不回显输入。适配器
+  `executeNovelContinuityReviewTask` 先 parse，再把 parser 的 candidateId /
+  maxChapters 与服务端 author / work / chapter / worker 组合后调用
+  `executeNovelContinuityReviewAttempt`，provider / signal / leaseMs 透传，
+  四态原样返回；不传 `retryFailed`，failed 只返回 `retry_required`。
+  terminal / busy / retry_required 与 parser 失败均 Provider 0 次、零写入；
+  不注册 Worker / workflow、不写 task_contexts / llm_call_logs / audit、
+  不改 task / candidate / chapter 状态；不进入 `src/index.ts`。新增 **14**
+  条测试（8 条纯 parser + 6 条真实 PostgreSQL）；workflow 1249 → **1263**、
+  全量 2475 → **2489**（15 / 10 / 95 / 132 / 1263 / 907 / 67）、九段 E2E
+  **261**、空库 **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度
+  分别命中第 4 / 6 / 12 条（允许未知键、`??` 吞 null、自动
+  `retryFailed=true`），恢复后 14/14；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3836,6 +3857,11 @@ D-130 C1-D-D-D-E 只实现 continuity task snapshot 的严格 parser 与执行�
       只接受 `{ candidateId, maxChapters? }`，使用服务端 author / work /
       chapter / worker / Provider 配置调用执行服务并透传四态。暂不注册
       Worker、不写 llm_call_logs / task_contexts / audit，无 migration。
+D-131 continuity task parser 必须拒绝自定义原型、未知键与 Symbol 键；只有
+      `undefined` 表示省略 maxChapters，显式 null / 0 / 负数 / 小数 / NaN /
+      Infinity / 字符串 / boolean / 非安全整数一律 `TASK_INPUT_INVALID`，且
+      错误文案固定、不回显输入。适配器不得自动 `retryFailed`，failed 只返回
+      `retry_required`。
 ```
 
 ---

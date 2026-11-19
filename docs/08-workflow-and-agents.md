@@ -6617,3 +6617,18 @@ scene / foreshadowing / question`。
   worker / Provider 配置调用 `executeNovelContinuityReviewAttempt`，返回
   succeeded / terminal / busy / retry_required 四态。暂不注册 Worker、
   不写 `llm_call_logs` / task_contexts / audit，无 migration。
+- **C1-D-D-D-E 实现（待本地复审）**：新增内部
+  `packages/workflow/src/novel/continuity-review-task-adapter.ts`。
+  `parseNovelContinuityReviewTaskInput` 只接受 null 原型或普通对象且只允许
+  `candidateId / maxChapters`；candidateId 必须是 UUID（统一小写）；
+  maxChapters 只有 `undefined` 表示省略，显式 null / 0 / 负数 / 小数 /
+  NaN / Infinity / 字符串 / boolean / 非安全整数一律固定
+  `TASK_INPUT_INVALID`，文案不回显输入、正文、candidateId 或 snapshot。
+  `executeNovelContinuityReviewTask` 先 parse，再把 parser 字段与服务端
+  author / work / chapter / worker 组合调用执行服务，provider / signal /
+  leaseMs 透传，四态原样返回；不传 `retryFailed`，failed 只返回
+  `retry_required`。terminal / busy / retry_required 与 parser 失败均
+  Provider 0 次、零写入；不注册 Worker / workflow、不写 task_contexts /
+  llm_call_logs / audit、不改 task / candidate / chapter 状态，不进入
+  `src/index.ts`。新增 14 条测试（8 纯 parser + 6 真实 PostgreSQL），
+  workflow 1263 / 全量 2489；无 migration。
