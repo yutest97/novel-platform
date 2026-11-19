@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-C-C",
-  "card": "docs/tasks/C1-D-D-C-C-running-start-success-completion.md",
-  "status": "passed",
-  "baseCommit": "5058481",
-  "traeCommit": "e0175b1034c6439eda28015a2537dd2fd30be2ac",
+  "taskId": "C1-D-D-D-A",
+  "card": "docs/tasks/C1-D-D-D-A-continuity-review-execution-service.md",
+  "status": "ready_for_review",
+  "baseCommit": "47f0c6e",
+  "traeCommit": "84b2c698fad2cc74339674fbe615ef0c85db3a35",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-D-D-A",
-  "updatedAt": "2026-11-19T16:39:22.151+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-19T17:10:03.646+08:00"
 }
