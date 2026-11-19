@@ -2231,3 +2231,37 @@ workflow 1206 → **1216**、全量 2432 → **2442**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-659 | C1-D-D-D-B 本地复审通过 | 独立复跑 execution **25/25**、workflow **1216/1216**、全量 **2442**；默认 false / 显式 true retry 分流、单一 prepared、claim token fence、Provider 0/1 次、并发与 completion / fail takeover 隔离均成立。typecheck、ESLint、Prettier、`git diff --check`、`git show --check` 与 build 通过；专用测试库全量稳定通过。未发现阻断项 | `novel-continuity-review-execution.test.ts`、workflow / 全量 / build 日志 |
+
+## 91. C1-D-D-D-C Continuity review 执行遥测
+
+> 对应 `docs/tasks/C1-D-D-D-C-continuity-review-execution-telemetry.md`。
+> 只在执行层成功结果附加本轮真实 `usage / latencyMs`，供未来 Worker 记录
+> `llm_call_logs`；不接 Worker / API / UI，不写日志或 task_contexts，
+> 不改数据库，无 migration。
+
+成功 DTO：`NovelContinuityReviewExecutionSuccessRecord =`
+completion 安全 DTO + `usage: ModelUsage` + `latencyMs: number`，值直接取本轮
+`runNovelContinuity` 的 `result.usage / result.latencyMs`；`provider / model`
+仍取 `result.provider / result.model`。新 run 与显式 retry 成功都返回本次真实
+计量；terminal / busy / retry_required 不包含这两个字段、Provider 0 次，也不
+读取历史行伪造。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-660 | 新 run 成功遥测 | passed=true 成功结果 `usage / latencyMs` 与 Provider 返回完全一致，`provider / model` 为实际结果身份；Provider 1 次 | `packages/workflow/test/novel-continuity-review-execution.test.ts`（26） |
+| AT-WF-661 | passed=false / retry 遥测 | passed=false 时 issue 落库同时返回同一 `usage / latencyMs`；retry attempt2 成功返回本次 retry Provider 的 `usage / latencyMs`，不复用第一次调用数据 | 同上（27、28） |
+| AT-WF-662 | 非执行状态 / failure metadata | terminal / busy / retry_required 均 Provider 0 次、结果不含 `usage` / `latencyMs`；Agent 输出校验失败时错误 `callMetadata` 保留，failed 行安全且无原文 | 同上（29、30） |
+| AT-WF-663 | 安全 DTO 边界 | 成功 DTO 只新增安全 `usage / latencyMs`，不含正文 / Story Memory / source JSON / digest / 真实 prompt 键 / messages / 租约；数据库行与 issue 不保存候选正文、prompt 或模型原始响应；completion DTO 与数据库列不变 | 同上（31） |
+
+回归数字：execution 25 → **31** 条真实 PostgreSQL（新增 **6** 条）；
+workflow 1216 → **1222**、全量 2442 → **2448**
+（15 / 10 / 95 / 132 / 1222 / 907 / 67）、九段 E2E **261** 回归、空库
+**25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 成功路径返回硬编码 0 usage / latency → 第 26 条失败；
+2. retry 路径覆盖为第一次调用的固定计量 → 第 28 条失败；
+3. terminal 等复用返回伪造 usage / latency → 第 29 条 `'usage' in result` 失败。
+
+恢复后 31/31。

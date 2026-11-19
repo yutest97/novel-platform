@@ -166,6 +166,8 @@ interface StubOptions {
   readonly resultIdentity?: { readonly provider: string; readonly model: string };
   readonly name?: string;
   readonly defaultModel?: string;
+  readonly usage?: { readonly promptTokens: number; readonly completionTokens: number };
+  readonly latencyMs?: number;
 }
 
 function stubProvider(respond: () => unknown, options: StubOptions = {}): StubProvider {
@@ -189,8 +191,8 @@ function stubProvider(respond: () => unknown, options: StubOptions = {}): StubPr
         json: respond(),
         provider: identity.provider,
         model: identity.model,
-        usage: { promptTokens: 11, completionTokens: 7 },
-        latencyMs: 3,
+        usage: options.usage ?? { promptTokens: 11, completionTokens: 7 },
+        latencyMs: options.latencyMs ?? 3,
       };
     },
     async generateText(): Promise<never> {
@@ -870,7 +872,7 @@ describe('Continuity review execution（C1-D-D-D-A）', () => {
       'inputDigest',
       'sourceRevisions',
       'digest',
-      'prompt',
+      '"prompt"',
       'messages',
       'lease',
       'locked',
@@ -1214,7 +1216,7 @@ describe('Continuity review execution（C1-D-D-D-A）', () => {
       'inputDigest',
       'sourceRevisions',
       'digest',
-      'prompt',
+      '"prompt"',
       'messages',
       'lease',
       'locked',
@@ -1235,5 +1237,227 @@ describe('Continuity review execution（C1-D-D-D-A）', () => {
     expect(stored).not.toContain('messages');
 
     expect(await sideEffectSnapshot(fixture)).toEqual(before);
+  });
+
+  it('26. 新 run passed=true：usage / latency 与本轮 Provider 返回完全一致', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      resultIdentity: { provider: 'gateway', model: 'gateway-model' },
+      usage: { promptTokens: 37, completionTokens: 23 },
+      latencyMs: 9,
+    });
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+
+    expect(result.provider).toBe('gateway');
+    expect(result.model).toBe('gateway-model');
+    expect(result.usage).toEqual({ promptTokens: 37, completionTokens: 23 });
+    expect(result.latencyMs).toBe(9);
+    expect(stub.calls()).toBe(1);
+  });
+
+  it('27. 新 run passed=false：issue 落库同时返回同一 usage / latency', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(
+      () => ({
+        passed: false,
+        memoryTruncated: false,
+        issues: [issue(), issue({ severity: 'high', category: 'power', evidence: '他数着更声。' })],
+      }),
+      { usage: { promptTokens: 19, completionTokens: 5 }, latencyMs: 4 },
+    );
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+
+    expect(result.issueCount).toBe(2);
+    expect(result.usage).toEqual({ promptTokens: 19, completionTokens: 5 });
+    expect(result.latencyMs).toBe(4);
+    expect(await countIssues(result.runId)).toBe(2);
+  });
+
+  it('28. retry attempt2 成功：返回本次 retry Provider 的 usage / latency', async () => {
+    const fixture = await seedCandidate();
+    await createFailedAttempt(fixture);
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      resultIdentity: { provider: 'gateway', model: 'gateway-model' },
+      usage: { promptTokens: 61, completionTokens: 29 },
+      latencyMs: 12,
+    });
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-retry' }),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+
+    expect(result.attemptNo).toBe(2);
+    expect(result.usage).toEqual({ promptTokens: 61, completionTokens: 29 });
+    expect(result.latencyMs).toBe(12);
+  });
+
+  it('29. terminal / busy / retry_required：Provider 0 次且不含伪造遥测', async () => {
+    const terminalFixture = await seedCandidate();
+    const first = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const created = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(terminalFixture, first.provider),
+    );
+    if (created.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+    const terminalBefore = await readRun(created.runId);
+    const terminalStub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const terminal = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(terminalFixture, terminalStub.provider),
+    );
+    expect(terminal.status).toBe('terminal');
+    expect('usage' in terminal).toBe(false);
+    expect('latencyMs' in terminal).toBe(false);
+    expect(terminalStub.calls()).toBe(0);
+    expect(await readRun(created.runId)).toEqual(terminalBefore);
+
+    const busyFixture = await seedCandidate();
+    const started = await startNovelContinuityReviewAttempt(db, {
+      authorId,
+      workId: busyFixture.chain.workId,
+      chapterId: busyFixture.chapterId,
+      candidateId: busyFixture.candidateId,
+      provider: 'manual',
+      model: 'manual-model',
+      writerWorkerId: 'worker-owner',
+    });
+    if (started.status !== 'running') {
+      throw new Error('期望 running');
+    }
+    const busyStub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const busy = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(busyFixture, busyStub.provider),
+    );
+    expect(busy.status).toBe('busy');
+    expect('usage' in busy).toBe(false);
+    expect('latencyMs' in busy).toBe(false);
+    expect(busyStub.calls()).toBe(0);
+
+    const retryFixture = await seedCandidate();
+    await createFailedAttempt(retryFixture);
+    const retryStub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }));
+    const retryRequired = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(retryFixture, retryStub.provider),
+    );
+    expect(retryRequired.status).toBe('retry_required');
+    expect('usage' in retryRequired).toBe(false);
+    expect('latencyMs' in retryRequired).toBe(false);
+    expect(retryStub.calls()).toBe(0);
+  });
+
+  it('30. Agent 输出校验失败：callMetadata 保留，failed 行安全且无原文', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(() => ({ passed: true }), {
+      usage: { promptTokens: 41, completionTokens: 13 },
+      latencyMs: 7,
+    });
+
+    const caught = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider),
+    ).catch((error: unknown) => error);
+
+    expect((caught as { code?: string }).code).toBe('AGENT_OUTPUT_INVALID');
+    expect((caught as { callMetadata?: unknown }).callMetadata).toEqual({
+      provider: 'stub',
+      model: 'stub-model',
+      usage: { promptTokens: 41, completionTokens: 13 },
+      latencyMs: 7,
+    });
+
+    const rows = await db.$queryRawUnsafe<Array<{ runId: string }>>(
+      'SELECT "id" AS "runId" FROM "novel_continuity_review_runs" WHERE "candidate_id" = $1::uuid',
+      fixture.candidateId,
+    );
+    const runId = rows[0]?.runId as string;
+    expect(await readRun(runId)).toMatchObject({
+      status: 'failed',
+      errorCode: 'AGENT_OUTPUT_INVALID',
+      passed: null,
+      issueCount: 0,
+      lockedBy: null,
+    });
+    expect(await countIssues(runId)).toBe(0);
+
+    const raw = await db.$queryRawUnsafe<Array<{ j: string }>>(
+      'SELECT row_to_json(r)::text AS "j" FROM "novel_continuity_review_runs" r WHERE "id" = $1::uuid',
+      runId,
+    );
+    expect(raw[0]?.j ?? '').not.toContain('messages');
+    expect(raw[0]?.j ?? '').not.toContain(C1_LONG_TEXT);
+  });
+
+  it('31. 成功 DTO 只新增安全 usage / latency，不含 prompt / body / raw / digest', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(
+      () => ({ passed: false, memoryTruncated: false, issues: [issue()] }),
+      {
+        usage: { promptTokens: 17, completionTokens: 11 },
+        latencyMs: 6,
+      },
+    );
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+
+    const dto = JSON.stringify(result);
+    expect(dto).toContain('"usage"');
+    expect(dto).toContain('"latencyMs"');
+    for (const forbidden of [
+      C1_LONG_TEXT,
+      '候选正文',
+      'inputDigest',
+      'sourceRevisions',
+      'digest',
+      '"prompt"',
+      'messages',
+      'lease',
+      'locked',
+    ]) {
+      expect(dto).not.toContain(forbidden);
+    }
+
+    const rows = await db.$queryRawUnsafe<Array<{ runJson: string; issueJson: string }>>(
+      `SELECT (SELECT row_to_json(r)::text FROM "novel_continuity_review_runs" r
+                WHERE r."id" = $1::uuid) AS "runJson",
+              (SELECT row_to_json(i)::text FROM "novel_continuity_review_issues" i
+                WHERE i."run_id" = $1::uuid) AS "issueJson"`,
+      result.runId,
+    );
+    const stored = `${rows[0]?.runJson ?? ''}${rows[0]?.issueJson ?? ''}`;
+    expect(stored).not.toContain(C1_LONG_TEXT);
+    expect(stored).not.toContain('候选正文');
+    expect(stored).not.toContain('messages');
   });
 });

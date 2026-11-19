@@ -6488,6 +6488,34 @@ scene / foreshadowing / question`。
   E2E 用户路径；Coordinator / Runtime / ToolWorkflow；无条件自动 claim /
   heartbeat / 自动 takeover；自动采纳 / 问题处置 / 正文改写；新 migration /
   表 / 列；RAG / 图谱；推送远端。
+
+**C1-D-D-D-C Continuity review 执行遥测（实现完成，待本地复审）**
+
+- 新增执行层成功类型
+  `NovelContinuityReviewExecutionSuccessRecord = NovelContinuityReviewSuccessRecord
+  + { usage: ModelUsage; latencyMs: number }`。
+- `executeRunningNovelContinuityReviewAttempt` 在 completion 成功后返回
+  `{ ...record, usage: result.usage, latencyMs: result.latencyMs }`；新 run 与
+  显式 retry 成功都走同一路径，返回值来自本轮实际 Provider 调用。
+- terminal / busy / retry_required 直接返回 start 结果，不含 `usage` /
+  `latencyMs`，Provider 0 次，也不读取历史行伪造本次计量。
+- 失败路径不变：先写 failed 再原样重抛业务错误；`ModelProviderError` /
+  `AgentOutputInvalidError` 已有的 `callMetadata` 原样保留；fail fence 丢失
+  仍优先传播 `NOVEL_RUN_LEASE_LOST`。
+- completion DTO、数据库列、input digest / 幂等键均未变化；不写
+  `llm_call_logs`，无 migration。
+- 测试：`novel-continuity-review-execution.test.ts` 25 → **31** 条真实
+  PostgreSQL（新增 6 条），既有 execution 前 25 条、start/completion 16 条、
+  lifecycle 22 条全部回归。
+- 回归：workflow 1216 → **1222**、全量 2442 → **2448**
+  （15 / 10 / 95 / 132 / 1222 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 灵敏度（执行后还原）：硬编码 0 计量 → 第 26 条失败；retry 覆盖为旧计量 →
+  第 28 条失败；terminal 伪造计量 → 第 29 条失败。恢复后 31/31。
+- 未做：Worker / 任务入队 / `llm_call_logs` / task_contexts；HTTP API / UI /
+  E2E 用户路径；Coordinator / Runtime / ToolWorkflow；自动 claim / retry /
+  heartbeat / takeover；自动采纳 / 问题处置 / 正文改写；新 migration / 表 /
+  列；RAG / 图谱；推送远端。
 - **Codex 独立复审通过**：execution **25/25**、workflow **1216/1216**、
   全量 **2442**；默认 / 显式 retry 分流、单一 prepared、claim token fence、
   Provider 0/1 次、并发 claim 与 completion / fail takeover 隔离均成立；

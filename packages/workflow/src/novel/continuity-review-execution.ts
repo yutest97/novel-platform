@@ -20,7 +20,7 @@ import type { PrismaClient } from '@novel/db';
 
 import { AgentInputInvalidError, AgentOutputInvalidError, AgentRunner } from '../agent.js';
 import { NonRetryableTaskError, WorkflowError } from '../errors.js';
-import { isModelProviderError, type ModelProvider } from '../model-types.js';
+import { isModelProviderError, type ModelProvider, type ModelUsage } from '../model-types.js';
 import { NOVEL_CONTINUITY_AGENT, runNovelContinuity } from './continuity-agent.js';
 import {
   completeNovelContinuityReviewAttemptSuccess,
@@ -74,11 +74,22 @@ export interface ExecuteNovelContinuityReviewAttemptInput extends PrepareNovelCo
   readonly retryFailed?: boolean;
 }
 
+/**
+ * 执行层成功结果：在 completion 安全 DTO 上附加**本轮真实** Provider 计量。
+ *
+ * `usage / latencyMs` 只存在于执行层结果，不写入 completion DTO、数据库或
+ * input digest；terminal / busy / retry_required 不伪造这两个字段。
+ */
+export interface NovelContinuityReviewExecutionSuccessRecord extends NovelContinuityReviewSuccessRecord {
+  readonly usage: ModelUsage;
+  readonly latencyMs: number;
+}
+
 export type ExecuteNovelContinuityReviewAttemptResult =
   | NovelContinuityReviewTerminalAttempt
   | NovelContinuityReviewBusyAttempt
   | NovelContinuityReviewRetryRequiredAttempt
-  | NovelContinuityReviewSuccessRecord;
+  | NovelContinuityReviewExecutionSuccessRecord;
 
 /** Provider / Agent 错误 → lifecycle 白名单内的固定安全码。 */
 function mapFailureErrorCode(error: unknown): FailErrorCode {
@@ -149,7 +160,7 @@ export interface ExecuteRunningNovelContinuityReviewAttemptInput {
 export async function executeRunningNovelContinuityReviewAttempt(
   db: PrismaClient,
   input: ExecuteRunningNovelContinuityReviewAttemptInput,
-): Promise<NovelContinuityReviewSuccessRecord> {
+): Promise<NovelContinuityReviewExecutionSuccessRecord> {
   const runner = new AgentRunner(input.provider);
 
   let result: Awaited<ReturnType<typeof runNovelContinuity>>;
@@ -181,7 +192,7 @@ export async function executeRunningNovelContinuityReviewAttempt(
     throw error;
   }
 
-  return completeNovelContinuityReviewAttemptSuccess(db, {
+  const record = await completeNovelContinuityReviewAttemptSuccess(db, {
     authorId: input.authorId,
     runId: input.handle.runId,
     writerWorkerId: input.handle.lockedBy,
@@ -193,6 +204,7 @@ export async function executeRunningNovelContinuityReviewAttempt(
     provider: result.provider,
     model: result.model,
   });
+  return { ...record, usage: result.usage, latencyMs: result.latencyMs };
 }
 
 export interface RetryNovelContinuityReviewAttemptFromPreparedInput {
@@ -218,7 +230,7 @@ export interface RetryNovelContinuityReviewAttemptFromPreparedInput {
 export async function retryNovelContinuityReviewAttemptFromPrepared(
   db: PrismaClient,
   input: RetryNovelContinuityReviewAttemptFromPreparedInput,
-): Promise<NovelContinuityReviewSuccessRecord> {
+): Promise<NovelContinuityReviewExecutionSuccessRecord> {
   const runner = new AgentRunner(input.provider);
   const handle = await claimNovelContinuityReviewRetry(db, {
     authorId: input.authorId,

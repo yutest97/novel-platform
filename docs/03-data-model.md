@@ -1361,6 +1361,17 @@ attempt N+1，再用**同一 prepared** 调 Provider 并沿用 completion / fail
 与 retry 共用同一 `executeRunningNovelContinuityReviewAttempt`，只有一套错误
 映射与 success / fail 逻辑。
 
+**C1-D-D-D-C 执行遥测（无表变化）**：
+执行层成功结果 `NovelContinuityReviewExecutionSuccessRecord` 在 completion
+安全 DTO 上附加 `usage: ModelUsage` 与 `latencyMs`，值直接来自本轮
+`runNovelContinuity` 返回的 `result.usage / result.latencyMs`；`provider /
+model` 继续取 `result.provider / result.model`。新 run 与显式 retry 成功都返回
+本次真实计量；terminal / busy / retry_required 不包含这两个字段、Provider
+0 次，也不读取历史行伪造 usage。usage / latency 只存在于执行层 DTO，不写入
+completion DTO、数据库、input digest 或幂等键。失败路径原样重抛业务错误，
+`ModelProviderError` / `AgentOutputInvalidError` 已有的 `callMetadata` 保持不变。
+无 migration、无新表 / 列、不写 `llm_call_logs`。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 
