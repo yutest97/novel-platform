@@ -1305,6 +1305,27 @@ renew 还存在“服务首读未过期、数据库 UPDATE guard 再次取时钟
 `23001` + 固定文案 `continuity review run 的 lease 已过期，不能续租` 三项同时
 匹配才归一为 `NOVEL_RUN_LEASE_LOST`；其它 `23001` 与未知异常原样传播。
 
+**C1-D-D-C-C start / success completion 口径（无表变化）**：
+`continuity-review-attempts.ts` 的 `startNovelContinuityReviewAttempt` 复用
+`prepareNovelChapterCandidateContinuityInput` 与 store 导出的同一
+`buildSourceRevisionsDigest` / `buildInputDigest`，不接受客户端传入正文、
+Story Bible、source refs 或 digest。进入 `runWorkWrite` 后按
+`(candidate_id, input_digest)` 锁读现有 run：无行时插入 `running`
+（`attempt_no` / `attempt_token` 交给数据库默认值，`locked_by` 与
+`clock_timestamp()` 租约显式写入）；succeeded → `terminal`（零写入、复用安全
+issues reader）；running → `busy`（不覆盖 owner / token / lease）；failed →
+`retry_required`（不自动 claim）。同一 Work 的并发 start 由 advisory lock
+串行化，只产生一条 run，两个调用拿到同一 runId / attempt。
+
+`completeNovelContinuityReviewAttemptSuccess` 先只读取得 `work_id`，再进入
+`runWorkWrite`，事务内 `FOR UPDATE` 同时匹配 `running` / `locked_by` /
+`attempt_no` / `attempt_token`，然后更新 `succeeded`、清空三个租约字段，并按
+ordinal 写全部 issues。`passed=true` 必须 0 条；`passed=false` 必须 1..20 条
+且提交时与 `issue_count` 严格一致。fence 不符、run 不存在或跨作者统一
+`NOVEL_RUN_LEASE_LOST` 且零写入；issue 写入异常 / 少写由 deferred exact-count
+整体回滚，run 保持 running。两个服务都不调用 Provider，不改 claim / renew /
+fail / takeover / read，无 migration、无新表 / 列 / 错误码。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

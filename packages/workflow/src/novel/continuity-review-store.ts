@@ -102,16 +102,17 @@ function sha256(value: unknown): string {
   return createHash('sha256').update(stableStringify(value), 'utf8').digest('hex');
 }
 
-/** `source_revisions` 摘要：只覆盖七类安全 ref。 */
-function buildSourceRevisionsDigest(prepared: PreparedNovelContinuityCandidate): string {
+/** `source_revisions` 摘要：只覆盖七类安全 ref。内部共享，不进入公开 API。 */
+export function buildSourceRevisionsDigest(prepared: PreparedNovelContinuityCandidate): string {
   return sha256(prepared.snapshot.sourceRevisions);
 }
 
 /**
  * `input_digest`：候选正文 + 章节 + Story Bible 版本 + 七类 ref + 完整快照 +
  * 有效章节上限 + Agent 身份。使用 `stableStringify`，对象键顺序不影响结果。
+ * 内部共享，不进入公开 API。
  */
-function buildInputDigest(
+export function buildInputDigest(
   prepared: PreparedNovelContinuityCandidate,
   sourceRevisionsDigest: string,
 ): string {
@@ -137,7 +138,8 @@ function buildInputDigest(
   });
 }
 
-async function readIssues(
+/** 读取一条 run 的结构化问题（按 ordinal）；内部共享，不进入公开 API。 */
+export async function readNovelContinuityReviewIssues(
   client: DbClient,
   runId: string,
 ): Promise<readonly NovelContinuityIssue[]> {
@@ -186,7 +188,7 @@ async function readExistingReview(
   if (row.status !== 'succeeded') {
     throw internalStateError();
   }
-  return { row, issues: await readIssues(client, row.id) };
+  return { row, issues: await readNovelContinuityReviewIssues(client, row.id) };
 }
 
 /** 同事务写入 run + 全部 issues；deferred exact-count 在提交时校验。 */

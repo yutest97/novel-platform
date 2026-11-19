@@ -2097,3 +2097,47 @@ runId 以外的业务内容，不拼接原始异常。
 Git Bash 失败，加入项目既有 Git Bash 路径后原样重跑 **2401** 全绿；typecheck
 首轮与 Next build 并行时读到 `.next/types` 重建窗口，build 完成后单独重跑通过。
 两者均为验证环境时序，不是本提交缺陷。
+
+## 88. C1-D-D-C-C Continuity review running start / success completion
+
+> 对应 `docs/tasks/C1-D-D-C-C-running-start-success-completion.md`。
+> 只补两个内部服务原语：首次 running attempt 与按显式 fence 原子终结为
+> succeeded 并写完整 issues；不调用 Provider，不接 Worker / API / UI，不改
+> claim / renew / fail / takeover / read，无 migration。
+
+共享：`continuity-review-store.ts` 内部导出
+`buildSourceRevisionsDigest` / `buildInputDigest` /
+`readNovelContinuityReviewIssues`；D-B 成功持久化继续使用同一实现，三者不进入
+`src/index.ts`。`continuity-service.ts` 抽出不含 Provider 的
+`PrepareNovelContinuityCandidateInput`。
+
+start：`(candidate_id, input_digest)` 锁读后返回 `running` / `terminal` /
+`busy` / `retry_required` 四态；新建 run 的 `attempt_no` / `attempt_token`
+交给数据库默认值，`locked_by` 与 SQL 时钟租约显式写入；并发 start 只有一条
+run。
+
+completion：只读 workId → `runWorkWrite` → `FOR UPDATE` 四项 fence；
+`passed=true` 0 条、`passed=false` 1..20 条且与 `issue_count` 严格一致；
+同事务按 ordinal 写 issues；fence 不符 / 不存在 / 跨作者
+`NOVEL_RUN_LEASE_LOST`，零写入；issue 异常或少写整体回滚，run 保持 running。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-645 | start 状态 / 幂等 / 并发 | 首次 start：`running`、`attempt_no=1`、token UUID、`locked_by / lease_until / heartbeat_at` 三件套、时间 UTC ISO；failed → `retry_required` 且不自动 +1，claim 后 → `busy` attempt 2；succeeded → `terminal` 返回现有 issues 且零写入；running → `busy` 不覆盖 owner / token / lease；并发 start 只一条 run、同一 runId、attempt 1 | `packages/workflow/test/novel-continuity-review-start-completion.test.ts`（1–5） |
+| AT-WF-646 | start 门禁与共享 digest | 跨作者 / 跨章节 / 跨候选 / 非 candidate / 非法 `maxChapters` / 非法 provider / model 返回既有稳定错误且零写入；正文、Story Memory、source refs 变化生成不同 digest；对象键序不影响 input digest；不同候选（不同 digest）各自可 start，同输入仍复用同一 run | 同上（6–8） |
+| AT-WF-647 | completion fence 与 issue 原子性 | `passed=true` → succeeded、0 issue、清锁；`passed=false` N 条按 ordinal 读回且 `issue_count` 一致；worker / attemptNo / attemptToken / 跨作者 / 不存在任一不符 `NOVEL_RUN_LEASE_LOST` 且逐字段不变，非法结论 `TASK_INPUT_INVALID`；stale attempt 不覆盖 takeover 后的新 attempt；issue 写入异常整事务回滚、run 仍 running、无残留 issue；exact-count / append-only / succeeded 终态仍成立 | 同上（9–13、16） |
+| AT-WF-648 | 零副作用与安全 DTO | start / completion 不改 candidate / chapter / task / Story Bible / audit / task_contexts / llm_call_logs；start handle 与 completion DTO 不含正文 / Story Memory / source refs JSON / digest / prompt / raw，completion DTO 不含租约；数据库行不含候选正文 | 同上（14–15） |
+
+回归数字：新增 **16** 条真实 PostgreSQL；workflow 1175 → **1191**、全量
+2401 → **2417**（15 / 10 / 95 / 132 / 1191 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 去掉 start 的 `locked_by / lease_until / heartbeat_at` 写入 → 第 1 条触发
+   `novel_continuity_review_runs_lock_presence_check` 失败；
+2. 同时去掉 completion 的 JS 与 SQL attempt token fence → 第 11 条错误 token
+   的 completion 被接受而失败；
+3. 少写最后一条 issue → 第 10 条由 deferred exact-count 回滚而失败。
+
+恢复后 16/16。

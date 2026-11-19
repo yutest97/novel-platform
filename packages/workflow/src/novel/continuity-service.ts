@@ -32,7 +32,14 @@ import {
 /** 默认最多带入的已定稿章节数；仍由 Story Memory 服务校验 / clamp。 */
 export const DEFAULT_CONTINUITY_MAX_CHAPTERS = 50;
 
-export interface ReviewNovelChapterCandidateContinuityInput {
+/**
+ * 装配 Continuity 输入所需的**身份字段**。
+ *
+ * 不包含 Provider：C1-D-D-C-C 的 start 只创建 running attempt，不调用模型，
+ * 因此复用同一装配时不应该伪造一个 Provider。`ReviewNovelChapterCandidate
+ * ContinuityInput` 在它之上追加 `provider`。
+ */
+export interface PrepareNovelContinuityCandidateInput {
   /** 只能来自会话；管理员不是作者，跨作者统一 404。 */
   readonly authorId: string;
   readonly workId: string;
@@ -43,6 +50,9 @@ export interface ReviewNovelChapterCandidateContinuityInput {
    * 整数一律交给快照服务抛 `VALIDATION_FAILED`，超过 100 由快照服务 clamp。
    */
   readonly maxChapters?: number;
+}
+
+export interface ReviewNovelChapterCandidateContinuityInput extends PrepareNovelContinuityCandidateInput {
   readonly provider: ModelProvider;
 }
 
@@ -121,7 +131,7 @@ export interface PreparedNovelContinuityCandidate {
  */
 export async function prepareNovelChapterCandidateContinuityInput(
   db: PrismaClient,
-  input: ReviewNovelChapterCandidateContinuityInput,
+  input: PrepareNovelContinuityCandidateInput,
 ): Promise<PreparedNovelContinuityCandidate> {
   const authorId = normalizeWorkId(input.authorId);
   const workId = normalizeWorkId(input.workId);

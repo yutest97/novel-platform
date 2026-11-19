@@ -6322,3 +6322,57 @@ scene / foreshadowing / question`。
 - 下一步只做 `C1-D-D-C-C`：用 C1-D-C 装配和规范 digest 创建 attempt 1
   running；按 worker / attempt / token fence 把 running 终结为 succeeded，
   并在同一事务写完整 issues。暂不调用 Provider，不接 Worker / API / UI。
+
+**C1-D-D-C-C Continuity review running start / success completion（实现完成，待本地复审）**
+
+- 共享逻辑：`packages/workflow/src/novel/continuity-review-store.ts` 内部
+  导出 `buildSourceRevisionsDigest` / `buildInputDigest` /
+  `readNovelContinuityReviewIssues`，D-B
+  `persistNovelChapterCandidateContinuityReview` 改用同一实现；三者不进入
+  `src/index.ts`，不扩大公开 API。`continuity-service.ts` 抽出不含 Provider 的
+  `PrepareNovelContinuityCandidateInput`，prepare 只依赖身份字段。
+- 新增 `packages/workflow/src/novel/continuity-review-attempts.ts`（内部，
+  不进入 index）：
+  - `startNovelContinuityReviewAttempt`：入参 `authorId / workId / chapterId /
+    candidateId / maxChapters? / provider / model / writerWorkerId / leaseMs?`；
+    复用 `prepareNovelChapterCandidateContinuityInput` 与同一 digest；进入
+    `runWorkWrite` 后按 `(candidate_id, input_digest)` `FOR UPDATE` 锁读。
+    无行 → 插入 `running`（`attempt_no` / `attempt_token` 交给数据库默认值，
+    `locked_by` 与 `clock_timestamp()` 租约显式写入）；succeeded → `terminal`
+    （零写入、复用安全 issues reader）；running → `busy`（不覆盖 owner /
+    token / lease）；failed → `retry_required`（不自动 claim）。同一 Work 的
+    并发 start 由 advisory lock 串行化，只产生一条 run。
+  - `completeNovelContinuityReviewAttemptSuccess`：入参 `authorId / runId /
+    writerWorkerId / expectedAttemptNo / expectedAttemptToken / passed /
+    memoryTruncated / issues / provider / model`；先只读取得 `work_id`，再进
+    `runWorkWrite`；事务内 `FOR UPDATE` 同时匹配 running / worker / attemptNo /
+    attemptToken，更新 `succeeded`、写 `passed / issue_count /
+    memory_truncated / finished_at` 与 provider / model、清空三个租约字段，
+    并按 ordinal 同事务写全部 issues。`passed=true` 必须 0 条；
+    `passed=false` 必须 1..20 条且提交时与 `issue_count` 严格一致。
+    fence 不符 / run 不存在 / 跨作者统一 `NOVEL_RUN_LEASE_LOST` 且零写入；
+    issue 写入异常或少写由 deferred exact-count 整体回滚，run 保持 running。
+  - 安全 DTO：start handle 含 runId / attemptNo / token / owner / lease，但不含
+    正文、Story Memory、source refs JSON、digest、prompt、raw；completion DTO
+    额外不含租约字段。
+- 新增 `packages/workflow/test/novel-continuity-review-start-completion.test.ts`
+  **16** 条真实 PostgreSQL：首次 start（attempt 1 / token UUID / 锁三件套 /
+  UTC ISO）、failed → retry_required 且 claim 后 busy、succeeded → terminal
+  零写入、running → busy 不覆盖、并发 start 单 run、跨作者 / 跨候选 /
+  非 candidate / 非法 maxChapters / 非法 provider / model 稳定错误且零写入、
+  正文 / Story Memory / refs 变化与键序 digest、不同候选各自 start、
+  passed=true / passed=false、四项 fence 与非法结论、stale attempt 不覆盖
+  takeover、issue 写入异常整事务回滚、零业务副作用、安全 DTO 与行不泄漏、
+  exact-count / append-only / succeeded 终态。
+- 回归：workflow 1175 → **1191**、全量 2401 → **2417**
+  （15 / 10 / 95 / 132 / 1191 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 灵敏度（执行后还原）：去掉 start 的 `locked_by / lease / heartbeat` 写入 →
+  第 1 条触发 `lock_presence_check` 失败；同时去掉 completion 的 JS 与 SQL
+  attempt token fence → 第 11 条错误 token 被接受；少写最后一条 issue →
+  第 10 条由 deferred exact-count 回滚。恢复后 16/16。
+- 未做：调用 Continuity Provider；start → invoke → success / fail 编排；
+  改造 D-B 公开函数；Worker / HTTP API / UI / Coordinator / Runtime /
+  ToolWorkflow；claim / renew / fail / takeover / read 行为；新 migration /
+  表 / 列、放宽数据库约束；自动采纳 / 问题处置 / 正文改写；RAG / 图谱；
+  推送远端。
