@@ -6583,3 +6583,12 @@ scene / foreshadowing / question`。
   / 不读 Story Memory / 不调 Provider / 不建 run / 不写日志；同
   `(workId, requestId)` + 同 snapshot 幂等，不同 snapshot 冲突。新增 12 条
   真实 PostgreSQL，workflow 1243 / 全量 2469；不注册 Worker、无 migration。
+- **C1-D-D-D-D 首次 Codex 本地复审不通过**：既有 12/12 通过，但实现先校验
+  Candidate 当前必须为 `candidate`，之后才进入 `createGenerationTask`。
+  复审先成功入队，再把同一 Candidate 改 adopted，以完全相同 requestId /
+  snapshot 重试，实际抛 `CHAPTER_CANDIDATE_NOT_FOUND`，不能返回既有 task，
+  违反幂等契约。
+- 同时 Candidate 校验与 task 创建不在同一 Work 写锁事务，Candidate 在两步
+  之间变化存在竞争窗口。发 `C1-D-D-D-D-REV-01`：同 Work 写锁内先按
+  requestId 查既有 task；已有 fingerprint 时由既有幂等 / 冲突语义决定结果，
+  不再依赖 Candidate 当前状态；只有首次创建才校验 `status='candidate'`。

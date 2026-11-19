@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-D-D",
-  "card": "docs/tasks/C1-D-D-D-D-continuity-review-task-enqueue.md",
-  "status": "ready_for_review",
-  "baseCommit": "362dc21",
-  "traeCommit": "616fbf6f3b687d1e45b40a2814afa271ba2b43e9",
+  "taskId": "C1-D-D-D-D-REV-01",
+  "card": "docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md",
+  "status": "ready_for_trae",
+  "baseCommit": "616fbf6",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-19T22:36:13.513+08:00"
+  "updatedAt": "2026-11-19T22:46:39.2137162+08:00"
 }

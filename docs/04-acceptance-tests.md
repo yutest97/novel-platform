@@ -2343,3 +2343,7 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 3. inputSnapshot 多放 `requestText` → 第 12 条泄漏用例失败。
 
 恢复后 12/12。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-674 | C1-D-D-D-D 首次本地复审不通过 | 既有 12/12 通过，但服务先校验 Candidate 当前必须为 `candidate`，之后才调用 `createGenerationTask`。第一次入队成功后把同一 Candidate 改为 adopted，再用完全相同 requestId / snapshot 重试时，实际返回 `CHAPTER_CANDIDATE_NOT_FOUND`，无法拿回既有 task，违反同 requestId + 同 snapshot 幂等契约；Candidate 校验与任务创建也未置于同一 Work 锁事务，存在状态变化竞争窗口。发 REV-01：同 requestId 既有任务必须优先于当前状态门禁，并把既有查询 / Candidate 校验 / 创建放进同一 Work 写锁事务 | `novel-continuity-review-enqueue.test.ts`、一次性 adopted-after-enqueue 探针 |
