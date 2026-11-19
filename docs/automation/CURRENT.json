@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-D-C-REV-01",
-  "card": "docs/tasks/C1-D-D-D-C-REV-01-telemetry-runtime-validation.md",
-  "status": "passed",
-  "baseCommit": "5afe80c",
-  "traeCommit": "362dc21512f319ac82b9d01b6274c901c2c9c7c1",
+  "taskId": "C1-D-D-D-D",
+  "card": "docs/tasks/C1-D-D-D-D-continuity-review-task-enqueue.md",
+  "status": "ready_for_review",
+  "baseCommit": "362dc21",
+  "traeCommit": "616fbf6f3b687d1e45b40a2814afa271ba2b43e9",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-D-D-D",
-  "updatedAt": "2026-11-19T22:06:29.8835613+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-19T22:36:13.513+08:00"
 }
