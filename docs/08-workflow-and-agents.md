@@ -6445,7 +6445,7 @@ scene / foreshadowing / question`。
   同一 prepared snapshot 执行 Provider / success / fail。暂不接 Worker /
   API / UI，不做无条件自动 claim / heartbeat，无 migration。
 
-**C1-D-D-D-B Continuity review 显式 retry 执行（实现完成，待本地复审）**
+**C1-D-D-D-B Continuity review 显式 retry 执行（本地复审通过）**
 
 - API：`ExecuteNovelContinuityReviewAttemptInput` 新增可选 `retryFailed`
   （默认 `false`）。默认时保持 D-A 行为：failed → `retry_required`、
@@ -6488,3 +6488,10 @@ scene / foreshadowing / question`。
   E2E 用户路径；Coordinator / Runtime / ToolWorkflow；无条件自动 claim /
   heartbeat / 自动 takeover；自动采纳 / 问题处置 / 正文改写；新 migration /
   表 / 列；RAG / 图谱；推送远端。
+- **Codex 独立复审通过**：execution **25/25**、workflow **1216/1216**、
+  全量 **2442**；默认 / 显式 retry 分流、单一 prepared、claim token fence、
+  Provider 0/1 次、并发 claim 与 completion / fail takeover 隔离均成立；
+  typecheck、ESLint、Prettier、whitespace 与 build 通过，未发现阻断项。
+- 下一步只做 `C1-D-D-D-C`：成功执行结果携带本轮真实 usage / latency，
+  失败保留安全 callMetadata；terminal / busy / retry_required 不伪造遥测。
+  暂不写 `llm_call_logs` / task_contexts，不接 Worker / API / UI，无 migration。

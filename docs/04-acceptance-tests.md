@@ -2227,3 +2227,7 @@ workflow 1206 → **1216**、全量 2432 → **2442**
    running、error_code 为空。
 
 恢复后 25/25。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-659 | C1-D-D-D-B 本地复审通过 | 独立复跑 execution **25/25**、workflow **1216/1216**、全量 **2442**；默认 false / 显式 true retry 分流、单一 prepared、claim token fence、Provider 0/1 次、并发与 completion / fail takeover 隔离均成立。typecheck、ESLint、Prettier、`git diff --check`、`git show --check` 与 build 通过；专用测试库全量稳定通过。未发现阻断项 | `novel-continuity-review-execution.test.ts`、workflow / 全量 / build 日志 |

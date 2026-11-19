@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-D-B",
   "card": "docs/tasks/C1-D-D-D-B-continuity-review-explicit-retry.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "ec984df",
   "traeCommit": "3726ebd618d0f4940cb95b7928d562421d55dab8",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-19T18:46:40.311+08:00"
+  "nextTask": "C1-D-D-D-C",
+  "updatedAt": "2026-11-19T19:06:56.306+08:00"
 }
