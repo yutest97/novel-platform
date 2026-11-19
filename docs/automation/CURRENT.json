@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-C-B-REV-01",
   "card": "docs/tasks/C1-D-D-C-B-REV-01-renew-lease-expiry-error.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "b68c691",
-  "traeCommit": null,
+  "traeCommit": "50584816c38d6688d26d22077dde6dcf7b36cbc4",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-17T12:44:12.4105872+08:00"
+  "updatedAt": "2026-11-19T13:44:09.4083155+08:00"
 }
