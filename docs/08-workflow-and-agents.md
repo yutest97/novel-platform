@@ -6387,7 +6387,7 @@ scene / foreshadowing / question`。
   Worker / HTTP API / UI，不做自动 claim / Provider 重试 / heartbeat /
   takeover，无 migration。
 
-**C1-D-D-D-A Continuity review Provider 执行编排（实现完成，待本地复审）**
+**C1-D-D-D-A Continuity review Provider 执行编排（本地复审通过）**
 
 - 重构：`continuity-review-attempts.ts` 新增内部
   `startNovelContinuityReviewAttemptFromPrepared(db, prepared, { provider,
@@ -6436,3 +6436,11 @@ scene / foreshadowing / question`。
   E2E 用户路径；Coordinator / Runtime / ToolWorkflow；自动 claim / 重试 /
   heartbeat / takeover；自动采纳 / 问题处置 / 正文改写；新 migration / 表 /
   列；RAG / 图谱；推送远端。
+- **Codex 独立复审通过**：execution **15/15**、workflow **1206/1206**、
+  全量 **2432**；单一 prepared、Provider 0/1 次、四态复用、固定错误码、
+  completion / fail 前 takeover 隔离与安全 DTO 均成立；typecheck、ESLint、
+  Prettier、whitespace 与 build 通过，未发现阻断项。
+- 下一步只做 `C1-D-D-D-B`：默认 failed 仍返回 retry_required；新增显式
+  retry 策略，读同一 failed attempt 后走现有 claim，拿到 N+1 handle 后复用
+  同一 prepared snapshot 执行 Provider / success / fail。暂不接 Worker /
+  API / UI，不做无条件自动 claim / heartbeat，无 migration。

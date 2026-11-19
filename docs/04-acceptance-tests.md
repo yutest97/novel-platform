@@ -2182,3 +2182,7 @@ resolveModel(NOVEL_CONTINUITY_AGENT)`；成功后 completion 使用实际
    隔离用例被错误判定为成功。
 
 恢复后 15/15。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-654 | C1-D-D-D-A 本地复审通过 | 独立复跑 execution **15/15**、workflow **1206/1206**、全量 **2432**；单一 prepared、Provider 0/1 次、success / fail 终结、固定错误码、completion / fail takeover 隔离与安全 DTO 均成立。typecheck、ESLint、Prettier、`git diff --check`、`git show --check` 与 build（Next 安全 nudge 后原样重试）通过；专用测试库全量稳定通过。未发现阻断项 | `novel-continuity-review-execution.test.ts`、workflow / 全量 / build 日志 |
