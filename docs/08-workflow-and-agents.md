@@ -6283,7 +6283,7 @@ scene / foreshadowing / question`。
   收敛为 `NOVEL_RUN_LEASE_LOST`；不得 catch 所有数据库异常。新增同样的
   trigger 延迟真实 PostgreSQL 回归，并保持误报错误不被吞掉。
 
-**C1-D-D-C-B-REV-01 renew 过期竞态错误归一化（实现完成，待本地复审）**
+**C1-D-D-C-B-REV-01 renew 过期竞态错误归一化（本地复审通过）**
 
 - 触发条件：renew 事务内首读 `leaseExpired=false`，随后 UPDATE 的数据库 guard
   再次取 `clock_timestamp()` 时 lease 已过期，PostgreSQL 抛 `23001`。
@@ -6313,3 +6313,12 @@ scene / foreshadowing / question`。
 - 未做：claim / fail / takeover / read 行为、状态机、attempt / token / lease
   规则；Worker / Provider / API / UI / Coordinator / Runtime / ToolWorkflow；
   新 migration / 表 / 列 / 放宽约束；RAG / 图谱、推送远端。
+- **Codex 独立复审通过**：lifecycle **22/22**；确定性竞态回归收到固定
+  `NOVEL_RUN_LEASE_LOST`，不同文案的 `23001` 不被误吞；事务回滚后 run
+  逐字段不变，测试创建的 trigger / function 均为 0。persistence + store
+  **63/63**、全量 **2401**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 与 lint / typecheck / build / 格式 / whitespace
+  全部通过。临时破坏 P2010 判定后第 21 条失败，恢复后 22/22。
+- 下一步只做 `C1-D-D-C-C`：用 C1-D-C 装配和规范 digest 创建 attempt 1
+  running；按 worker / attempt / token fence 把 running 终结为 succeeded，
+  并在同一事务写完整 issues。暂不调用 Provider，不接 Worker / API / UI。

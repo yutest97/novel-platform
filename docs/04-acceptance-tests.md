@@ -2082,6 +2082,7 @@ runId 以外的业务内容，不拼接原始异常。
 | --- | --- | --- | --- |
 | AT-WF-642 | 确定性续租竞态 | 临时 `aaa_*` BEFORE UPDATE trigger（`pg_sleep(1.5)`、`WHEN OLD.id = 本 run`）使首读未过期、UPDATE guard 时过期；调用方收到 `NOVEL_RUN_LEASE_LOST` 固定文案而非 P2010；status / attempt / token / lease / heartbeat 逐字段不变；`finally` 删除 trigger / function 后 `pg_trigger` / `pg_proc` 均为 0 | `packages/workflow/test/novel-continuity-review-lifecycle.test.ts`（21） |
 | AT-WF-643 | 错误映射不误吞 | 临时 `aab_*` trigger 抛不同文案的 `23001`；错误原样传播、不是 `NOVEL_RUN_LEASE_LOST`，run 不变；临时对象在 `finally` 清理并断言为 0 | 同上（22） |
+| AT-WF-644 | C1-D-D-C-B-REV-01 本地复审通过 | 独立复跑 lifecycle **22/22**；确定性竞态返回固定 `NOVEL_RUN_LEASE_LOST`，不同文案 `23001` 不被误吞，事务回滚且临时对象为 0；persistence + store **63/63**、全量 **2401**、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与 lint / typecheck / build / 格式 / whitespace 全通过。灵敏度临时破坏 P2010 判定后第 21 条失败，恢复后 22/22。未发现剩余缺陷 | `novel-continuity-review-lifecycle.test.ts`、全量 / 九段 E2E / 静态日志 |
 
 回归数字：lifecycle 20 → **22** 条真实 PostgreSQL；workflow 1173 → **1175**、
 全量 2399 → **2401**（15 / 10 / 95 / 132 / 1175 / 907 / 67）、九段 E2E **261**
@@ -2091,3 +2092,8 @@ runId 以外的业务内容，不拼接原始异常。
 
 灵敏度（执行后还原）：临时去掉 `23001` 与固定文案判定 → 第 21 条确定性竞态
 用例收到原始 P2010 而失败；恢复后 22/22。
+
+复审说明：全量首轮在既有 `secret-ledger` 两条测试因 PowerShell PATH 中缺少
+Git Bash 失败，加入项目既有 Git Bash 路径后原样重跑 **2401** 全绿；typecheck
+首轮与 Next build 并行时读到 `.next/types` 重建窗口，build 完成后单独重跑通过。
+两者均为验证环境时序，不是本提交缺陷。
