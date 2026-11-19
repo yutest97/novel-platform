@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-D-D-REV-01",
   "card": "docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "616fbf6",
-  "traeCommit": null,
+  "traeCommit": "75738b672cbe9a407d443c0c43ce9333c1a6ef6b",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-19T22:46:39.2137162+08:00"
+  "updatedAt": "2026-11-20T00:10:27.070+08:00"
 }
