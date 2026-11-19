@@ -1372,6 +1372,18 @@ completion DTO、数据库、input digest 或幂等键。失败路径原样重�
 `ModelProviderError` / `AgentOutputInvalidError` 已有的 `callMetadata` 保持不变。
 无 migration、无新表 / 列、不写 `llm_call_logs`。
 
+**C1-D-D-D-C-REV-01 遥测运行时校验（无表变化）**：
+`runNovelContinuity` 成功后、completion 前调用内部纯函数
+`sanitizeNovelContinuityExecutionTelemetry`：`usage` 必须是非 null 对象，
+`promptTokens / completionTokens / latencyMs` 必须是非负安全整数（0 合法，
+拒绝 NaN / Infinity / 小数 / 负数 / 缺失 / 错误类型）。校验后**重建**新对象
+`{ usage: { promptTokens, completionTokens }, latencyMs }`，Provider 原
+`usage` 上的任意额外字段（如 `prompt` / `messages`）全部丢弃。非法遥测抛固定
+`ModelProviderError('MODEL_INVALID_RESPONSE', '模型调用遥测不合法')`，位于现有
+Provider try / catch 内，走既有失败路径：running attempt → failed、
+`error_code=MODEL_INVALID_RESPONSE`、无 issue、清空租约，再原样重抛该安全错误；
+new run 与显式 retry 共用同一路径。无 migration。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

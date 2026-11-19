@@ -20,7 +20,7 @@ import {
   takeoverExpiredNovelContinuityReviewAttempt,
 } from '../src/novel/continuity-review-lifecycle.js';
 import { prepareNovelChapterCandidateContinuityInput } from '../src/novel/continuity-service.js';
-import { ModelProviderError, type ModelProvider } from '../src/model-types.js';
+import { ModelProviderError, type ModelProvider, type ModelUsage } from '../src/model-types.js';
 import {
   C1_LONG_TEXT,
   cleanupC1,
@@ -167,6 +167,7 @@ interface StubOptions {
   readonly name?: string;
   readonly defaultModel?: string;
   readonly usage?: { readonly promptTokens: number; readonly completionTokens: number };
+  readonly rawUsage?: unknown;
   readonly latencyMs?: number;
 }
 
@@ -191,7 +192,12 @@ function stubProvider(respond: () => unknown, options: StubOptions = {}): StubPr
         json: respond(),
         provider: identity.provider,
         model: identity.model,
-        usage: options.usage ?? { promptTokens: 11, completionTokens: 7 },
+        usage: (Object.prototype.hasOwnProperty.call(options, 'rawUsage')
+          ? options.rawUsage
+          : (options.usage ?? {
+              promptTokens: 11,
+              completionTokens: 7,
+            })) as ModelUsage,
         latencyMs: options.latencyMs ?? 3,
       };
     },
@@ -385,6 +391,39 @@ async function createFailedAttempt(
   const runId = rows[0]?.runId;
   if (runId === undefined) {
     throw new Error('没有 failed run');
+  }
+  return runId;
+}
+
+/** 非法遥测统一固定安全错误，不携带原始 usage / 额外字段 / callMetadata。 */
+function expectInvalidTelemetry(caught: unknown): void {
+  expect(caught).toBeInstanceOf(ModelProviderError);
+  expect((caught as { code?: string }).code).toBe('MODEL_INVALID_RESPONSE');
+  expect((caught as Error).message).toBe('模型调用遥测不合法');
+  expect((caught as { callMetadata?: unknown }).callMetadata).toBeUndefined();
+}
+
+async function executeWithRawUsage(
+  fixture: Fixture,
+  candidateId: string,
+  options: StubOptions,
+): Promise<{ caught: unknown; stub: StubProvider }> {
+  const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), options);
+  const caught = await executeNovelContinuityReviewAttempt(
+    db,
+    executeInput(fixture, stub.provider, { candidateId }),
+  ).catch((error: unknown) => error);
+  return { caught, stub };
+}
+
+async function failedRunIdFor(candidateId: string): Promise<string> {
+  const rows = await db.$queryRawUnsafe<Array<{ runId: string }>>(
+    'SELECT "id" AS "runId" FROM "novel_continuity_review_runs" WHERE "candidate_id" = $1::uuid',
+    candidateId,
+  );
+  const runId = rows[0]?.runId;
+  if (runId === undefined) {
+    throw new Error('没有 run');
   }
   return runId;
 }
@@ -1459,5 +1498,241 @@ describe('Continuity review execution（C1-D-D-D-A）', () => {
     expect(stored).not.toContain(C1_LONG_TEXT);
     expect(stored).not.toContain('候选正文');
     expect(stored).not.toContain('messages');
+  });
+
+  it('32. 负 token：failed MODEL_INVALID_RESPONSE，无 issue', async () => {
+    const fixture = await seedCandidate();
+    const rawUsages = [
+      { promptTokens: -1, completionTokens: 1 },
+      { promptTokens: 1, completionTokens: -2 },
+    ];
+    for (const [index, rawUsage] of rawUsages.entries()) {
+      const candidateId = await seedCandidateOnChapter(
+        fixture.chain,
+        fixture.chapterId,
+        authorId,
+        `${C1_LONG_TEXT}负 token ${index}`,
+      );
+      const { caught, stub } = await executeWithRawUsage(fixture, candidateId, { rawUsage });
+      expectInvalidTelemetry(caught);
+      expect(stub.calls()).toBe(1);
+
+      const runId = await failedRunIdFor(candidateId);
+      expect(await readRun(runId)).toMatchObject({
+        status: 'failed',
+        errorCode: 'MODEL_INVALID_RESPONSE',
+        passed: null,
+        issueCount: 0,
+        lockedBy: null,
+        leaseUntil: null,
+        heartbeatAt: null,
+      });
+      expect(await countIssues(runId)).toBe(0);
+    }
+  });
+
+  it('33. 小数 token：failed MODEL_INVALID_RESPONSE，无 issue', async () => {
+    const fixture = await seedCandidate();
+    const rawUsages = [
+      { promptTokens: 1.5, completionTokens: 1 },
+      { promptTokens: 1, completionTokens: 2.5 },
+    ];
+    for (const [index, rawUsage] of rawUsages.entries()) {
+      const candidateId = await seedCandidateOnChapter(
+        fixture.chain,
+        fixture.chapterId,
+        authorId,
+        `${C1_LONG_TEXT}小数 token ${index}`,
+      );
+      const { caught } = await executeWithRawUsage(fixture, candidateId, { rawUsage });
+      expectInvalidTelemetry(caught);
+      expect(await readRun(await failedRunIdFor(candidateId))).toMatchObject({
+        status: 'failed',
+        errorCode: 'MODEL_INVALID_RESPONSE',
+        issueCount: 0,
+      });
+    }
+  });
+
+  it('34. NaN / Infinity token：failed MODEL_INVALID_RESPONSE，无 issue', async () => {
+    const fixture = await seedCandidate();
+    const rawUsages = [
+      { promptTokens: Number.NaN, completionTokens: 1 },
+      { promptTokens: 1, completionTokens: Number.POSITIVE_INFINITY },
+    ];
+    for (const [index, rawUsage] of rawUsages.entries()) {
+      const candidateId = await seedCandidateOnChapter(
+        fixture.chain,
+        fixture.chapterId,
+        authorId,
+        `${C1_LONG_TEXT}非有限 token ${index}`,
+      );
+      const { caught } = await executeWithRawUsage(fixture, candidateId, { rawUsage });
+      expectInvalidTelemetry(caught);
+      expect(await readRun(await failedRunIdFor(candidateId))).toMatchObject({
+        status: 'failed',
+        errorCode: 'MODEL_INVALID_RESPONSE',
+        issueCount: 0,
+      });
+    }
+  });
+
+  it('35. 负 / 小数 / NaN / Infinity latencyMs：failed MODEL_INVALID_RESPONSE', async () => {
+    const fixture = await seedCandidate();
+    const latencies = [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY];
+    for (const [index, latencyMs] of latencies.entries()) {
+      const candidateId = await seedCandidateOnChapter(
+        fixture.chain,
+        fixture.chapterId,
+        authorId,
+        `${C1_LONG_TEXT}非法延迟 ${index}`,
+      );
+      const { caught } = await executeWithRawUsage(fixture, candidateId, {
+        rawUsage: { promptTokens: 1, completionTokens: 2 },
+        latencyMs,
+      });
+      expectInvalidTelemetry(caught);
+      expect(await readRun(await failedRunIdFor(candidateId))).toMatchObject({
+        status: 'failed',
+        errorCode: 'MODEL_INVALID_RESPONSE',
+        issueCount: 0,
+      });
+    }
+  });
+
+  it('36. usage=null / 非对象 / 缺字段：安全错误而非原生 TypeError', async () => {
+    const fixture = await seedCandidate();
+    const rawUsages: unknown[] = [null, 'not-an-object', 42, {}, { promptTokens: 1 }, []];
+    for (const [index, rawUsage] of rawUsages.entries()) {
+      const candidateId = await seedCandidateOnChapter(
+        fixture.chain,
+        fixture.chapterId,
+        authorId,
+        `${C1_LONG_TEXT}非法 usage 形状 ${index}`,
+      );
+      const { caught } = await executeWithRawUsage(fixture, candidateId, { rawUsage });
+      expect(caught).not.toBeInstanceOf(TypeError);
+      expectInvalidTelemetry(caught);
+      expect(await readRun(await failedRunIdFor(candidateId))).toMatchObject({
+        status: 'failed',
+        errorCode: 'MODEL_INVALID_RESPONSE',
+        issueCount: 0,
+      });
+    }
+  });
+
+  it('37. usage 额外字段被丢弃：成功结果只含两个 token 字段', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      rawUsage: {
+        promptTokens: 5,
+        completionTokens: 6,
+        prompt: 'must-not-leak',
+        messages: ['secret'],
+      },
+      latencyMs: 8,
+    });
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+
+    expect(result.usage).toEqual({ promptTokens: 5, completionTokens: 6 });
+    expect(Object.keys(result.usage).sort()).toEqual(['completionTokens', 'promptTokens']);
+    expect(result.latencyMs).toBe(8);
+    const dto = JSON.stringify(result);
+    expect(dto).not.toContain('must-not-leak');
+    expect(dto).not.toContain('secret');
+  });
+
+  it('38. 合法 0 值：succeeded 且 usage / latency 均为 0', async () => {
+    const fixture = await seedCandidate();
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      rawUsage: { promptTokens: 0, completionTokens: 0 },
+      latencyMs: 0,
+    });
+
+    const result = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider),
+    );
+    expect(result.status).toBe('succeeded');
+    if (result.status !== 'succeeded') {
+      throw new Error('期望 succeeded');
+    }
+
+    expect(result.usage).toEqual({ promptTokens: 0, completionTokens: 0 });
+    expect(result.latencyMs).toBe(0);
+  });
+
+  it('39. 显式 retry attempt2 非法遥测：该 attempt failed、无 issue', async () => {
+    const fixture = await seedCandidate();
+    await createFailedAttempt(fixture);
+    const stub = stubProvider(() => ({ passed: true, memoryTruncated: false, issues: [] }), {
+      rawUsage: { promptTokens: -1, completionTokens: 0 },
+      latencyMs: 5,
+    });
+
+    const caught = await executeNovelContinuityReviewAttempt(
+      db,
+      executeInput(fixture, stub.provider, { retryFailed: true, writerWorkerId: 'worker-retry' }),
+    ).catch((error: unknown) => error);
+
+    expectInvalidTelemetry(caught);
+    const runId = await failedRunIdFor(fixture.candidateId);
+    expect(await readRun(runId)).toMatchObject({
+      status: 'failed',
+      attemptNo: 2,
+      errorCode: 'MODEL_INVALID_RESPONSE',
+      passed: null,
+      issueCount: 0,
+      lockedBy: null,
+    });
+    expect(await countIssues(runId)).toBe(0);
+  });
+
+  it('40. 非法遥测 DB 行只含固定错误码，无原始 usage / 额外字段', async () => {
+    const fixture = await seedCandidate();
+    const candidateId = await seedCandidateOnChapter(
+      fixture.chain,
+      fixture.chapterId,
+      authorId,
+      `${C1_LONG_TEXT}非法遥测落库`,
+    );
+    const { caught } = await executeWithRawUsage(fixture, candidateId, {
+      rawUsage: {
+        promptTokens: -1,
+        completionTokens: 0,
+        prompt: 'must-not-leak',
+        messages: ['secret'],
+      },
+      latencyMs: 3,
+    });
+    expectInvalidTelemetry(caught);
+
+    const runId = await failedRunIdFor(candidateId);
+    expect(await readRun(runId)).toMatchObject({
+      status: 'failed',
+      errorCode: 'MODEL_INVALID_RESPONSE',
+      passed: null,
+      issueCount: 0,
+      lockedBy: null,
+      leaseUntil: null,
+      heartbeatAt: null,
+    });
+    const raw = await db.$queryRawUnsafe<Array<{ j: string }>>(
+      'SELECT row_to_json(r)::text AS "j" FROM "novel_continuity_review_runs" r WHERE "id" = $1::uuid',
+      runId,
+    );
+    const stored = raw[0]?.j ?? '';
+    expect(stored).not.toContain('must-not-leak');
+    expect(stored).not.toContain('secret');
+    expect(stored).not.toContain('promptTokens');
+    expect(await countIssues(runId)).toBe(0);
   });
 });

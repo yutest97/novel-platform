@@ -83,7 +83,9 @@
   （workflow 1216 / 全量 2442 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-C Continuity review 执行遥测首次复审不通过
   （workflow 1222 / 全量 2448 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-C-REV-01 执行遥测运行时校验
+  C1-D-D-D-C-REV-01 执行遥测运行时校验实现完成、待本地复审
+  （workflow 1231 / 全量 2457 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-C-REV-01 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1472,7 +1474,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B 均本地复审通过；C1-D-D-D-C 首次复审不通过 |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B 均本地复审通过；C1-D-D-D-C 首次复审不通过，REV-01 实现完成、待本地复审 |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1490,7 +1492,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-A | Provider 执行编排 | 本地复审通过：同一 prepared snapshot 串联 start → Provider → success / fail；非 running 三态与输入门禁 Provider 0 次，失败固定码终结；15 条真实 PostgreSQL，workflow 1206 / 全量 2432 |
 | C1-D-D-D-B | 显式 retry 执行 | 本地复审通过：默认 failed 仍 retry_required；显式 `retryFailed=true` 读同一 failed fence 后 claim N+1，同一 prepared 执行 Provider / success / fail；execution 25 条，workflow 1216 / 全量 2442 |
 | C1-D-D-D-C | 执行遥测 | 首次复审不通过：31 条既有测试通过，但畸形 usage / latency 未校验，额外 usage 字段可进入成功 DTO |
-| C1-D-D-D-C-REV-01 | 执行遥测运行时校验 | 待执行：非负整数 token / latency，精确白名单 usage；非法遥测固定 MODEL_INVALID_RESPONSE 失败 |
+| C1-D-D-D-C-REV-01 | 执行遥测运行时校验 | 实现完成、待本地复审：非负安全整数 token / latency，精确重建 usage；非法遥测固定 MODEL_INVALID_RESPONSE 失败；新增 9 条（execution 40），workflow 1231 / 全量 2457 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1787,7 +1789,7 @@ C1-D-D-D-B 卡：
 C1-D-D-D-C 卡：
 `docs/tasks/C1-D-D-D-C-continuity-review-execution-telemetry.md`（首次复审不通过）。
 C1-D-D-D-C-REV-01 卡：
-`docs/tasks/C1-D-D-D-C-REV-01-telemetry-runtime-validation.md`（待执行）。
+`docs/tasks/C1-D-D-D-C-REV-01-telemetry-runtime-validation.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2369,6 +2371,21 @@ C1-D-D-D-C-REV-01 卡：
   恢复后 31/31。malformed Provider 探针进一步返回负 token、1.5 completion、
   NaN latency 与额外 `prompt` 字段，当前实现仍 succeeded 并原样展开 usage，
   证明运行时白名单缺失；下一步只做 C1-D-D-D-C-REV-01 精确校验与安全重建；
+- `C1-D-D-D-C-REV-01` 实现完成、待本地复审：新增内部纯函数
+  `sanitizeNovelContinuityExecutionTelemetry`，在 `runNovelContinuity` 成功后、
+  completion 前校验 `usage` 非 null 对象、`promptTokens / completionTokens /
+  latencyMs` 均为非负安全整数（0 合法；拒绝负 / 小数 / NaN / Infinity /
+  缺失 / 错误类型），并**重建** `{ usage: { promptTokens, completionTokens },
+  latencyMs }`，丢弃 Provider 原始 usage 上的额外字段。非法遥测在现有
+  Provider try / catch 内抛固定
+  `ModelProviderError('MODEL_INVALID_RESPONSE', '模型调用遥测不合法')`，走既有
+  失败路径写 `error_code=MODEL_INVALID_RESPONSE`、无 issue、清锁并原样重抛；
+  new run 与显式 retry 共用。新增 **9** 条真实 PostgreSQL（execution 31 →
+  **40**）；workflow 1222 → **1231**、全量 2448 → **2457**
+  （15 / 10 / 95 / 132 / 1231 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别命中第 32 /
+  35 / 37 条（删除 token 校验、删除 latency 校验、返回原 usage 对象），
+  恢复后 40/40。下一步 C1-D-D-D-C-REV-01 本地复审；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式

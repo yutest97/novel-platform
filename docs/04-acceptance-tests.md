@@ -2269,3 +2269,40 @@ workflow 1216 → **1222**、全量 2442 → **2448**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-664 | C1-D-D-D-C 首次本地复审不通过 | 既有 execution **31/31** 通过；但成功 DTO 直接展开 Provider 返回的原始 `usage` / `latencyMs`，没有校验非负整数，也没有重建白名单对象。复审探针返回 `promptTokens=-1`、`completionTokens=1.5`、`latencyMs=NaN`，并附带 `prompt: "must-not-leak"`；当前实现仍以 succeeded 返回，畸形值进入结果，额外字段也随 usage 展开进入 DTO。发 REV-01：在 completion 前校验并创建只含两个 token 字段的安全对象，畸形遥测走固定失败路径 | `novel-continuity-review-execution.test.ts`、一次性 malformed Provider 探针 |
+
+## 92. C1-D-D-D-C-REV-01 执行遥测运行时校验
+
+> 对应 `docs/tasks/C1-D-D-D-C-REV-01-telemetry-runtime-validation.md`。
+> 只修成功遥测的运行时校验与安全对象重建；不改 Provider / Agent 调用、
+> 生命周期、completion / fail、retry 策略、公开类型、数据库或 Worker / API /
+> UI，无 migration。
+
+校验：`runNovelContinuity` 成功后、completion 前调用内部纯函数
+`sanitizeNovelContinuityExecutionTelemetry`。`usage` 必须是非 null 对象；
+`promptTokens / completionTokens / latencyMs` 必须是非负安全整数（0 合法，
+拒绝 NaN / Infinity / 小数 / 负数 / 缺失 / 错误类型）。校验后重建
+`{ usage: { promptTokens, completionTokens }, latencyMs }`，丢弃 Provider 原始
+usage 上的额外字段。非法遥测在现有 Provider try / catch 内抛固定
+`ModelProviderError('MODEL_INVALID_RESPONSE', '模型调用遥测不合法')`，走既有
+失败路径：running → failed、`error_code=MODEL_INVALID_RESPONSE`、无 issue、
+清锁，再原样重抛；new run 与显式 retry 共用。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-665 | token 校验 | 负 `promptTokens / completionTokens`、小数、NaN、Infinity → failed `MODEL_INVALID_RESPONSE`、无 issue、清锁；错误为固定安全文案且无 callMetadata | `packages/workflow/test/novel-continuity-review-execution.test.ts`（32–34） |
+| AT-WF-666 | latency 校验 | 负 / 小数 / NaN / Infinity `latencyMs` → 同上固定失败路径 | 同上（35） |
+| AT-WF-667 | usage 形状 | `usage=null` / 非对象 / 缺字段 / 数组 → 固定安全错误而非原生 TypeError；failed 行只含固定错误码 | 同上（36） |
+| AT-WF-668 | 安全重建与边界 | usage 额外 `prompt` / messages 字段被丢弃，成功 DTO 的 usage 恰好两个 token 字段且不含额外值；0 值合法 succeeded；显式 retry attempt N+1 同样校验并在非法时 failed、无 issue；非法遥测 DB 行不含原始 usage / 额外字段 | 同上（37–40） |
+
+回归数字：execution 31 → **40** 条真实 PostgreSQL（新增 **9** 条）；
+workflow 1222 → **1231**、全量 2448 → **2457**
+（15 / 10 / 95 / 132 / 1231 / 907 / 67）、九段 E2E **261** 回归、空库
+**25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 删除 token 非负整数校验 → 第 32 条负 token 用例被执行为 succeeded；
+2. 删除 latency 校验 → 第 35 条 NaN latency 用例被执行为 succeeded；
+3. 返回 Provider 原始 usage 对象 → 第 37 条额外字段泄漏用例失败。
+
+恢复后 40/40。

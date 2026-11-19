@@ -20,7 +20,12 @@ import type { PrismaClient } from '@novel/db';
 
 import { AgentInputInvalidError, AgentOutputInvalidError, AgentRunner } from '../agent.js';
 import { NonRetryableTaskError, WorkflowError } from '../errors.js';
-import { isModelProviderError, type ModelProvider, type ModelUsage } from '../model-types.js';
+import {
+  ModelProviderError,
+  isModelProviderError,
+  type ModelProvider,
+  type ModelUsage,
+} from '../model-types.js';
 import { NOVEL_CONTINUITY_AGENT, runNovelContinuity } from './continuity-agent.js';
 import {
   completeNovelContinuityReviewAttemptSuccess,
@@ -90,6 +95,51 @@ export type ExecuteNovelContinuityReviewAttemptResult =
   | NovelContinuityReviewBusyAttempt
   | NovelContinuityReviewRetryRequiredAttempt
   | NovelContinuityReviewExecutionSuccessRecord;
+
+/** 执行层遥测：只允许两个 token 字段与非负整数 latency。 */
+export interface NovelContinuityExecutionTelemetry {
+  readonly usage: ModelUsage;
+  readonly latencyMs: number;
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** 固定安全文案；不包含原始 usage、额外字段或底层对象。 */
+function invalidTelemetryError(): ModelProviderError {
+  return new ModelProviderError('MODEL_INVALID_RESPONSE', '模型调用遥测不合法');
+}
+
+/**
+ * 校验并**重建**执行遥测，丢弃 Provider 原对象上的任意额外字段。
+ *
+ * 非法输入统一抛固定 `MODEL_INVALID_RESPONSE`，由调用方的现有失败路径
+ * 写入 `error_code` 并原样重抛。
+ */
+export function sanitizeNovelContinuityExecutionTelemetry(
+  result: Awaited<ReturnType<typeof runNovelContinuity>>,
+): NovelContinuityExecutionTelemetry {
+  const usage: unknown = result.usage;
+  if (usage === null || typeof usage !== 'object') {
+    throw invalidTelemetryError();
+  }
+  const { promptTokens, completionTokens } = usage as {
+    readonly promptTokens?: unknown;
+    readonly completionTokens?: unknown;
+  };
+  if (
+    !isNonNegativeSafeInteger(promptTokens) ||
+    !isNonNegativeSafeInteger(completionTokens) ||
+    !isNonNegativeSafeInteger(result.latencyMs)
+  ) {
+    throw invalidTelemetryError();
+  }
+  return {
+    usage: { promptTokens, completionTokens },
+    latencyMs: result.latencyMs,
+  };
+}
 
 /** Provider / Agent 错误 → lifecycle 白名单内的固定安全码。 */
 function mapFailureErrorCode(error: unknown): FailErrorCode {
@@ -164,11 +214,13 @@ export async function executeRunningNovelContinuityReviewAttempt(
   const runner = new AgentRunner(input.provider);
 
   let result: Awaited<ReturnType<typeof runNovelContinuity>>;
+  let telemetry: NovelContinuityExecutionTelemetry;
   try {
     result = await runNovelContinuity(runner, input.prepared.continuityInput, {
       temperature: 0,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
+    telemetry = sanitizeNovelContinuityExecutionTelemetry(result);
   } catch (error) {
     const errorCode = mapFailureErrorCode(error);
     let failError: unknown;
@@ -204,7 +256,7 @@ export async function executeRunningNovelContinuityReviewAttempt(
     provider: result.provider,
     model: result.model,
   });
-  return { ...record, usage: result.usage, latencyMs: result.latencyMs };
+  return { ...record, usage: telemetry.usage, latencyMs: telemetry.latencyMs };
 }
 
 export interface RetryNovelContinuityReviewAttemptFromPreparedInput {

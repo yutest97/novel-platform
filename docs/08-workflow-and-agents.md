@@ -6516,6 +6516,36 @@ scene / foreshadowing / question`。
   E2E 用户路径；Coordinator / Runtime / ToolWorkflow；自动 claim / retry /
   heartbeat / takeover；自动采纳 / 问题处置 / 正文改写；新 migration / 表 /
   列；RAG / 图谱；推送远端。
+
+**C1-D-D-D-C-REV-01 执行遥测运行时校验（实现完成，待本地复审）**
+
+- 新增内部纯函数 `sanitizeNovelContinuityExecutionTelemetry(result)`：
+  - `usage` 必须是非 null 对象；
+  - `promptTokens / completionTokens / latencyMs` 必须是非负安全整数
+    （0 合法；拒绝负 / 小数 / NaN / Infinity / 缺失 / 错误类型）；
+  - 校验后**重建** `{ usage: { promptTokens, completionTokens }, latencyMs }`，
+    不展开 Provider 原对象，任意额外字段（`prompt` / `messages` 等）被丢弃。
+- 调用位置：`runNovelContinuity` 成功后、completion 前，位于现有 Provider
+  try / catch 内。非法遥测抛固定
+  `ModelProviderError('MODEL_INVALID_RESPONSE', '模型调用遥测不合法')`，
+  不携带原始 usage / 额外字段 / callMetadata；随后走既有失败路径：
+  当前 running → failed、`error_code=MODEL_INVALID_RESPONSE`、无 issue、
+  清空租约，再原样重抛该安全错误；fail fence 丢失仍优先
+  `NOVEL_RUN_LEASE_LOST`。new run 与显式 retry 共用。
+- 成功 DTO：`usage` 恰好两个 token 字段，`latencyMs` 非负安全整数；
+  terminal / busy / retry_required 仍不含 `usage` / `latencyMs`。
+- 测试：`novel-continuity-review-execution.test.ts` 31 → **40** 条真实
+  PostgreSQL（新增 9 条），既有 execution 前 31 条、start/completion 16 条、
+  lifecycle 22 条全部回归。
+- 回归：workflow 1222 → **1231**、全量 2448 → **2457**
+  （15 / 10 / 95 / 132 / 1231 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**（无 migration）；静态与 build 全 0。
+- 灵敏度（执行后还原）：删除 token 校验 → 第 32 条失败；删除 latency 校验
+  → 第 35 条失败；返回原 usage 对象 → 第 37 条额外字段泄漏失败。恢复后 40/40。
+- 未做：改 Provider / Agent 输出结构、terminal / busy / retry_required、
+  retry 策略、completion / fail / lifecycle / 数据库；Worker / 任务入队 /
+  `llm_call_logs` / task_contexts；HTTP API / UI / Coordinator / Runtime /
+  ToolWorkflow；新 migration / 表 / 列；RAG / 图谱；推送远端。
 - **Codex 独立复审通过**：execution **25/25**、workflow **1216/1216**、
   全量 **2442**；默认 / 显式 retry 分流、单一 prepared、claim token fence、
   Provider 0/1 次、并发 claim 与 completion / fail takeover 隔离均成立；
