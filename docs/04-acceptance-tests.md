@@ -2141,3 +2141,7 @@ completion：只读 workId → `runWorkWrite` → `FOR UPDATE` 四项 fence；
 3. 少写最后一条 issue → 第 10 条由 deferred exact-count 回滚而失败。
 
 恢复后 16/16。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-649 | C1-D-D-C-C 本地复审通过 | 独立复跑定向 **16/16**、workflow **1191/1191**、全量 **2417**；start 四态、共享 digest、数据库默认 attempt/token、completion 四项 fence、exact-count 回滚、stale takeover 隔离与安全 DTO 均成立。workflow typecheck、涉及文件 ESLint / Prettier、`git diff --check` 与 `git show --check` 通过；工作区仅 `.tmp/`。全量首轮因当前 PATH 缺 Git Bash 有 2 条既有 secret-ledger 失败，恢复 Git Bash 后原样 2417 全绿。未发现阻断项 | `novel-continuity-review-start-completion.test.ts`、workflow / 全量日志 |

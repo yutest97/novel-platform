@@ -6323,7 +6323,7 @@ scene / foreshadowing / question`。
   running；按 worker / attempt / token fence 把 running 终结为 succeeded，
   并在同一事务写完整 issues。暂不调用 Provider，不接 Worker / API / UI。
 
-**C1-D-D-C-C Continuity review running start / success completion（实现完成，待本地复审）**
+**C1-D-D-C-C Continuity review running start / success completion（本地复审通过）**
 
 - 共享逻辑：`packages/workflow/src/novel/continuity-review-store.ts` 内部
   导出 `buildSourceRevisionsDigest` / `buildInputDigest` /
@@ -6376,3 +6376,13 @@ scene / foreshadowing / question`。
   ToolWorkflow；claim / renew / fail / takeover / read 行为；新 migration /
   表 / 列、放宽数据库约束；自动采纳 / 问题处置 / 正文改写；RAG / 图谱；
   推送远端。
+- **Codex 独立复审通过**：定向 **16/16**、workflow **1191/1191**、全量
+  **2417**；start 四态、共享 digest、数据库默认 attempt / token、
+  completion 四项 fence、deferred exact-count 回滚与 takeover 旧结果隔离
+  均成立；workflow typecheck、涉及文件 ESLint / Prettier 与 whitespace
+  check 通过，未发现阻断项。
+- 下一步只做 `C1-D-D-D-A`：以同一 prepared snapshot 串联 start →
+  `runNovelContinuity` → success / fail；terminal / busy / retry_required
+  与输入门禁 Provider 0 次，失败固定码终结并原样重抛业务错误。暂不接
+  Worker / HTTP API / UI，不做自动 claim / Provider 重试 / heartbeat /
+  takeover，无 migration。

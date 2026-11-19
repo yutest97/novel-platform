@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-16
+- 更新日期：2026-11-19
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -75,9 +75,9 @@
   （workflow 1173 / 全量 2399 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-C-B-REV-01 renew 过期竞态错误归一化本地复审通过
   （workflow 1175 / 全量 2401 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-C-C Continuity review running start / success completion 实现完成、待本地复审
+  C1-D-D-C-C Continuity review running start / success completion 本地复审通过
   （workflow 1191 / 全量 2417 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-C-C 本地复审
+  下一步 C1-D-D-D-A Continuity review Provider 执行编排
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1466,7 +1466,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 均本地复审通过；下一步 C1-D-D-C-C |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C 均本地复审通过；下一步 C1-D-D-D-A |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1480,7 +1480,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-C-A-REV-01 | 首次 attempt 强制 | 本地复审通过：直接 SQL 非 1 新建返回 23001 且 0 行；persistence 45/45；workflow 1153 / 全量 2379 |
 | C1-D-D-C-B | Continuity 生命周期纯服务 | 首次复审不通过：20 条主链测试通过，但 renew 读取与 UPDATE guard 之间过期时泄漏 Prisma P2010 / 23001 |
 | C1-D-D-C-B-REV-01 | renew 过期竞态错误归一化 | 本地复审通过：竞态固定收敛、不同文案 23001 原样传播；22 条 lifecycle 全绿；workflow 1175 / 全量 2401 |
-| C1-D-D-C-C | running start / success completion | 实现完成、待本地复审：创建 attempt 1 running 四态复用；按 worker / attempt / token fence 原子终结为 succeeded 并同事务写完整 issues；16 条真实 PostgreSQL，workflow 1191 / 全量 2417 |
+| C1-D-D-C-C | running start / success completion | 本地复审通过：创建 attempt 1 running 四态复用；按 worker / attempt / token fence 原子终结为 succeeded 并同事务写完整 issues；16 条真实 PostgreSQL，workflow 1191 / 全量 2417 |
+| C1-D-D-D-A | Provider 执行编排 | 待执行：同一 prepared snapshot 串联 start → Provider → success / fail；非 running 四态 Provider 0 次，失败固定码终结；不接 Worker / API / UI |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1769,7 +1770,9 @@ C1-D-D-C-B 卡：
 C1-D-D-C-B-REV-01 卡：
 `docs/tasks/C1-D-D-C-B-REV-01-renew-lease-expiry-error.md`（本地复审通过）。
 C1-D-D-C-C 卡：
-`docs/tasks/C1-D-D-C-C-running-start-success-completion.md`（实现完成、待本地复审）。
+`docs/tasks/C1-D-D-C-C-running-start-success-completion.md`（本地复审通过）。
+C1-D-D-D-A 卡：
+`docs/tasks/C1-D-D-D-A-continuity-review-execution-service.md`（待执行）。
 
 当前下一步：
 
@@ -2269,7 +2272,7 @@ C1-D-D-C-C 卡：
   persistence + store 63/63、全量 2401、九段 E2E 261，并确认临时数据库对象
   为 0 后，本地复审通过；下一步只做 C1-D-D-C-C running start / success
   completion，不调用 Provider / Worker / API / UI；
-- `C1-D-D-C-C` 实现完成、待本地复审：`continuity-review-store.ts` 内部导出
+- `C1-D-D-C-C` 本地复审通过：`continuity-review-store.ts` 内部导出
   共享 `buildSourceRevisionsDigest` / `buildInputDigest` /
   `readNovelContinuityReviewIssues`（不进入公开 index，D-B 成功持久化继续用
   同一实现）；`continuity-service.ts` 抽出不含 Provider 的
@@ -2292,7 +2295,9 @@ C1-D-D-C-C 卡：
   （15 / 10 / 95 / 132 / 1191 / 907 / 67）、九段 E2E **261**、空库
   **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别命中第 1 / 11 /
   10 条（去掉锁字段写入、去掉 attempt token fence、少写最后一条 issue），
-  恢复后 16/16。下一步 C1-D-D-C-C 本地复审；
+  恢复后 16/16。Codex 独立复跑定向 16/16、workflow 1191/1191、全量 2417、
+  workflow typecheck、涉及文件 ESLint / Prettier 与 whitespace check，未发现
+  阻断项；下一步只做 C1-D-D-D-A Provider 执行编排；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3648,6 +3653,13 @@ D-122 C1-D-D-C-C 只补 Continuity review 的两个数据库服务原语：
       以 C1-D-C 装配和规范 digest 创建 attempt 1 running；按显式
       worker / attempt / token fence 把 running 终结为 succeeded 并同事务
       写入完整 issues。暂不调用 Provider，不接 Worker / API / UI。
+D-123 C1-D-D-D-A 只建立 Continuity review Provider 执行编排：同一 prepared
+      Continuity snapshot 串联 start → `runNovelContinuity` → success / fail。
+      terminal / busy / retry_required 与输入门禁 Provider 0 次；新 running
+      attempt 每次主动调用 Provider 1 次，失败先按固定白名单写 failed 再
+      原样重抛业务错误；stale fence 统一 `NOVEL_RUN_LEASE_LOST`，不得覆盖
+      takeover 新 attempt。暂不接 Worker / HTTP API / UI，不自动 claim /
+      Provider 重试 / heartbeat / takeover，无 migration。
 ```
 
 ---
