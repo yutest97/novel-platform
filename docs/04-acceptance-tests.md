@@ -2310,3 +2310,36 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-669 | C1-D-D-D-C-REV-01 本地复审通过 | 独立复跑 execution **40/40**、workflow **1231/1231**、全仓 **2457**；负 / 小数 / NaN / Infinity token 与 latency 均 fixed `MODEL_INVALID_RESPONSE`，null / 错型 / 缺字段无原生 TypeError，额外 usage 字段被剥离，0 值合法，new / retry 一致。workflow typecheck/build、相关 ESLint / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度删除非负整数校验后第 32 条如预期失败，恢复后 40/40。未发现剩余缺陷 | `novel-continuity-review-execution.test.ts`、workflow / 全仓 / 静态日志 |
+
+## 93. C1-D-D-D-D Continuity review 任务幂等入队
+
+> 对应 `docs/tasks/C1-D-D-D-D-continuity-review-task-enqueue.md`。
+> 只做作者授权、Candidate 归属 / 状态校验与 generation task 幂等入队；
+> 不注册 Worker、不调 Provider、不创建 review run、不写 task_contexts /
+> llm_call_logs / audit，不接 API / UI，无 migration。
+
+任务类型固定 `continuity.review`，安全 snapshot 只允许
+`{ candidateId, maxChapters? }`。顺序：规范化 UUID / `maxChapters` →
+`requireOwnedWork` → Candidate 同时属于 Work + Chapter 且 `status='candidate'`
+→ 复用 `createGenerationTask`。不调用
+`prepareNovelChapterCandidateContinuityInput`，入队阶段不读 Story Memory /
+正文；返回既有 `GenerationTaskView` 与 `created`。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-670 | 合法入队与安全 snapshot | created=true；taskType=`continuity.review`、chapterId / provider / model 正确、status=queued、maxAttempts 默认；`inputSnapshot` 只含 candidateId（提供 maxChapters 时再多一个字段）；DTO 不含正文 / Story Memory / source refs / digest / prompt / messages | `packages/workflow/test/novel-continuity-review-enqueue.test.ts`（1、2、12） |
+| AT-WF-671 | requestId 幂等 / 冲突 | 同 requestId 同 snapshot → 同一 taskId、created=false、无新行、inputHash 不变；不同 maxChapters / 不同 candidate → `TASK_REQUEST_CONFLICT`，原任务不被覆盖、无第二行 | 同上（3、4） |
+| AT-WF-672 | 作者与 Candidate 边界 | Work 跨作者 → 安全 `NOT_FOUND`；Chapter 不属于 Work、Candidate 不属于 Chapter / Work、Candidate 非 candidate（adopted）→ `CHAPTER_CANDIDATE_NOT_FOUND`；均无任务 | 同上（5–8） |
+| AT-WF-673 | 输入校验与零副作用 | 非法 maxChapters / maxAttempts / UUID / requestId / provider / model → `VALIDATION_FAILED`、无任务；入队不创建 review run / issue / task_contexts / llm_call_logs / audit，candidate / chapter / Story Bible 不变，Provider 0 次 | 同上（9–11） |
+
+回归数字：workflow 1231 → **1243**（新增 **12** 条真实 PostgreSQL）、全量
+2457 → **2469**（15 / 10 / 95 / 132 / 1243 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 去掉 Candidate 的 Work / Chapter 边界 → 第 6 条跨章节用例被错误接受；
+2. 去掉 `status='candidate'` → 第 8 条 adopted 用例被错误接受；
+3. inputSnapshot 多放 `requestText` → 第 12 条泄漏用例失败。
+
+恢复后 12/12。

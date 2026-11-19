@@ -6572,3 +6572,14 @@ scene / foreshadowing / question`。
   token / latency 均为非负整数，并重建只含 `promptTokens / completionTokens`
   的对象；非法遥测固定以 `MODEL_INVALID_RESPONSE` 走 failed 路径。new run
   与显式 retry 共用该边界，不新增错误码、migration 或 Worker / API / UI。
+- **C1-D-D-D-D 实现（待本地复审）**：新增内部
+  `packages/workflow/src/novel/continuity-review-enqueue.ts`，函数
+  `enqueueNovelChapterCandidateContinuityReview` 规范 UUID / `maxChapters` →
+  `requireOwnedWork`（不存在 / 跨作者安全 `NOT_FOUND`）→ 只读校验 Candidate
+  同时属于同一 Work + Chapter 且 `status='candidate'`（失败统一
+  `CHAPTER_CANDIDATE_NOT_FOUND`，adopted 按不存在处理）→ 复用
+  `createGenerationTask`。任务类型固定 `continuity.review`，snapshot 只含
+  `{ candidateId, maxChapters? }`，不调 `prepareNovelChapterCandidateContinuityInput`
+  / 不读 Story Memory / 不调 Provider / 不建 run / 不写日志；同
+  `(workId, requestId)` + 同 snapshot 幂等，不同 snapshot 冲突。新增 12 条
+  真实 PostgreSQL，workflow 1243 / 全量 2469；不注册 Worker、无 migration。

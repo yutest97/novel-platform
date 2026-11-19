@@ -1384,6 +1384,22 @@ Provider try / catch 内，走既有失败路径：running attempt → failed、
 `error_code=MODEL_INVALID_RESPONSE`、无 issue、清空租约，再原样重抛该安全错误；
 new run 与显式 retry 共用同一路径。无 migration。
 
+**C1-D-D-D-D Continuity review 任务幂等入队（无表变化）**：
+`continuity-review-enqueue.ts` 的
+`enqueueNovelChapterCandidateContinuityReview` 只做作者授权、Candidate
+归属 / 状态校验与 generation task 创建：任务类型固定
+`continuity.review`，`chapter_id` 为候选所属章节，
+`input_snapshot` 只允许 `{ candidateId, maxChapters? }`。顺序为规范化
+UUID / `maxChapters` → `requireOwnedWork`（不存在或跨作者既有安全
+`NOT_FOUND`）→ 只读校验 Candidate 同时属于同一 Work + Chapter 且
+`status='candidate'`（失败统一 `CHAPTER_CANDIDATE_NOT_FOUND`，adopted 同样
+按不存在处理）→ 复用 `createGenerationTask` 的 `(work_id, request_id)`
+幂等 / 冲突语义（同 snapshot 返回既有任务 `created=false`，不同 snapshot
+`TASK_REQUEST_CONFLICT`）。入队不调用
+`prepareNovelChapterCandidateContinuityInput`，不读 Story Memory / 正文；
+不调 Provider、不创建 review run / issue、不写 task_contexts /
+llm_call_logs / audit；不新增表 / 列 / 迁移。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 
