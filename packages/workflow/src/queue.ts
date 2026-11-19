@@ -304,6 +304,20 @@ export async function createGenerationTask(
     maxAttempts,
   });
 
+  // 幂等重放先读既有行：调用方可能在 `runWorkWrite` 事务里复用本函数，
+  // 而 PostgreSQL 一旦唯一冲突就会中止整个事务（后续复核查询只能拿到 25P02）。
+  // 锁内串行化的调用方因此必须走这条只读分支；下面的唯一冲突兜底仍保留，
+  // 用于真正跨连接并发创建的场景。
+  const replay = await db.generationTask.findUnique({
+    where: { workId_requestId: { workId, requestId } },
+  });
+  if (replay !== null) {
+    if (replay.inputHash !== inputHash) {
+      throw new AuthError('TASK_REQUEST_CONFLICT');
+    }
+    return { task: toGenerationTaskView(replay), created: false };
+  }
+
   try {
     const row = await db.generationTask.create({
       data: {

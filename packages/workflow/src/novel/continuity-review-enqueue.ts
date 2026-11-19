@@ -14,7 +14,7 @@
 
 import { AuthError } from '@novel/auth';
 import type { PrismaClient } from '@novel/db';
-import { normalizeUuid, requireOwnedWork } from '@novel/works';
+import { normalizeUuid, requireOwnedWork, runWorkWrite } from '@novel/works';
 
 import { createGenerationTask, type GenerationTaskView } from '../queue.js';
 
@@ -44,6 +44,14 @@ function candidateNotFound(): AuthError {
   return new AuthError('CHAPTER_CANDIDATE_NOT_FOUND');
 }
 
+/** 仅为锁内安全查询 requestId；完整 transport 校验仍由 createGenerationTask 负责。 */
+function assertRequestId(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 128) {
+    throw new AuthError('VALIDATION_FAILED', 'requestId 长度必须在 1..128');
+  }
+  return value;
+}
+
 /**
  * 只允许正安全整数；`undefined` 表示未提供，交给 Task snapshot 省略。
  *
@@ -63,13 +71,16 @@ function normalizeMaxChapters(value: unknown): number | undefined {
 /**
  * 入队 Continuity review 任务（幂等）。
  *
- * 顺序：
- * 1. 规范化身份 id / maxChapters；
- * 2. `requireOwnedWork`：Work 不存在或跨作者 → 既有 `NOT_FOUND`；
- * 3. 只读校验 Candidate 同时属于 Work + Chapter 且 `status='candidate'`，
- *    失败统一 `CHAPTER_CANDIDATE_NOT_FOUND`；
- * 4. 复用 `createGenerationTask`：同 `(workId, requestId)` + 同 snapshot 返回
- *    既有任务 `created=false`，不同 snapshot 抛 `TASK_REQUEST_CONFLICT`。
+ * 整个决策都在同一个 `runWorkWrite` 事务内：
+ * 1. `requireOwnedWork`：Work 不存在或跨作者 → 既有 `NOT_FOUND`；
+ * 2. 先按 `(workId, requestId)` 查询既有任务；存在时**不读取 Candidate
+ *    当前状态**，直接交给 `createGenerationTask` 复核完整 fingerprint：
+ *    同 fingerprint → 既有任务 `created=false`；异 fingerprint →
+ *    `TASK_REQUEST_CONFLICT`；
+ * 3. 仅当不存在既有任务时，才在同一事务内校验 Candidate 同时属于
+ *    Work + Chapter 且 `status='candidate'`，失败统一
+ *    `CHAPTER_CANDIDATE_NOT_FOUND`；
+ * 4. 校验通过后复用 `createGenerationTask` 创建。
  *
  * 入队本身不读取 Story Memory、不调用 Provider、不创建 review run。
  */
@@ -82,28 +93,36 @@ export async function enqueueNovelChapterCandidateContinuityReview(
   const chapterId = normalizeUuid(input.chapterId, '章节 id');
   const candidateId = normalizeUuid(input.candidateId, '候选 id');
   const maxChapters = normalizeMaxChapters(input.maxChapters);
-
-  await requireOwnedWork(db, workId, authorId);
-
-  const candidate = await db.chapterCandidate.findFirst({
-    where: { id: candidateId, workId, chapterId, status: 'candidate' },
-    select: { id: true },
-  });
-  if (candidate === null) {
-    throw candidateNotFound();
-  }
-
   const inputSnapshot = maxChapters === undefined ? { candidateId } : { candidateId, maxChapters };
 
-  return createGenerationTask(db, {
-    authorId,
-    workId,
-    chapterId,
-    requestId: input.requestId,
-    taskType: CONTINUITY_REVIEW_TASK_TYPE,
-    inputSnapshot,
-    provider: input.provider,
-    model: input.model,
-    ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }),
+  return runWorkWrite(db, workId, async (tx) => {
+    await requireOwnedWork(tx, workId, authorId);
+    const requestId = assertRequestId(input.requestId);
+
+    const existing = await tx.generationTask.findUnique({
+      where: { workId_requestId: { workId, requestId } },
+      select: { id: true },
+    });
+    if (existing === null) {
+      const candidate = await tx.chapterCandidate.findFirst({
+        where: { id: candidateId, workId, chapterId, status: 'candidate' },
+        select: { id: true },
+      });
+      if (candidate === null) {
+        throw candidateNotFound();
+      }
+    }
+
+    return createGenerationTask(tx, {
+      authorId,
+      workId,
+      chapterId,
+      requestId,
+      taskType: CONTINUITY_REVIEW_TASK_TYPE,
+      inputSnapshot,
+      provider: input.provider,
+      model: input.model,
+      ...(input.maxAttempts === undefined ? {} : { maxAttempts: input.maxAttempts }),
+    });
   });
 }

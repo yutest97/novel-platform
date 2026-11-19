@@ -309,10 +309,12 @@ export async function cleanupC1(
       await tx.novelAgentCall.deleteMany({ where: { runId: { in: [...params.runIds] } } });
       await tx.novelRunStep.deleteMany({ where: { runId: { in: [...params.runIds] } } });
       await tx.novelRun.deleteMany({ where: { id: { in: [...params.runIds] } } });
-      await tx.chapterCandidate.deleteMany({ where: { workId: workIds } });
-      await tx.chapterContract.deleteMany({ where: { workId: workIds } });
+      // 摘要把版本作为外键，版本又把候选作为外键：
+      // 顺序必须是 摘要 → 版本 → 候选 → 合同。
       await tx.chapterSummary.deleteMany({ where: { workId: workIds } });
       await tx.chapterVersion.deleteMany({ where: { workId: workIds } });
+      await tx.chapterCandidate.deleteMany({ where: { workId: workIds } });
+      await tx.chapterContract.deleteMany({ where: { workId: workIds } });
       await tx.generationTask.deleteMany({ where: { workId: workIds } });
       await tx.chapter.deleteMany({ where: { workId: workIds } });
       await tx.workSetting.deleteMany({ where: { workId: workIds } });

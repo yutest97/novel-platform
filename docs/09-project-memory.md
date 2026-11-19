@@ -87,7 +87,9 @@
   （workflow 1231 / 全量 2457 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-D Continuity review 任务幂等入队首次复审不通过
   （workflow 1243 / 全量 2469 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-D-REV-01 入队幂等优先与原子边界
+  C1-D-D-D-D-REV-01 入队幂等优先与原子边界实现完成、待本地复审
+  （workflow 1249 / 全量 2475 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-D-REV-01 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1496,7 +1498,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-C | 执行遥测 | 首次复审不通过：31 条既有测试通过，但畸形 usage / latency 未校验，额外 usage 字段可进入成功 DTO |
 | C1-D-D-D-C-REV-01 | 执行遥测运行时校验 | 本地复审通过：非负安全整数 token / latency，精确重建 usage；非法遥测固定 MODEL_INVALID_RESPONSE 失败；execution 40，workflow 1231 / 全仓 2457 |
 | C1-D-D-D-D | 任务幂等入队 | 首次复审不通过：Candidate 状态后变 adopted 时，同 requestId 重试拿不回既有 task；校验与创建未在 Work 锁内原子化 |
-| C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 待执行：同 Work 锁内先查 requestId；已有 fingerprint 不依赖 Candidate 当前状态；仅首次创建校验 candidate |
+| C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 实现完成、待复审：整个入队决策在 `runWorkWrite`；既有 task 路径不读 Candidate；同 fingerprint 返回既有 / 异 fingerprint 冲突；仅首次创建校验 candidate；`createGenerationTask` 插入前只读命中（唯一冲突在事务内会 25P02）；workflow 1249 / 全仓 2475 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1797,7 +1799,7 @@ C1-D-D-D-C-REV-01 卡：
 C1-D-D-D-D 卡：
 `docs/tasks/C1-D-D-D-D-continuity-review-task-enqueue.md`（首次复审不通过）。
 C1-D-D-D-D-REV-01 卡：
-`docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md`（待执行）。
+`docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2417,6 +2419,19 @@ C1-D-D-D-D-REV-01 卡：
   `CHAPTER_CANDIDATE_NOT_FOUND`，无法拿回既有 task；同时 Candidate 校验与
   `createGenerationTask` 不在同一 Work 写锁事务，存在竞争窗口。下一步只做
   C1-D-D-D-D-REV-01 的幂等优先与原子化；
+- `C1-D-D-D-D-REV-01` 实现完成、待本地复审：整张入队决策移入
+  `runWorkWrite`；锁内先按 `(work_id, request_id)` 查既有 task，命中时
+  不读 Candidate，直接由 `createGenerationTask` 复核 fingerprint（同 →
+  `created=false`；异 → `TASK_REQUEST_CONFLICT`）；仅未命中才校验 Candidate
+  属于 Work + Chapter 且 `status='candidate'`。实现中发现 PostgreSQL 唯一
+  冲突会中止整个事务（25P02），queue 内部的冲突复核查询随即失效，因此
+  `createGenerationTask` 改为插入前只读命中既有行（同 hash 返回 / 异 hash
+  冲突），唯一冲突兜底保留给跨连接并发。新增 **6** 条真实 PostgreSQL
+  （准入后 adopted / 删除仍幂等、异 fingerprint 冲突、无既有 + adopted
+  404、并发首次创建与 adoption 串行化、幂等路径零副作用）；workflow
+  1243 → **1249**、全量 2469 → **2475**（15 / 10 / 95 / 132 / 1249 /
+  907 / 67）、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 /
+  build 全 0。三项灵敏度分别命中第 13 / 17 / 14 条，恢复后 18/18；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3805,6 +3820,11 @@ D-128 Continuity review 入队必须幂等优先且原子：同一 Work 写锁�
       `createGenerationTask` 语义返回或冲突，不依赖 Candidate 当前状态；
       只有首次创建才要求 Candidate 仍为 `candidate`。Candidate 状态校验与
       task 创建必须在同一 Work 锁事务内。
+D-129 事务内复用 `createGenerationTask` 必须走只读幂等分支：PostgreSQL 唯一
+      冲突会中止整个事务（25P02），冲突后的复核查询不可用。因此该函数在
+      插入前先读 `(workId, requestId)`，命中即比较 `input_hash` 返回
+      `created=false` 或 `TASK_REQUEST_CONFLICT`；唯一冲突兜底只用于跨连接
+      并发的首次创建。
 ```
 
 ---

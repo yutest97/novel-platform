@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@novel/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { adoptChapterCandidate } from '../src/chapter/adoption.js';
 import { enqueueNovelChapterCandidateContinuityReview } from '../src/novel/continuity-review-enqueue.js';
 import { DEFAULT_MAX_ATTEMPTS } from '../src/queue.js';
 import {
@@ -460,5 +461,189 @@ describe('Continuity review enqueue（C1-D-D-D-D）', () => {
     ]) {
       expect(snapshotJson).not.toContain(forbidden);
     }
+  });
+
+  it('13. 入队后 Candidate → adopted：同 requestId / snapshot 仍幂等', async () => {
+    const fixture = await seedCandidate();
+    const requestId = randomUUID();
+    const first = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+
+    await adoptChapterCandidate({
+      db,
+      authorId,
+      workId: fixture.chain.workId,
+      chapterId: fixture.chapterId,
+      candidateId: fixture.candidateId,
+    });
+
+    const retry = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+    expect(retry.created).toBe(false);
+    expect(retry.task.id).toBe(first.task.id);
+    expect(retry.task.inputHash).toBe(first.task.inputHash);
+    expect(await countReviewTasks(fixture.chain.workId)).toBe(1);
+  });
+
+  it('14. 既有 requestId 同 fingerprint：Candidate 后来被删除仍返回同一 task', async () => {
+    const fixture = await seedCandidate();
+    const requestId = randomUUID();
+    const first = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+
+    await tamperWithDisabledTriggers(db, ['chapter_candidates'], async (tx) => {
+      await tx.$executeRawUnsafe(
+        'DELETE FROM "chapter_candidates" WHERE "id" = $1::uuid',
+        fixture.candidateId,
+      );
+    });
+    expect(await db.chapterCandidate.findUnique({ where: { id: fixture.candidateId } })).toBeNull();
+
+    const retry = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+    expect(retry.created).toBe(false);
+    expect(retry.task.id).toBe(first.task.id);
+    expect(await countReviewTasks(fixture.chain.workId)).toBe(1);
+  });
+
+  it('15. 入队后 adopted：同 requestId 异 fingerprint 仍 TASK_REQUEST_CONFLICT', async () => {
+    const fixture = await seedCandidate();
+    const otherCandidateId = await seedCandidateOnChapter(
+      fixture.chain,
+      fixture.chapterId,
+      authorId,
+      `${C1_LONG_TEXT}另一版候选`,
+    );
+    const requestId = randomUUID();
+    const first = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+    await adoptChapterCandidate({
+      db,
+      authorId,
+      workId: fixture.chain.workId,
+      chapterId: fixture.chapterId,
+      candidateId: fixture.candidateId,
+    });
+
+    const differences = [
+      { maxChapters: 30 },
+      { provider: 'other-provider' },
+      { model: 'other-model' },
+      { candidateId: otherCandidateId },
+    ];
+    for (const patch of differences) {
+      const error = await enqueueNovelChapterCandidateContinuityReview(
+        db,
+        enqueueInput(fixture, { requestId, ...patch }),
+      ).catch((caught: unknown) => caught);
+      expect((error as { code?: string }).code, JSON.stringify(patch)).toBe(
+        'TASK_REQUEST_CONFLICT',
+      );
+    }
+
+    const tasks = await db.generationTask.findMany({
+      where: { workId: fixture.chain.workId, taskType: 'continuity.review' },
+    });
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.id).toBe(first.task.id);
+  });
+
+  it('16. 无既有 requestId 且 Candidate 已 adopted：404、无任务', async () => {
+    const fixture = await seedCandidate();
+    await adoptChapterCandidate({
+      db,
+      authorId,
+      workId: fixture.chain.workId,
+      chapterId: fixture.chapterId,
+      candidateId: fixture.candidateId,
+    });
+
+    const error = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture),
+    ).catch((caught: unknown) => caught);
+
+    expect((error as { code?: string }).code).toBe('CHAPTER_CANDIDATE_NOT_FOUND');
+    expect(await countReviewTasks(fixture.chain.workId)).toBe(0);
+  });
+
+  it('17. 并发首次创建与 adoption：Work 锁串行化，无非法新建窗口', async () => {
+    for (let index = 0; index < 3; index += 1) {
+      const fixture = await seedCandidate();
+      const requestId = randomUUID();
+
+      const [enqueued, adopted] = await Promise.allSettled([
+        enqueueNovelChapterCandidateContinuityReview(db, enqueueInput(fixture, { requestId })),
+        adoptChapterCandidate({
+          db,
+          authorId,
+          workId: fixture.chain.workId,
+          chapterId: fixture.chapterId,
+          candidateId: fixture.candidateId,
+        }),
+      ]);
+      expect(adopted.status).toBe('fulfilled');
+
+      const task = await db.generationTask.findUnique({
+        where: { workId_requestId: { workId: fixture.chain.workId, requestId } },
+        select: { id: true, createdAt: true },
+      });
+      const version = await db.chapterVersion.findUnique({
+        where: { sourceCandidateId: fixture.candidateId },
+        select: { createdAt: true },
+      });
+      if (version === null) {
+        throw new Error('采纳未生成章节版本');
+      }
+
+      if (enqueued.status === 'fulfilled') {
+        expect(task).not.toBeNull();
+        expect(task?.id).toBe(enqueued.value.task.id);
+        // 两个时间戳都来自 clock_timestamp()（语句时间）：合法顺序只能是
+        // “Task INSERT 先于版本 INSERT”，否则说明候选校验与任务创建之间存在窗口。
+        expect(task?.createdAt.getTime()).toBeLessThanOrEqual(version.createdAt.getTime());
+      } else {
+        expect((enqueued.reason as { code?: string }).code).toBe('CHAPTER_CANDIDATE_NOT_FOUND');
+        expect(task).toBeNull();
+      }
+    }
+  });
+
+  it('18. 既有 task 幂等路径零副作用：不建 run / issue / 日志 / audit', async () => {
+    const fixture = await seedCandidate();
+    const requestId = randomUUID();
+    const first = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+    await adoptChapterCandidate({
+      db,
+      authorId,
+      workId: fixture.chain.workId,
+      chapterId: fixture.chapterId,
+      candidateId: fixture.candidateId,
+    });
+    const before = await sideEffectSnapshot(fixture);
+
+    const retry = await enqueueNovelChapterCandidateContinuityReview(
+      db,
+      enqueueInput(fixture, { requestId }),
+    );
+
+    expect(retry.created).toBe(false);
+    expect(retry.task.id).toBe(first.task.id);
+    expect(await sideEffectSnapshot(fixture)).toEqual(before);
+    expect(await countReviewTasks(fixture.chain.workId)).toBe(1);
+    expect(retry.task.inputSnapshot).toEqual({ candidateId: fixture.candidateId });
   });
 });

@@ -2347,3 +2347,36 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-674 | C1-D-D-D-D 首次本地复审不通过 | 既有 12/12 通过，但服务先校验 Candidate 当前必须为 `candidate`，之后才调用 `createGenerationTask`。第一次入队成功后把同一 Candidate 改为 adopted，再用完全相同 requestId / snapshot 重试时，实际返回 `CHAPTER_CANDIDATE_NOT_FOUND`，无法拿回既有 task，违反同 requestId + 同 snapshot 幂等契约；Candidate 校验与任务创建也未置于同一 Work 锁事务，存在状态变化竞争窗口。发 REV-01：同 requestId 既有任务必须优先于当前状态门禁，并把既有查询 / Candidate 校验 / 创建放进同一 Work 写锁事务 | `novel-continuity-review-enqueue.test.ts`、一次性 adopted-after-enqueue 探针 |
+
+## 94. C1-D-D-D-D-REV-01 入队幂等优先与原子边界
+
+> 对应 `docs/tasks/C1-D-D-D-D-REV-01-enqueue-idempotency-precedence.md`。
+> 整个入队决策位于同一个 `runWorkWrite`；锁内先查 `(work_id, request_id)`
+> 既有 task，命中时不读取 Candidate 当前状态；只有首次创建才要求
+> `status='candidate'`。不注册 Worker、不调 Provider、不建 run、无 migration。
+
+实现要点：既有 task 路径直接复用 `createGenerationTask` 复核 fingerprint
+（同 → `created=false`；异 → `TASK_REQUEST_CONFLICT`）。由于 PostgreSQL
+唯一冲突会中止事务（25P02），`createGenerationTask` 插入前先做一次只读
+`(work_id, request_id)` 命中，唯一冲突兜底保留给跨连接并发首次创建。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-675 | 入队后 adopted 仍幂等 | 首次入队成功后把 Candidate 采纳为 adopted，同 requestId / 同 snapshot 重试 → 同一 taskId、`created=false`、review task 仍 1 条、`inputHash` 不变 | `packages/workflow/test/novel-continuity-review-enqueue.test.ts`（13） |
+| AT-WF-676 | Candidate 事后删除仍幂等 | 入队后删除 Candidate（测试库临时关闭触发器构造），同 requestId / 同 snapshot → 仍返回既有任务、`created=false`、不新建 | 同上（14） |
+| AT-WF-677 | adopted 后异 fingerprint 冲突 | Candidate 已 adopted，同 requestId 但不同 candidate / maxChapters / provider / model → 均 `TASK_REQUEST_CONFLICT`，原任务不覆盖、无第二行 | 同上（15） |
+| AT-WF-678 | 无既有 requestId + adopted → 404 | 从未入队、Candidate 已 adopted 时以新 requestId 入队 → `CHAPTER_CANDIDATE_NOT_FOUND`、无任务 | 同上（16） |
+| AT-WF-679 | 并发首次创建与 adoption 串行化 | 并发 enqueue 与 `adoptChapterCandidate`：若 enqueue 成功，Task INSERT 必须早于版本 INSERT（`task.createdAt <= chapterVersion.createdAt`）；若失败则为 `CHAPTER_CANDIDATE_NOT_FOUND` 且无任务；3 轮均无“校验通过但 adoption 后新建”窗口 | 同上（17） |
+| AT-WF-680 | 既有 task 幂等路径零副作用 | 入队 + 采纳后重试：run / issue / task_contexts / llm_call_logs / audit / candidate / chapter 快照前后完全一致，review task 仍 1 条 | 同上（18） |
+
+回归数字：workflow 1243 → **1249**（新增 **6** 条真实 PostgreSQL）、全量
+2469 → **2475**（15 / 10 / 95 / 132 / 1249 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 把既有 task 查询移到 Candidate 状态门禁之后 → 第 13 条（adopted 后仍幂等）失败；
+2. 去掉 Work 写锁并在候选校验后注入短暂 delay → 第 17 条（并发窗口）失败；
+3. 既有 task 路径重新要求 Candidate 当前状态 → 第 14 条（事后删除仍幂等）失败。
+
+恢复后 18/18。

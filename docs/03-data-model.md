@@ -1384,18 +1384,25 @@ Provider try / catch 内，走既有失败路径：running attempt → failed、
 `error_code=MODEL_INVALID_RESPONSE`、无 issue、清空租约，再原样重抛该安全错误；
 new run 与显式 retry 共用同一路径。无 migration。
 
-**C1-D-D-D-D Continuity review 任务幂等入队（无表变化）**：
+**C1-D-D-D-D / REV-01 Continuity review 任务幂等入队（无表变化）**：
 `continuity-review-enqueue.ts` 的
 `enqueueNovelChapterCandidateContinuityReview` 只做作者授权、Candidate
 归属 / 状态校验与 generation task 创建：任务类型固定
 `continuity.review`，`chapter_id` 为候选所属章节，
-`input_snapshot` 只允许 `{ candidateId, maxChapters? }`。顺序为规范化
-UUID / `maxChapters` → `requireOwnedWork`（不存在或跨作者既有安全
-`NOT_FOUND`）→ 只读校验 Candidate 同时属于同一 Work + Chapter 且
-`status='candidate'`（失败统一 `CHAPTER_CANDIDATE_NOT_FOUND`，adopted 同样
-按不存在处理）→ 复用 `createGenerationTask` 的 `(work_id, request_id)`
-幂等 / 冲突语义（同 snapshot 返回既有任务 `created=false`，不同 snapshot
-`TASK_REQUEST_CONFLICT`）。入队不调用
+`input_snapshot` 只允许 `{ candidateId, maxChapters? }`。整个入队决策位于
+同一个 `runWorkWrite(db, workId, ...)`（Work advisory lock + 30s 事务）：
+规范化 UUID / `maxChapters` → `requireOwnedWork`（不存在或跨作者既有安全
+`NOT_FOUND`）→ **先按 `(work_id, request_id)` 查既有 task**。存在时不再
+读取 Candidate 当前状态，直接复用 `createGenerationTask` 的 fingerprint
+复核：同 fingerprint → 既有任务 `created=false`（Candidate 后来 adopted /
+删除 / 跨边界都不影响）；异 fingerprint → 既有 `TASK_REQUEST_CONFLICT`。
+只有不存在既有 task 时，才在同一事务内只读校验 Candidate 同时属于同一
+Work + Chapter 且 `status='candidate'`（失败统一
+`CHAPTER_CANDIDATE_NOT_FOUND`，adopted 同样按不存在处理），校验通过后复用
+`createGenerationTask` 创建。由于 PostgreSQL 在唯一冲突后会中止整个事务
+（25P02），`createGenerationTask` 在插入前先做一次只读
+`(work_id, request_id)` 命中查询：命中即比较 `input_hash` 并返回既有任务或
+冲突；原有唯一冲突兜底保留给跨连接并发的首次创建。入队不调用
 `prepareNovelChapterCandidateContinuityInput`，不读 Story Memory / 正文；
 不调 Provider、不创建 review run / issue、不写 task_contexts /
 llm_call_logs / audit；不新增表 / 列 / 迁移。
