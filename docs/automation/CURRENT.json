@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-D-E",
   "card": "docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "75738b6",
   "traeCommit": "89fbcb50e86cd14e29d7c35b017a98d35bea658b",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-20T01:39:53.836+08:00"
+  "nextTask": "C1-D-D-D-F",
+  "updatedAt": "2026-11-20T02:26:33.0781420+08:00"
 }

@@ -6617,7 +6617,7 @@ scene / foreshadowing / question`。
   worker / Provider 配置调用 `executeNovelContinuityReviewAttempt`，返回
   succeeded / terminal / busy / retry_required 四态。暂不注册 Worker、
   不写 `llm_call_logs` / task_contexts / audit，无 migration。
-- **C1-D-D-D-E 实现（待本地复审）**：新增内部
+- **C1-D-D-D-E（本地复审通过）**：新增内部
   `packages/workflow/src/novel/continuity-review-task-adapter.ts`。
   `parseNovelContinuityReviewTaskInput` 只接受 null 原型或普通对象且只允许
   `candidateId / maxChapters`；candidateId 必须是 UUID（统一小写）；
@@ -6632,3 +6632,14 @@ scene / foreshadowing / question`。
   llm_call_logs / audit、不改 task / candidate / chapter 状态，不进入
   `src/index.ts`。新增 14 条测试（8 纯 parser + 6 真实 PostgreSQL），
   workflow 1263 / 全量 2489；无 migration。
+- **Codex 独立复审通过**：adapter **14/14**、adapter+enqueue+execution
+  **72/72**、workflow **1263/1263**、全仓 **2489**；parser 未知 / Symbol
+  键、UUID、maxChapters 全边界稳定失败，四态透传，terminal / busy /
+  retry_required 与 parser 失败 Provider 0 次，failed 不自动 claim，安全
+  DTO 无正文 / snapshot / prompt / raw / digest / 租约。lint / workflow
+  typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace
+  通过。
+- 下一步只做 `C1-D-D-D-F`：新增内部 telemetry-collecting Provider 包装，
+  原样委托 Provider 并捕获每次实际调用的安全 metadata；结合执行适配器
+  为成功 / 失败写至多一条 `llm_call_logs`，Provider 0 次时 0 条。暂不写
+  task_contexts、不注册 Worker / API / UI，无 migration。

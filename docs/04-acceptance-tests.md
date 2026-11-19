@@ -2414,3 +2414,7 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 3. adapter 自动传 `retryFailed=true` → 第 12 条失败。
 
 恢复后 14/14。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-690 | C1-D-D-D-E 本地复审通过 | 独立复跑 adapter **14/14**、adapter + enqueue + execution **72/72**、workflow **1263/1263**、全仓 **2489**；parser 白名单 / 原型 / Symbol / UUID / maxChapters 边界成立，执行四态正确透传，parser 失败与 terminal / busy / retry_required Provider 0 次，failed 不自动 claim。lint / workflow typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度允许未知键后第 4 条如预期失败，恢复后 14/14。未发现剩余缺陷 | `novel-continuity-review-task-adapter.test.ts`、三文件定向、全仓 / 静态日志 |
