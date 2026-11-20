@@ -15,17 +15,51 @@ import {
   createChapterReviewWorkflow,
   createChapterSummaryWorkflow,
   createModelProvider,
+  createNovelContinuityMockProvider,
+  createNovelContinuityReviewWorkflow,
   createNovelMockProvider,
+  NOVEL_CONTINUITY_AGENT,
   NovelCoordinatorWorker,
   readProviderConfig,
   WorkflowKernel,
   WorkflowRegistry,
   WorkerRunner,
+  type ChapterMockMode,
+  type ModelJsonInput,
   type ModelProvider,
+  type ModelTextInput,
   type ProviderRuntimeConfig,
 } from '@novel/workflow';
 
 import { readWorkerRuntimeConfig, type WorkerRuntimeConfig } from './config.js';
+
+/**
+ * generation task 专用 Mock 组合 Provider。
+ *
+ * `createChapterMockProvider` 只认识章节侧 Agent；continuity review 由
+ * `novel.continuity` system prompt 身份分派到既有
+ * `createNovelContinuityMockProvider`，不复制第二套业务输出算法。
+ * 身份保持 `mock / mock-model`，与任务预检及章节 Mock 一致。
+ */
+function createGenerationMockProvider(mode: ChapterMockMode): ModelProvider {
+  const chapter = createChapterMockProvider({ mode });
+  const continuity = createNovelContinuityMockProvider();
+
+  return {
+    name: chapter.name,
+    defaultModel: chapter.defaultModel,
+    generateJson(input: ModelJsonInput) {
+      const system = input.messages[0]?.content ?? '';
+      if (system.includes(NOVEL_CONTINUITY_AGENT.name)) {
+        return continuity.generateJson(input);
+      }
+      return chapter.generateJson(input);
+    },
+    generateText(input: ModelTextInput) {
+      return chapter.generateText(input);
+    },
+  };
+}
 
 /** 装配结果（不启动任何循环 / 端口）。 */
 export interface WorkerRuntime {
@@ -34,6 +68,8 @@ export interface WorkerRuntime {
   readonly config: WorkerRuntimeConfig;
   readonly runner: WorkerRunner;
   readonly novelRunner: NovelCoordinatorWorker;
+  /** generation-task 已注册的 workflow（供测试 / 诊断）。 */
+  readonly registry: WorkflowRegistry;
 }
 
 /** 测试注入点：默认 `createModelProvider` / Coordinator Mock，生产不传。 */
@@ -62,7 +98,7 @@ export function createWorkerRuntime(
     deps.createProvider !== undefined
       ? deps.createProvider(providerConfig)
       : providerConfig.kind === 'mock'
-        ? createChapterMockProvider({ mode: config.chapterMockMode })
+        ? createGenerationMockProvider(config.chapterMockMode)
         : createModelProvider(providerConfig);
 
   // C1-B-A2：小说侧 Mock 需要同时承载 Coordinator 与 Concept；
@@ -82,6 +118,8 @@ export function createWorkerRuntime(
   registry.register(createChapterReviewWorkflow({ db, provider }));
   // A2-D-B：定稿章节摘要是独立任务，同样复用同一个 Provider 实例。
   registry.register(createChapterSummaryWorkflow({ db, provider }));
+  // C1-D-D-D-H：continuity review 复用同一 Provider 实例与预检身份。
+  registry.register(createNovelContinuityReviewWorkflow({ db, provider }));
 
   const runner = new WorkerRunner(db, new WorkflowKernel(registry), {
     provider,
@@ -106,5 +144,5 @@ export function createWorkerRuntime(
     sweepIntervalMs: config.sweepIntervalMs,
   });
 
-  return { provider, novelProvider, config, runner, novelRunner };
+  return { provider, novelProvider, config, runner, novelRunner, registry };
 }

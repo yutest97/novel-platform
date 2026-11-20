@@ -2496,3 +2496,42 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-720 | C1-D-D-D-G 本地复审通过 | 独立复跑 WorkflowDefinition + Kernel **27/27**、workflow **1295/1295**、全仓 **2521**；入口 / 执行后 task fence、四态映射、Provider 0/1 次、cancel / owner 变化拒绝与审计零副作用成立。lint / workflow typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度忽略 cancel 后第 7 条如预期失败，恢复后 16/16。未发现剩余缺陷 | `novel-continuity-review-workflow.test.ts`、Kernel 定向、全仓 / 静态日志 |
+
+## 98. C1-D-D-D-H Continuity review Worker runtime
+
+> 对应 `docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md`。
+> generation-task registry 注册 continuity workflow，预检 / 执行共用同一
+> Provider；mock 按 `novel.continuity` 身份分派。不改 API / UI、不写
+> task_contexts / audit、无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-721 | runtime 注册 | registry 含 chapter.draft / review / summarize / continuity.review；provider 身份 mock / mock-model | `apps/worker/test/continuity-runtime.test.ts`（1） |
+| AT-WF-722 | mock continuity 分派 | 输出确定、等于 `buildNovelContinuityMockOutput`、通过 Schema + 语义校验 | 同上（2） |
+| AT-WF-723 | 章节 mock 回归 | writer / planner / reviewer / summarizer 输出与基线一致 | 同上（3） |
+| AT-WF-724 | 未知 Agent 身份 | 仍走章节默认行为，不串到 continuity | 同上（4） |
+| AT-WF-725 | 文本生成 | 仍由章节 Mock 返回确定性正文 | 同上（5） |
+| AT-WF-726 | runtime runOnce 成功 | task succeeded / current_step、review succeeded、日志 1 条且 provider / model 与预检一致 | `apps/worker/test/continuity-runtime-db.test.ts`（1） |
+| AT-WF-727 | 预检不一致 | `TASK_MODEL_CONFIG_MISMATCH`、Provider 0、0 日志 | 同上（2） |
+| AT-WF-728 | runtime 执行期 cancel | lease-lost、不写 succeeded | 同上（3） |
+| AT-WF-729 | WorkerRunner 成功 | runOnce succeeded、task succeeded / current_step、review succeeded、日志 1 条 | `packages/workflow/test/novel-continuity-review-worker.test.ts`（1） |
+| AT-WF-730 | 预检不一致（Worker） | failed、Provider 0、0 run / 0 日志 | 同上（2） |
+| AT-WF-731 | Provider 超时 | retried、task 回到 queued、错误码 MODEL_TIMEOUT | 同上（3） |
+| AT-WF-732 | busy | retried、WORKFLOW_STEP_FAILED、Provider 0 | 同上（4） |
+| AT-WF-733 | retry_required | failed、WORKFLOW_STEP_FAILED、Provider 0 | 同上（5） |
+| AT-WF-734 | 执行期 cancel | lease-lost、不写 succeeded、review run 已 atomic 成功 | 同上（6） |
+| AT-WF-735 | 执行期 owner 变化 | lease-lost、不写 succeeded | 同上（7） |
+| AT-WF-736 | 零副作用 | 成功路径 task_contexts / audit / candidate / chapter 快照不变 | 同上（8） |
+
+回归数字：worker 67 → **75**、workflow 1295 → **1303**（新增 **16**：8 条
+runOnce 集成 + 5 条 mock / 注册 + 3 条 runtime DB）、全量 2521 → **2537**
+（15 / 10 / 95 / 132 / 1303 / 907 / 75）、九段 E2E **261** 回归、空库
+**25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 去掉 continuity workflow 注册 → registry 用例与 runOnce 成功用例失败；
+2. mock 组合不按 `novel.continuity` 分派 → mock 分派用例失败；
+3. workflow 使用 novelProvider（与预检不同）→ runtime runOnce 成功用例失败。
+
+恢复后 worker 75/75、workflow 1303/1303。

@@ -6691,3 +6691,16 @@ scene / foreshadowing / question`。
   WorkflowDefinition，使 generation-task Provider 预检与执行使用同一
   Provider；为 mock 模式增加确定性 `novel.continuity` 分派并回归现有
   chapter.draft / review / summary。暂不改 API / UI，不写 task_contexts。
+- **C1-D-D-D-H 实现（待本地复审）**：`createWorkerRuntime` 在
+  generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,
+  provider })`，预检与 workflow 仍是同一 Provider 实例；`novelRunner /
+  novelProvider` 保持独立。Mock 模式构造 generation 专用组合 Provider：
+  system prompt 含 `novel.continuity` 时分派到既有
+  `createNovelContinuityMockProvider`，其余身份仍走
+  `createChapterMockProvider`，身份保持 `mock / mock-model`、不联网、确定性。
+  `WorkerRuntime` 新增 `registry`。runOnce 成功时 task → succeeded /
+  current_step 由 Kernel 负责，review run succeeded、`llm_call_logs` 恰 1 条；
+  provider/model 不一致仍由预检 `TASK_MODEL_CONFIG_MISMATCH`；
+  timeout 按 retryability 回到 queued；执行期 cancel / owner 变化为
+  lease-lost，不写成功。新增 16 条测试（workflow 8 + worker 8），
+  worker 75 / workflow 1303 / 全量 2537；无 migration。

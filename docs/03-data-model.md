@@ -1452,6 +1452,19 @@ Chapter、`taskType='continuity.review'`、`status='processing'`、
 租约与 cancel 写入；本工作流不写 task_contexts / audit、不改 task /
 candidate / chapter 状态，且未注册进 Worker 进程。
 
+**C1-D-D-D-H Continuity review Worker runtime（无表变化）**：
+`apps/worker/src/runtime.ts` 在 generation-task registry 注册
+`createNovelContinuityReviewWorkflow({ db, provider })`；WorkerRunner 预检、
+chapter.draft / review / summarize 与新 workflow 共用**同一个** `provider`
+实例，novel coordinator 继续使用独立 `novelRunner / novelProvider`。
+`MODEL_PROVIDER=mock` 时构造 generation 专用组合 Provider：system prompt 含
+`novel.continuity` 时分派到既有 `createNovelContinuityMockProvider`，其余身份
+仍走 `createChapterMockProvider`；身份保持 `mock / mock-model`，不联网、输出
+确定，未知身份走章节默认行为。`WorkerRuntime` 暴露 `registry` 供测试 /
+诊断。runOnce 的 task 状态、`current_step`、租约、取消与重试仍由既有
+WorkerRunner 协议负责；workflow 不写 task_contexts / audit、不改 candidate /
+chapter 业务状态。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

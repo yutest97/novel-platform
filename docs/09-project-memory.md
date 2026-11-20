@@ -95,7 +95,9 @@
   （workflow 1279 / 全量 2505 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-G Continuity review WorkflowDefinition 本地复审通过
   （workflow 1295 / 全量 2521 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-H Continuity review Worker runtime
+  C1-D-D-D-H Continuity review Worker runtime 实现完成、待本地复审
+  （workflow 1303 / 全量 2537 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-H 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1508,7 +1510,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-E | 任务输入与执行适配器 | 本地复审通过：严格 parser 14/14、四态透传、Provider 0/1 次；workflow 1263 / 全仓 2489 |
 | C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 本地复审通过：Provider 包装、0/1 条日志、completion takeover 计量；collector 16、workflow 1279 / 全仓 2505 |
 | C1-D-D-D-G | Continuity review WorkflowDefinition | 本地复审通过：单步骤 workflow + 入口 / 执行后 fence + 四态映射；Definition + Kernel 27、workflow 1295 / 全仓 2521 |
-| C1-D-D-D-H | Continuity review Worker runtime | 待执行：注册 workflow 到 generation-task Worker，统一 Provider 预检 / 执行与 mock continuity |
+| C1-D-D-D-H | Continuity review Worker runtime | 实现完成、待复审：runtime 注册 + 统一 Provider 预检 / 执行 + continuity mock 分派；worker 75、workflow 1303 / 全仓 2537 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1817,7 +1819,7 @@ C1-D-D-D-F 卡：
 C1-D-D-D-G 卡：
 `docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`（本地复审通过）。
 C1-D-D-D-H 卡：
-`docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md`（待执行）。
+`docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2521,6 +2523,20 @@ C1-D-D-D-H 卡：
   workflow 1295/1295、全仓 2521，并确认 lint / typecheck / build /
   Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
   下一步只做 C1-D-D-D-H Worker runtime 注册与 continuity mock；
+- `C1-D-D-D-H` 实现完成、待本地复审：`apps/worker/src/runtime.ts` 把
+  `createNovelContinuityReviewWorkflow({ db, provider })` 注册进
+  generation-task registry，并继续用**同一个** `provider` 实例做
+  WorkerRunner 预检；novel coordinator 仍用独立 `novelRunner /
+  novelProvider`。Mock 模式新增 generation 专用组合 Provider：按 system
+  prompt 中的 `novel.continuity` 身份分派到既有
+  `createNovelContinuityMockProvider`，其余身份仍走
+  `createChapterMockProvider`；身份保持 `mock / mock-model`，不联网、确定性。
+  `WorkerRuntime` 新增 `registry`（供测试 / 诊断）。新增 **16** 条测试
+  （workflow 8 条 runOnce 集成 + worker 5 条 mock / 注册 + 3 条 runtime DB
+  runOnce）；worker 67 → **75**、workflow 1295 → **1303**、全量 2521 →
+  **2537**（15 / 10 / 95 / 132 / 1303 / 907 / 75）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别命中
+  registry 注册 / mock 分派 / Provider 漂移用例，恢复后 75/75 + 1303/1303；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3948,6 +3964,11 @@ D-136 C1-D-D-D-H 只把 continuity workflow 接入 generation-task Worker
       mock；新增确定性 `novel.continuity` mock 分派，不改变现有 chapter
       draft / review / summary 行为。暂不接 API / UI、不写 task_contexts，
       无 migration。
+D-137 generation-task Mock 组合 Provider 的身份必须保持 `mock / mock-model`：
+      只按 system prompt 中的 Agent 身份分派（`novel.continuity` →
+      `createNovelContinuityMockProvider`，其余 → `createChapterMockProvider`），
+      未知身份走章节默认行为，不静默串到别的角色；分派逻辑只放在
+      `apps/worker` runtime，不污染章节专用 `createChapterMockProvider` 契约。
 ```
 
 ---
