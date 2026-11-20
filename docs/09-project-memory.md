@@ -91,7 +91,9 @@
   （workflow 1249 / 全量 2475 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-E 任务输入与执行适配器本地复审通过
   （workflow 1263 / 全量 2489 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-F Provider 调用采集器与 llm_call_logs
+  C1-D-D-D-F Provider 调用采集器与 llm_call_logs 实现完成、待本地复审
+  （workflow 1279 / 全量 2505 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-F 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1502,7 +1504,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-D | 任务幂等入队 | 首次复审不通过：Candidate 状态后变 adopted 时，同 requestId 重试拿不回既有 task；校验与创建未在 Work 锁内原子化 |
 | C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 本地复审通过：既有 task 幂等优先、Work 锁原子化、首次创建 / adoption 串行；enqueue 18、workflow 1249 / 全仓 2475 |
 | C1-D-D-D-E | 任务输入与执行适配器 | 本地复审通过：严格 parser 14/14、四态透传、Provider 0/1 次；workflow 1263 / 全仓 2489 |
-| C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 待执行：包装 Provider 捕获安全 metadata，成功 / 失败至多一条日志；不注册 Worker |
+| C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 实现完成、待复审：Provider 包装采集安全 metadata、0/1 条日志、completion takeover 计量；workflow 1279 / 全仓 2505 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1807,7 +1809,7 @@ C1-D-D-D-D-REV-01 卡：
 C1-D-D-D-E 卡：
 `docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md`（本地复审通过）。
 C1-D-D-D-F 卡：
-`docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`（待执行）。
+`docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2466,6 +2468,25 @@ C1-D-D-D-F 卡：
   三文件 72/72、workflow 1263/1263、全仓 2489，并确认 lint / typecheck /
   build / Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
   下一步只做 C1-D-D-D-F Provider collector 与 llm_call_logs；
+- `C1-D-D-D-F` 实现完成、待本地复审：新增内部
+  `packages/workflow/src/novel/continuity-review-call-collector.ts`。
+  `createContinuityReviewTelemetryProvider` 代理 name / defaultModel，
+  每次 `generateJson` 成功采集安全 provider / model / usage / latency；
+  `ModelProviderError.callMetadata` 存在时采集该 metadata 并原样重抛原错误；
+  无 metadata 的错误不采集；usage 重建为两 token 字段；非法 metadata 固定
+  `MODEL_INVALID_RESPONSE` 且不采集；同一 attempt 第二次 `generateJson`
+  直接稳定失败。`executeAndRecordNovelContinuityReviewTask` 用采集器包装
+  Provider 调用 D-E 适配器：0 次调用不写日志，1 次调用写恰好 1 条
+  （成功 `success=true`；执行期错误 `success=false` + 稳定码，含 completion /
+  fail 前 takeover 的 `NOVEL_RUN_LEASE_LOST`）；stage 固定
+  `agent:novel.continuity@<promptVersion>`；写日志失败原样传播。不写
+  task_contexts / audit、不改 task / candidate / chapter 状态、不注册
+  Worker / workflow、不进入 `src/index.ts`。新增 **16** 条测试（5 条纯
+  collector + 11 条真实 PostgreSQL）；workflow 1263 → **1279**、全量
+  2489 → **2505**（15 / 10 / 95 / 132 / 1279 / 907 / 67）、九段 E2E
+  **261**、空库 **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度
+  分别命中第 10 / 12 / 14 条（跳过失败采集、0 次伪造日志、原 usage
+  额外字段），恢复后 16/16；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3872,6 +3893,12 @@ D-132 C1-D-D-D-F 只实现 Continuity review 的 Provider 调用采集与
       `llm_call_logs`：包装 Provider 原样委托调用并捕获安全 metadata；每次
       实际调用至多写一条成功 / 失败日志，Provider 0 次时 0 条。暂不写
       task_contexts、不注册 Worker / API / UI，无 migration。
+D-133 调用日志只按“实际发生的 Provider 调用”写：0 次调用（parser 失败 /
+      terminal / busy / retry_required / 无 metadata 失败）不得伪造 0 值行；
+      非法 metadata 固定 `MODEL_INVALID_RESPONSE` 且不落日志；Provider 已
+      成功但 completion / fail 前被 takeover 时必须写 1 条 false
+      `NOVEL_RUN_LEASE_LOST`。同一 attempt 第二次 `generateJson` 直接稳定
+      失败，不产生第二条日志。
 ```
 
 ---

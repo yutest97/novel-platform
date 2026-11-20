@@ -6643,3 +6643,17 @@ scene / foreshadowing / question`。
   原样委托 Provider 并捕获每次实际调用的安全 metadata；结合执行适配器
   为成功 / 失败写至多一条 `llm_call_logs`，Provider 0 次时 0 条。暂不写
   task_contexts、不注册 Worker / API / UI，无 migration。
+- **C1-D-D-D-F 实现（待本地复审）**：新增内部
+  `packages/workflow/src/novel/continuity-review-call-collector.ts`。
+  `createContinuityReviewTelemetryProvider` 代理 name / defaultModel；
+  成功调用采集安全 provider / model / usage / latency，`callMetadata` 存在
+  时采集并原样重抛原错误；无 metadata 不采集；usage 重建为两 token；
+  非法 metadata 固定 `MODEL_INVALID_RESPONSE` 且不采集；同一 attempt
+  第二次 `generateJson` 稳定失败。`executeAndRecordNovelContinuityReviewTask`
+  用采集器包装 Provider 调用 D-E 适配器：0 次调用 0 条日志；1 次调用写
+  恰好 1 条（成功 true；执行期错误 false + 稳定码，含 completion / fail
+  前 takeover 的 `NOVEL_RUN_LEASE_LOST`）；stage 固定
+  `agent:novel.continuity@<promptVersion>`；写日志失败原样传播。不写
+  task_contexts / audit、不改 task / candidate / chapter 状态、不注册
+  Worker、不进入 `src/index.ts`。新增 16 条测试（5 纯 collector + 11 真实
+  PostgreSQL），workflow 1279 / 全量 2505；无 migration。

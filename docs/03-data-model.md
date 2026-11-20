@@ -1422,6 +1422,22 @@ retry_required 与 parser 失败均 Provider 0 次、零写入；不注册 Worke
 workflow、不写 task_contexts / llm_call_logs / audit、不改 generation task
 状态 / 租约 / cancel 标志；不进入 `src/index.ts`。
 
+**C1-D-D-D-F Provider 调用采集器与 llm_call_logs（无表变化）**：
+`continuity-review-call-collector.ts` 的
+`createContinuityReviewTelemetryProvider` 代理 Provider 的 name / defaultModel，
+每次 `generateJson` 成功时采集安全 `provider / model / usage / latencyMs`；
+`ModelProviderError.callMetadata` 存在时采集该 metadata 并原样重抛原错误；
+无 metadata 的错误不采集；usage 重建为只含两个 token 字段；非法 metadata
+固定 `MODEL_INVALID_RESPONSE` 且不采集；同一 attempt 第二次 `generateJson`
+直接稳定失败。`executeAndRecordNovelContinuityReviewTask` 用采集器包装 Provider
+调用 D-E 适配器：0 次调用不写日志；1 次调用写恰好 1 条（成功
+`success=true`；执行期错误 `success=false` + 稳定错误码，含 Provider 已成功但
+completion / fail 前被 takeover 的 `NOVEL_RUN_LEASE_LOST`）。`llm_call_logs.stage`
+固定 `agent:novel.continuity@<promptVersion>`，只写 task / stage / provider /
+model / 两个 token / latency / success / errorCode 白名单字段；写日志失败原样
+传播。不写 task_contexts / audit、不改 generation task / candidate / chapter
+状态、不注册 Worker / workflow、不进入 `src/index.ts`。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

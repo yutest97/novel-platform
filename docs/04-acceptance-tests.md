@@ -2418,3 +2418,38 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-690 | C1-D-D-D-E 本地复审通过 | 独立复跑 adapter **14/14**、adapter + enqueue + execution **72/72**、workflow **1263/1263**、全仓 **2489**；parser 白名单 / 原型 / Symbol / UUID / maxChapters 边界成立，执行四态正确透传，parser 失败与 terminal / busy / retry_required Provider 0 次，failed 不自动 claim。lint / workflow typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度允许未知键后第 4 条如预期失败，恢复后 14/14。未发现剩余缺陷 | `novel-continuity-review-task-adapter.test.ts`、三文件定向、全仓 / 静态日志 |
+
+## 96. C1-D-D-D-F Provider 调用采集器与 llm_call_logs
+
+> 对应 `docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`。
+> Provider 边界采集安全 metadata，按实际调用写 0/1 条 `llm_call_logs`；
+> 不注册 Worker / workflow、不写 task_contexts / audit、无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-691 | 采集器成功 / 失败 metadata | 代理 name / defaultModel；成功采集 provider / model / usage / latency；带 callMetadata 的失败采集该 metadata 并原样重抛原错误；无 metadata 的错误不采集 | `packages/workflow/test/novel-continuity-review-call-collector.test.ts`（1–3） |
+| AT-WF-692 | 非法 metadata | 负 / 小数 / NaN token、负 / 小数 latency、空 provider / model → 固定 `MODEL_INVALID_RESPONSE`，不采集 | 同上（4） |
+| AT-WF-693 | 重复 generateJson | 同一 attempt 第二次调用稳定失败，原 Provider 只被调用 1 次、采集 1 条 | 同上（5） |
+| AT-WF-694 | 新 run succeeded | Provider 1 次、恰好 1 条 `success=true`；taskId / stage / provider / model / token / latency 与结果一致 | 同上（6） |
+| AT-WF-695 | retry attempt N+1 | 日志为本次调用 metadata（本卡验证采集 + 记录函数） | 同上（7） |
+| AT-WF-696 | Provider 超时带 callMetadata | 1 条 `success=false`、`MODEL_TIMEOUT`；原错误对象保留；run failed | 同上（8） |
+| AT-WF-697 | 真实调用后输出非法 | 1 条 `success=false`、`AGENT_OUTPUT_INVALID`，usage 为本次调用 | 同上（9） |
+| AT-WF-698 | completion 前 takeover | 1 条 `success=false`、`NOVEL_RUN_LEASE_LOST`；新 attempt 不被覆盖 | 同上（10） |
+| AT-WF-699 | metadata 前失败 | `MODEL_NETWORK_ERROR`、0 条日志 | 同上（11） |
+| AT-WF-700 | parser / terminal / busy / retry_required | Provider 0 次、0 条日志（terminal 首次成功仅 1 条） | 同上（12） |
+| AT-WF-701 | 非法成功 metadata | 固定 `MODEL_INVALID_RESPONSE`，0 条日志，run failed 同码 | 同上（13） |
+| AT-WF-702 | usage 额外 prompt / messages | 采集 / 日志 / 结果 usage 只保留两 token 字段，额外值不出现 | 同上（14） |
+| AT-WF-703 | taskId 非法 | Provider 已调用但日志写入稳定失败（`VALIDATION_FAILED`），不伪造日志 | 同上（15） |
+| AT-WF-704 | 零副作用 | 成功执行 + 写日志后 task / candidate / chapter 状态与 task_contexts / audit 快照不变 | 同上（16） |
+
+回归数字：workflow 1263 → **1279**（新增 **16** 条：5 纯 collector + 11 真实 PostgreSQL）、
+全量 2489 → **2505**（15 / 10 / 95 / 132 / 1279 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. completion 失败时跳过采集器日志 → 第 10 条少 1 行（第 8 / 9 条连带）；
+2. Provider 0 次时固定写 0 值日志 → 第 11 / 12 / 13 条多行；
+3. usage 直接复用原对象 → 第 14 条采集到额外字段（第 3 条连带）。
+
+恢复后 16/16。
