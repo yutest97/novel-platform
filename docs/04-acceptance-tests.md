@@ -2535,3 +2535,7 @@ runOnce 集成 + 5 条 mock / 注册 + 3 条 runtime DB）、全量 2521 → **2
 3. workflow 使用 novelProvider（与预检不同）→ runtime runOnce 成功用例失败。
 
 恢复后 worker 75/75、workflow 1303/1303。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-737 | C1-D-D-D-H 首次本地复审不通过 | 新增定向测试 16/16、workflow 全量 1303/1303 通过；但独立首跑 worker 全量时，`continuity-runtime-db` 的 model mismatch 用例被另一个测试遗留的 `chapter.draft` queued task 抢先领取，实际得到 queued 而非目标 failed。第二次 worker 全量 75/75，说明测试依赖文件执行顺序 / 全局队列状态，不是确定性通过。产品 runtime 逻辑暂未发现缺陷；发 REV-01 只修测试隔离，要求连续多轮 worker / 全仓全量稳定 | `apps/worker/test/continuity-runtime-db.test.ts`、worker 全量日志 |

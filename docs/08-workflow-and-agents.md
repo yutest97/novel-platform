@@ -6691,6 +6691,15 @@ scene / foreshadowing / question`。
   WorkflowDefinition，使 generation-task Provider 预检与执行使用同一
   Provider；为 mock 模式增加确定性 `novel.continuity` 分派并回归现有
   chapter.draft / review / summary。暂不改 API / UI，不写 task_contexts。
+- **C1-D-D-D-H 首次 Codex 本地复审不通过**：新增定向 16/16 与 workflow
+  1303/1303 通过，runtime 注册、同一 Provider 预检 / 执行和 continuity
+  mock 分派主链成立。但独立首跑 worker 全量时，`continuity-runtime-db`
+  的 model mismatch 用例领取到另一个测试遗留的 `chapter.draft` queued
+  task，目标任务仍 queued、无 `TASK_MODEL_CONFIG_MISMATCH`；第二次
+  worker 全量 75/75，证明测试依赖全局队列状态与执行顺序。
+- 发 `C1-D-D-D-H-REV-01`：只修新增 runtime DB 测试的隔离，使测试套件
+  拥有确定性的可领取任务集合；不改 Worker、workflow、Provider 或业务
+  行为。要求连续多轮 worker 与全仓全量均稳定通过。
 - **C1-D-D-D-H 实现（待本地复审）**：`createWorkerRuntime` 在
   generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,
   provider })`，预检与 workflow 仍是同一 Provider 实例；`novelRunner /

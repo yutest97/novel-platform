@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-D-H",
-  "card": "docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md",
-  "status": "ready_for_review",
-  "baseCommit": "f850e20",
-  "traeCommit": "ab011c79486689f1751ebc4aea6055b3a94297b8",
+  "taskId": "C1-D-D-D-H-REV-01",
+  "card": "docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md",
+  "status": "ready_for_trae",
+  "baseCommit": "ab011c7",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-20T17:31:10.5065981+08:00"
+  "updatedAt": "2026-11-20T17:41:36.1877776+08:00"
 }
