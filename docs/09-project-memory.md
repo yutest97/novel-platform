@@ -91,9 +91,9 @@
   （workflow 1249 / 全量 2475 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-E 任务输入与执行适配器本地复审通过
   （workflow 1263 / 全量 2489 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-D-F Provider 调用采集器与 llm_call_logs 实现完成、待本地复审
+  C1-D-D-D-F Provider 调用采集器与 llm_call_logs 本地复审通过
   （workflow 1279 / 全量 2505 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-F 本地复审
+  下一步 C1-D-D-D-G Continuity review WorkflowDefinition
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1482,7 +1482,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B / D-D-C-REV-01 / D-D-D-REV-01 / D-D-E 均本地复审通过；下一步 C1-D-D-D-F |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B / D-D-C-REV-01 / D-D-D-REV-01 / D-D-E / D-D-F 均本地复审通过；下一步 C1-D-D-D-G |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1504,7 +1504,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-D | 任务幂等入队 | 首次复审不通过：Candidate 状态后变 adopted 时，同 requestId 重试拿不回既有 task；校验与创建未在 Work 锁内原子化 |
 | C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 本地复审通过：既有 task 幂等优先、Work 锁原子化、首次创建 / adoption 串行；enqueue 18、workflow 1249 / 全仓 2475 |
 | C1-D-D-D-E | 任务输入与执行适配器 | 本地复审通过：严格 parser 14/14、四态透传、Provider 0/1 次；workflow 1263 / 全仓 2489 |
-| C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 实现完成、待复审：Provider 包装采集安全 metadata、0/1 条日志、completion takeover 计量；workflow 1279 / 全仓 2505 |
+| C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 本地复审通过：Provider 包装、0/1 条日志、completion takeover 计量；collector 16、workflow 1279 / 全仓 2505 |
+| C1-D-D-D-G | Continuity review WorkflowDefinition | 待执行：单步骤 workflow + task fence / 四态映射；不注册 Worker 进程、不写 task_contexts |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1809,7 +1810,9 @@ C1-D-D-D-D-REV-01 卡：
 C1-D-D-D-E 卡：
 `docs/tasks/C1-D-D-D-E-continuity-review-task-adapter.md`（本地复审通过）。
 C1-D-D-D-F 卡：
-`docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`（实现完成、待本地复审）。
+`docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`（本地复审通过）。
+C1-D-D-D-G 卡：
+`docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`（待执行）。
 
 当前下一步：
 
@@ -2468,7 +2471,7 @@ C1-D-D-D-F 卡：
   三文件 72/72、workflow 1263/1263、全仓 2489，并确认 lint / typecheck /
   build / Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
   下一步只做 C1-D-D-D-F Provider collector 与 llm_call_logs；
-- `C1-D-D-D-F` 实现完成、待本地复审：新增内部
+- `C1-D-D-D-F` 本地复审通过：新增内部
   `packages/workflow/src/novel/continuity-review-call-collector.ts`。
   `createContinuityReviewTelemetryProvider` 代理 name / defaultModel，
   每次 `generateJson` 成功采集安全 provider / model / usage / latency；
@@ -2486,7 +2489,11 @@ C1-D-D-D-F 卡：
   2489 → **2505**（15 / 10 / 95 / 132 / 1279 / 907 / 67）、九段 E2E
   **261**、空库 **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度
   分别命中第 10 / 12 / 14 条（跳过失败采集、0 次伪造日志、原 usage
-  额外字段），恢复后 16/16；
+  额外字段），恢复后 16/16。Codex 独立复跑 collector 16/16、三文件 70/70、
+  workflow 1279/1279、全仓 2505，并确认 lint / typecheck / build /
+  Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
+  下一步只做 C1-D-D-D-G WorkflowDefinition 与 task fence / 四态映射，
+  不注册 Worker 进程；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3899,6 +3906,11 @@ D-133 调用日志只按“实际发生的 Provider 调用”写：0 次调用�
       成功但 completion / fail 前被 takeover 时必须写 1 条 false
       `NOVEL_RUN_LEASE_LOST`。同一 attempt 第二次 `generateJson` 直接稳定
       失败，不产生第二条日志。
+D-134 C1-D-D-D-G 只建立 `continuity.review` 的 WorkflowDefinition：入口
+      校验 generation task processing / locked_by / cancel fence，调用 D-E
+      adapter + D-F collector，并定义 succeeded / terminal / busy /
+      retry_required 的任务级映射。暂不把新 workflow 注册进 Worker 进程、
+      不写 task_contexts、不接 API / UI，无 migration。
 ```
 
 ---

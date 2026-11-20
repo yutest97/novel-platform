@@ -6643,7 +6643,7 @@ scene / foreshadowing / question`。
   原样委托 Provider 并捕获每次实际调用的安全 metadata；结合执行适配器
   为成功 / 失败写至多一条 `llm_call_logs`，Provider 0 次时 0 条。暂不写
   task_contexts、不注册 Worker / API / UI，无 migration。
-- **C1-D-D-D-F 实现（待本地复审）**：新增内部
+- **C1-D-D-D-F（本地复审通过）**：新增内部
   `packages/workflow/src/novel/continuity-review-call-collector.ts`。
   `createContinuityReviewTelemetryProvider` 代理 name / defaultModel；
   成功调用采集安全 provider / model / usage / latency，`callMetadata` 存在
@@ -6657,3 +6657,14 @@ scene / foreshadowing / question`。
   task_contexts / audit、不改 task / candidate / chapter 状态、不注册
   Worker、不进入 `src/index.ts`。新增 16 条测试（5 纯 collector + 11 真实
   PostgreSQL），workflow 1279 / 全量 2505；无 migration。
+- **Codex 独立复审通过**：collector **16/16**、collector+adapter+execution
+  **70/70**、workflow **1279/1279**、全仓 **2505**；Provider 边界捕获真实
+  metadata，completion takeover 仍写 1 条 false `NOVEL_RUN_LEASE_LOST`，
+  metadata 前失败与 Provider 0 次状态写 0 条，非法 / 额外 usage 字段隔离。
+  lint / workflow typecheck / build / Prettier、空库
+  **25 / 35 / 40 / 121** 与 whitespace 通过。
+- 下一步只做 `C1-D-D-D-G`：新增 `continuity.review` WorkflowDefinition，
+  入口校验 generation task processing / worker / cancel fence，调用 D-E
+  adapter + D-F collector；定义 succeeded / terminal / busy /
+  retry_required 的任务级映射。暂不把 workflow 注册进 Worker 进程、不写
+  task_contexts / API / UI，无 migration。

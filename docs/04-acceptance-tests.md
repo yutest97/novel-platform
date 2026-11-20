@@ -2453,3 +2453,7 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 3. usage 直接复用原对象 → 第 14 条采集到额外字段（第 3 条连带）。
 
 恢复后 16/16。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-705 | C1-D-D-D-F 本地复审通过 | 独立复跑 collector **16/16**、collector + adapter + execution **70/70**、workflow **1279/1279**、全仓 **2505**；Provider 边界采集真实 metadata，completion takeover 仍写 1 条 false，metadata 前失败与 Provider 0 次状态写 0 条；非法 / 额外 usage 字段被拒绝或剥离。lint / workflow typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度跳过失败日志后第 10 条失败，恢复后 16/16。未发现剩余缺陷 | `novel-continuity-review-call-collector.test.ts`、三文件定向、全仓 / 静态日志 |
