@@ -6668,7 +6668,7 @@ scene / foreshadowing / question`。
   adapter + D-F collector；定义 succeeded / terminal / busy /
   retry_required 的任务级映射。暂不把 workflow 注册进 Worker 进程、不写
   task_contexts / API / UI，无 migration。
-- **C1-D-D-D-G 实现（待本地复审）**：新增内部
+- **C1-D-D-D-G（本地复审通过）**：新增内部
   `packages/workflow/src/novel/continuity-review-workflow.ts`。
   `createNovelContinuityReviewWorkflow({ db, provider })` 返回
   `taskType='continuity.review'`、单步骤 `execute_continuity_review`。
@@ -6682,3 +6682,12 @@ scene / foreshadowing / question`。
   （Kernel 透传现有选项），`src/index.ts` 只导出工厂与 options 类型。
   新增 16 条 Kernel 测试，workflow 1295 / 全量 2521；不注册 Worker / runtime、
   不写 task_contexts / audit、无 migration。
+- **Codex 独立复审通过**：Definition + Kernel **27/27**、workflow
+  **1295/1295**、全仓 **2521**；入口 / 执行后 task fence、cancel / owner /
+  non-processing 拒绝、四态映射、Provider 0/1 次与审计零副作用成立。
+  lint / workflow typecheck / build / Prettier、空库
+  **25 / 35 / 40 / 121** 与 whitespace 通过。
+- 下一步只做 `C1-D-D-D-H`：在 `apps/worker/src/runtime.ts` 注册该
+  WorkflowDefinition，使 generation-task Provider 预检与执行使用同一
+  Provider；为 mock 模式增加确定性 `novel.continuity` 分派并回归现有
+  chapter.draft / review / summary。暂不改 API / UI，不写 task_contexts。

@@ -2492,3 +2492,7 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 3. 去掉执行后 `isCancelled` / task 重验 → 第 13 / 14 / 15 条 Kernel 仍成功。
 
 恢复后 16/16。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-720 | C1-D-D-D-G 本地复审通过 | 独立复跑 WorkflowDefinition + Kernel **27/27**、workflow **1295/1295**、全仓 **2521**；入口 / 执行后 task fence、四态映射、Provider 0/1 次、cancel / owner 变化拒绝与审计零副作用成立。lint / workflow typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度忽略 cancel 后第 7 条如预期失败，恢复后 16/16。未发现剩余缺陷 | `novel-continuity-review-workflow.test.ts`、Kernel 定向、全仓 / 静态日志 |

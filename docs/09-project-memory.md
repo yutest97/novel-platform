@@ -93,9 +93,9 @@
   （workflow 1263 / 全量 2489 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-F Provider 调用采集器与 llm_call_logs 本地复审通过
   （workflow 1279 / 全量 2505 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-D-G Continuity review WorkflowDefinition 实现完成、待本地复审
+  C1-D-D-D-G Continuity review WorkflowDefinition 本地复审通过
   （workflow 1295 / 全量 2521 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-G 本地复审
+  下一步 C1-D-D-D-H Continuity review Worker runtime
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1484,7 +1484,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-C-G-REV-01 | C1 Worker 计量与上下文追溯 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | C1-C-G-REV-02 | Agent 校验边界计量 | 本地复审通过：收集器 Provider 不写日志，完整 Agent + 业务校验后提交；失败写 failure 保 callMetadata；30 条 C1 tests |
 | C1-C-H | 绑定作品章节写作 E2E | 本地复审通过：独立 `mock-c1-chapters` Worker + 10 条 `@c1-writing`；九段 E2E 261 |
-| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B / D-D-C-REV-01 / D-D-D-REV-01 / D-D-E / D-D-F 均本地复审通过；下一步 C1-D-D-D-G |
+| C1-D | 连续性与故事记忆 | 已拆分；C1-D-A / B / C / D-A / D-B / D-C-A-REV-01 / D-C-B-REV-01 / D-C-C / D-D-A / D-D-B / D-D-C-REV-01 / D-D-D-REV-01 / D-D-E / D-D-F / D-D-G 均本地复审通过；下一步 C1-D-D-D-H |
 | C1-D-A | Story Memory 只读快照 | 首次复审不通过：accepted fact 被“必须有 summary”的章节集合错误过滤 |
 | C1-D-A-REV-01 | facts / summaries 解耦 | 本地复审通过：eligible finalized 集合不带 summary JOIN；摘要与 facts 独立子集；truncated 覆盖两者；19 条真实 PostgreSQL，workflow 1042 / 全量 2268 |
 | C1-D-B | Continuity Agent 契约 | 首次复审不通过：入参 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError；合法主链 23 条通过 |
@@ -1507,7 +1507,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 本地复审通过：既有 task 幂等优先、Work 锁原子化、首次创建 / adoption 串行；enqueue 18、workflow 1249 / 全仓 2475 |
 | C1-D-D-D-E | 任务输入与执行适配器 | 本地复审通过：严格 parser 14/14、四态透传、Provider 0/1 次；workflow 1263 / 全仓 2489 |
 | C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 本地复审通过：Provider 包装、0/1 条日志、completion takeover 计量；collector 16、workflow 1279 / 全仓 2505 |
-| C1-D-D-D-G | Continuity review WorkflowDefinition | 实现完成、待复审：单步骤 workflow + 入口 / 执行后 task fence + 四态映射；workflow 1295 / 全仓 2521 |
+| C1-D-D-D-G | Continuity review WorkflowDefinition | 本地复审通过：单步骤 workflow + 入口 / 执行后 fence + 四态映射；Definition + Kernel 27、workflow 1295 / 全仓 2521 |
+| C1-D-D-D-H | Continuity review Worker runtime | 待执行：注册 workflow 到 generation-task Worker，统一 Provider 预检 / 执行与 mock continuity |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1814,7 +1815,9 @@ C1-D-D-D-E 卡：
 C1-D-D-D-F 卡：
 `docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`（本地复审通过）。
 C1-D-D-D-G 卡：
-`docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`（实现完成、待本地复审）。
+`docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`（本地复审通过）。
+C1-D-D-D-H 卡：
+`docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md`（待执行）。
 
 当前下一步：
 
@@ -2496,7 +2499,7 @@ C1-D-D-D-G 卡：
   Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
   下一步只做 C1-D-D-D-G WorkflowDefinition 与 task fence / 四态映射，
   不注册 Worker 进程；
-- `C1-D-D-D-G` 实现完成、待本地复审：新增内部
+- `C1-D-D-D-G` 本地复审通过：新增内部
   `packages/workflow/src/novel/continuity-review-workflow.ts`，
   `createNovelContinuityReviewWorkflow({ db, provider })` 返回
   `taskType='continuity.review'`、单步骤 `execute_continuity_review`。
@@ -2514,7 +2517,10 @@ C1-D-D-D-G 卡：
   （15 / 10 / 95 / 132 / 1295 / 907 / 67）、九段 E2E **261**、空库
   **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别命中第
   4–7 / 10–11 / 13–15 条（去入口 fence、busy / retry 当成功、去执行后
-  fence），恢复后 16/16；
+  fence），恢复后 16/16。Codex 独立复跑 Definition + Kernel 27/27、
+  workflow 1295/1295、全仓 2521，并确认 lint / typecheck / build /
+  Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
+  下一步只做 C1-D-D-D-H Worker runtime 注册与 continuity mock；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3937,6 +3943,11 @@ D-135 `continuity.review` 步骤返回前必须做二次 fence：先调
       cancel，任一丢失抛 `TaskLeaseLostError`，避免 Kernel 把已被取消或
       被接管的任务写成 succeeded。authorId 只能由 task → work 关系读取，
       绝不从 input snapshot 接受。
+D-136 C1-D-D-D-H 只把 continuity workflow 接入 generation-task Worker
+      runtime：同一 Provider 身份必须同时用于 task 预检、workflow 和
+      mock；新增确定性 `novel.continuity` mock 分派，不改变现有 chapter
+      draft / review / summary 行为。暂不接 API / UI、不写 task_contexts，
+      无 migration。
 ```
 
 ---
