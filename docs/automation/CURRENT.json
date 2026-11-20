@@ -1,11 +1,11 @@
 {
-  "taskId": "C1-D-D-D-G",
-  "card": "docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md",
-  "status": "passed",
-  "baseCommit": "8a4e1a7",
-  "traeCommit": "f850e20f1d9c75a2c350b282b49032e68812d313",
+  "taskId": "C1-D-D-D-H",
+  "card": "docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md",
+  "status": "ready_for_review",
+  "baseCommit": "f850e20",
+  "traeCommit": "ab011c79486689f1751ebc4aea6055b3a94297b8",
   "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-D-D-H",
-  "updatedAt": "2026-11-20T13:41:03.0000000+08:00"
+  "nextTask": null,
+  "updatedAt": "2026-11-20T17:31:10.5065981+08:00"
 }
