@@ -1438,6 +1438,20 @@ model / 两个 token / latency / success / errorCode 白名单字段；写日志
 传播。不写 task_contexts / audit、不改 generation task / candidate / chapter
 状态、不注册 Worker / workflow、不进入 `src/index.ts`。
 
+**C1-D-D-D-G Continuity review WorkflowDefinition（无表变化）**：
+`continuity-review-workflow.ts` 的 `createNovelContinuityReviewWorkflow` 返回
+`taskType='continuity.review'` 与单步骤 `execute_continuity_review`。
+入口 fence 要求 `chapterId / workerId` 非空，task 行必须是同一 Work +
+Chapter、`taskType='continuity.review'`、`status='processing'`、
+`locked_by=当前 Worker` 且无 cancel 请求；authorId 只从 task → work 关系
+读取。执行复用 D-E 适配器 + D-F 采集器：`succeeded / terminal` → 步骤成功；
+`busy` → 可重试 `WORKFLOW_STEP_FAILED`；`retry_required` → 不可重试
+`WORKFLOW_STEP_FAILED`；Provider / Agent / lease 错误保持原码与 retryability。
+返回前再次调 `WorkflowStepContext.isCancelled()` 并重读 task ownership，任一
+丢失抛 `TaskLeaseLostError`。Kernel / Worker 仍独占 task 状态、`current_step`、
+租约与 cancel 写入；本工作流不写 task_contexts / audit、不改 task /
+candidate / chapter 状态，且未注册进 Worker 进程。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

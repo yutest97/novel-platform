@@ -93,7 +93,9 @@
   （workflow 1263 / 全量 2489 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-F Provider 调用采集器与 llm_call_logs 本地复审通过
   （workflow 1279 / 全量 2505 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-G Continuity review WorkflowDefinition
+  C1-D-D-D-G Continuity review WorkflowDefinition 实现完成、待本地复审
+  （workflow 1295 / 全量 2521 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-G 本地复审
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1505,7 +1507,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-D-REV-01 | 入队幂等优先与原子边界 | 本地复审通过：既有 task 幂等优先、Work 锁原子化、首次创建 / adoption 串行；enqueue 18、workflow 1249 / 全仓 2475 |
 | C1-D-D-D-E | 任务输入与执行适配器 | 本地复审通过：严格 parser 14/14、四态透传、Provider 0/1 次；workflow 1263 / 全仓 2489 |
 | C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 本地复审通过：Provider 包装、0/1 条日志、completion takeover 计量；collector 16、workflow 1279 / 全仓 2505 |
-| C1-D-D-D-G | Continuity review WorkflowDefinition | 待执行：单步骤 workflow + task fence / 四态映射；不注册 Worker 进程、不写 task_contexts |
+| C1-D-D-D-G | Continuity review WorkflowDefinition | 实现完成、待复审：单步骤 workflow + 入口 / 执行后 task fence + 四态映射；workflow 1295 / 全仓 2521 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1812,7 +1814,7 @@ C1-D-D-D-E 卡：
 C1-D-D-D-F 卡：
 `docs/tasks/C1-D-D-D-F-continuity-review-call-collector.md`（本地复审通过）。
 C1-D-D-D-G 卡：
-`docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`（待执行）。
+`docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2494,6 +2496,25 @@ C1-D-D-D-G 卡：
   Prettier / whitespace 与空库 25 / 35 / 40 / 121；未发现阻断项。
   下一步只做 C1-D-D-D-G WorkflowDefinition 与 task fence / 四态映射，
   不注册 Worker 进程；
+- `C1-D-D-D-G` 实现完成、待本地复审：新增内部
+  `packages/workflow/src/novel/continuity-review-workflow.ts`，
+  `createNovelContinuityReviewWorkflow({ db, provider })` 返回
+  `taskType='continuity.review'`、单步骤 `execute_continuity_review`。
+  入口 fence 校验 chapterId / workerId、同一 Work + Chapter、
+  `taskType='continuity.review'`、`status='processing'`、
+  `locked_by=当前 Worker`、无 cancel 请求；authorId 只从 task → work 关系
+  读出。执行复用 D-E 适配器 + D-F 采集器；succeeded / terminal → 步骤成功，
+  busy → 可重试 `WORKFLOW_STEP_FAILED`，retry_required → 不可重试
+  `WORKFLOW_STEP_FAILED`，Provider / Agent / lease 错误原样传播；执行后再次
+  调 `isCancelled()` 并重读 task ownership，丢失抛 `TaskLeaseLostError`。
+  `WorkflowStepContext` 增加 `isCancelled`（Kernel 透传现有选项）；
+  `src/index.ts` 只新增工厂与 options 类型。不注册 Worker / runtime、不写
+  task_contexts / audit、不改 task / candidate / chapter 状态。新增 **16**
+  条 Kernel 测试；workflow 1279 → **1295**、全量 2505 → **2521**
+  （15 / 10 / 95 / 132 / 1295 / 907 / 67）、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 与静态 / build 全 0。三项灵敏度分别命中第
+  4–7 / 10–11 / 13–15 条（去入口 fence、busy / retry 当成功、去执行后
+  fence），恢复后 16/16；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3911,6 +3932,11 @@ D-134 C1-D-D-D-G 只建立 `continuity.review` 的 WorkflowDefinition：入口
       adapter + D-F collector，并定义 succeeded / terminal / busy /
       retry_required 的任务级映射。暂不把新 workflow 注册进 Worker 进程、
       不写 task_contexts、不接 API / UI，无 migration。
+D-135 `continuity.review` 步骤返回前必须做二次 fence：先调
+      `WorkflowStepContext.isCancelled()`，再重读 task status / locked_by /
+      cancel，任一丢失抛 `TaskLeaseLostError`，避免 Kernel 把已被取消或
+      被接管的任务写成 succeeded。authorId 只能由 task → work 关系读取，
+      绝不从 input snapshot 接受。
 ```
 
 ---

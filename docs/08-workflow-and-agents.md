@@ -6668,3 +6668,17 @@ scene / foreshadowing / question`。
   adapter + D-F collector；定义 succeeded / terminal / busy /
   retry_required 的任务级映射。暂不把 workflow 注册进 Worker 进程、不写
   task_contexts / API / UI，无 migration。
+- **C1-D-D-D-G 实现（待本地复审）**：新增内部
+  `packages/workflow/src/novel/continuity-review-workflow.ts`。
+  `createNovelContinuityReviewWorkflow({ db, provider })` 返回
+  `taskType='continuity.review'`、单步骤 `execute_continuity_review`。
+  入口 fence：chapterId / workerId 必填，task 行必须是同一 Work + Chapter、
+  `continuity.review`、`processing`、`locked_by=当前 Worker`、无 cancel；
+  authorId 只从 task → work 关系读取。执行复用 D-E adapter + D-F collector：
+  succeeded / terminal → 步骤成功；busy → 可重试 `WORKFLOW_STEP_FAILED`；
+  retry_required → 不可重试 `WORKFLOW_STEP_FAILED`；Provider / Agent / lease
+  错误原样传播。返回前再次调 `context.isCancelled()` 并重读 task ownership，
+  丢失抛 `TaskLeaseLostError`。`WorkflowStepContext` 增加 `isCancelled`
+  （Kernel 透传现有选项），`src/index.ts` 只导出工厂与 options 类型。
+  新增 16 条 Kernel 测试，workflow 1295 / 全量 2521；不注册 Worker / runtime、
+  不写 task_contexts / audit、无 migration。

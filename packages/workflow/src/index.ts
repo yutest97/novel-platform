@@ -980,3 +980,8 @@ export {
   type RenewNovelContinuityReviewLeaseInput,
   type TakeoverExpiredNovelContinuityReviewAttemptInput,
 } from './novel/continuity-review-lifecycle.js';
+
+export {
+  createNovelContinuityReviewWorkflow,
+  type NovelContinuityReviewWorkflowOptions,
+} from './novel/continuity-review-workflow.js';

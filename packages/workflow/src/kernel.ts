@@ -57,6 +57,8 @@ export interface WorkflowStepContext {
   readonly signal: AbortSignal;
   /** 当前 Worker 标识；步骤内的写事务用它做 fencing。 */
   readonly workerId: string | null;
+  /** 与执行选项相同的取消检查；步骤末尾可用它做二次 fence。 */
+  readonly isCancelled: () => Promise<boolean>;
   /** 本次执行专属的步骤间状态。 */
   readonly state: WorkflowExecutionState;
 }
@@ -183,7 +185,14 @@ export class WorkflowKernel {
       }
 
       try {
-        await step.run({ task, stepName: step.name, signal: options.signal, workerId, state });
+        await step.run({
+          task,
+          stepName: step.name,
+          signal: options.signal,
+          workerId,
+          isCancelled: options.isCancelled,
+          state,
+        });
       } catch (error) {
         if (error instanceof TaskLeaseLostError) {
           throw error;

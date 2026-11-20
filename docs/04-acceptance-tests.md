@@ -2457,3 +2457,38 @@ workflow 1222 → **1231**、全量 2448 → **2457**
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-705 | C1-D-D-D-F 本地复审通过 | 独立复跑 collector **16/16**、collector + adapter + execution **70/70**、workflow **1279/1279**、全仓 **2505**；Provider 边界采集真实 metadata，completion takeover 仍写 1 条 false，metadata 前失败与 Provider 0 次状态写 0 条；非法 / 额外 usage 字段被拒绝或剥离。lint / workflow typecheck / build / Prettier、空库 **25 / 35 / 40 / 121** 与 whitespace 通过；灵敏度跳过失败日志后第 10 条失败，恢复后 16/16。未发现剩余缺陷 | `novel-continuity-review-call-collector.test.ts`、三文件定向、全仓 / 静态日志 |
+
+## 97. C1-D-D-D-G Continuity review WorkflowDefinition
+
+> 对应 `docs/tasks/C1-D-D-D-G-continuity-review-workflow-definition.md`。
+> 单步骤 `execute_continuity_review` + 入口 / 执行后 task fence + 四态映射；
+> 不注册 Worker / runtime、不写 task_contexts / audit、无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-706 | Definition 形状 | taskType=`continuity.review`、steps 恰为 `execute_continuity_review` | `packages/workflow/test/novel-continuity-review-workflow.test.ts`（1） |
+| AT-WF-707 | 缺 chapterId | `TASK_INPUT_INVALID`（不可重试）、Provider 0、0 日志 | 同上（2） |
+| AT-WF-708 | 缺 workerId | `WORKFLOW_INTERNAL_ERROR`、Provider 0 | 同上（3） |
+| AT-WF-709 | 数据库 taskType 非法 | `WORKFLOW_INTERNAL_ERROR`、Provider 0 | 同上（4） |
+| AT-WF-710 | 入口 ownership / cancel fence | 仍 queued / locked_by 不符 / 已请求取消 → `TaskLeaseLostError`、Provider 0 | 同上（5–7） |
+| AT-WF-711 | 新 run succeeded | Provider 1 次、Kernel step 成功、`llm_call_logs` 1 条、run succeeded | 同上（8） |
+| AT-WF-712 | 已有 succeeded terminal | Provider 0、步骤成功、不新增日志 | 同上（9） |
+| AT-WF-713 | busy | 可重试 `WORKFLOW_STEP_FAILED`、Provider 0、0 日志 | 同上（10） |
+| AT-WF-714 | retry_required | 不可重试 `WORKFLOW_STEP_FAILED`、Provider 0、不自动 claim | 同上（11） |
+| AT-WF-715 | Provider timeout | `WorkflowStepError` 保留 `MODEL_TIMEOUT` 且 retryable=true；run failed；日志 1 条 false | 同上（12） |
+| AT-WF-716 | 执行后 cancel 请求 | `TaskLeaseLostError`，Kernel 不返回 succeeded；review run 已 atomic 成功不回滚 | 同上（13） |
+| AT-WF-717 | 执行后 owner 变化 | `TaskLeaseLostError` | 同上（14） |
+| AT-WF-718 | 执行后 `isCancelled=true` | `TaskLeaseLostError` | 同上（15） |
+| AT-WF-719 | 零副作用 | 成功路径 task / candidate / chapter 状态与 task_current_step / task_contexts / audit 快照不变 | 同上（16） |
+
+回归数字：workflow 1279 → **1295**（新增 **16** 条 Kernel + 真实 PostgreSQL）、
+全量 2505 → **2521**（15 / 10 / 95 / 132 / 1295 / 907 / 67）、九段 E2E **261**
+回归、空库 **25 / 35 / 40 / 121** 不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 去掉入口 task fence → 第 4–7 条被错误执行（Provider 被调用）；
+2. busy / retry_required 当作成功继续 → 第 10 / 11 条不再抛固定码；
+3. 去掉执行后 `isCancelled` / task 重验 → 第 13 / 14 / 15 条 Kernel 仍成功。
+
+恢复后 16/16。
