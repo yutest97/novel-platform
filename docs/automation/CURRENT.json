@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-I-REV-01",
   "card": "docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md",
-  "status": "ready_for_trae",
-  "baseCommit": "210d15951978bde5b591056cc14403f54d7f6f35",
-  "traeCommit": null,
-  "reviewCommit": "210d15951978bde5b591056cc14403f54d7f6f35",
+  "status": "codex_reviewing",
+  "baseCommit": "210d159",
+  "traeCommit": "2c69a79e9452cec3a4a18dfe1a8cda49984978f2",
+  "reviewCommit": "2c69a79e9452cec3a4a18dfe1a8cda49984978f2",
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-22T16:05:39.2450901+08:00",
+  "updatedAt": "2026-11-22T18:14:13.8652344+08:00",
   "nextCard": null
 }
