@@ -6700,6 +6700,15 @@ scene / foreshadowing / question`。
 - 发 `C1-D-D-D-H-REV-01`：只修新增 runtime DB 测试的隔离，使测试套件
   拥有确定性的可领取任务集合；不改 Worker、workflow、Provider 或业务
   行为。要求连续多轮 worker 与全仓全量均稳定通过。
+- **C1-D-D-D-H-REV-01 实现（待本地复审）**：`continuity-runtime-db`
+  改为在没有其它测试数据的**专用临时数据库**上运行（空库部署全部
+  migration，afterAll `DROP ... WITH (FORCE)`）。suite setup 先注入一个
+  无关 `chapter.draft` queued task，再删除本库所有 `queued / processing`
+  任务；队列级清理前用 `current_database()` 校验目标库名，setup 断言队列
+  为空。afterEach 按本套件 workId 清理任务与 continuity run / issue，并
+  断言无可领取残留；成功用例同场再建新任务验证后续仍可 succeeded。
+  只改测试，不扩生产 API、不改 `WorkerRunner` 全局 claim 语义，无 migration。
+
 - **C1-D-D-D-H 实现（待本地复审）**：`createWorkerRuntime` 在
   generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,
   provider })`，预检与 workflow 仍是同一 Provider 实例；`novelRunner /

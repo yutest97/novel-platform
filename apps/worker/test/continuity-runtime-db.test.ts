@@ -2,12 +2,21 @@
  * C1-D-D-D-H：`createWorkerRuntime` 的真实 PostgreSQL runOnce 回归。
  *
  * 复用 workflow 包的 C1 夹具，验证 runtime 注册、Provider 一致性与取消路径。
+ *
+ * 隔离（C1-D-D-D-H-REV-01）：本文件使用**专用临时数据库**，套件开始时在空库
+ * 部署全部 migration，结束时删除。`WorkerRunner.runOnce()` 领取的是全局
+ * `queued` 队列，因此不能依赖其它测试文件的清理或文件执行顺序：
+ * - setup 先人为放入一个无关 `chapter.draft` queued task，再执行队列隔离；
+ * - 隔离只允许作用于本文件创建的数据库（`current_database()` 校验）；
+ * - 每例 afterEach 只清理本套件作品下的任务，并断言没有可领取残留。
  */
 
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 import type { PrismaClient } from '@novel/db';
-import { disconnectPrisma, getPrismaClient } from '@novel/db';
+import { createPrismaClient } from '@novel/db';
 import { createGenerationTask, type ModelProvider } from '@novel/workflow';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -27,8 +36,34 @@ const TASK_TYPE = 'continuity.review';
 const PROVIDER_NAME = 'stub';
 const MODEL_NAME = 'stub-model';
 
-let db: PrismaClient;
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+function requireDatabaseUrl(): string {
+  const url = process.env['DATABASE_URL'];
+  if (url === undefined || url.trim() === '') {
+    throw new Error('集成测试需要真实 PostgreSQL：请设置 DATABASE_URL');
+  }
+  return url;
+}
+
+function withDatabase(connectionString: string, database: string): string {
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  url.searchParams.set('schema', 'public');
+  return url.toString();
+}
+
+const DATABASE_URL = requireDatabaseUrl();
+const DATABASE_NAME = `novel_wc1dddh_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
+const ADMIN_DATABASE_URL = withDatabase(DATABASE_URL, 'postgres');
+const TEST_DATABASE_URL = withDatabase(DATABASE_URL, DATABASE_NAME);
+
+const admin = createPrismaClient({ connectionString: ADMIN_DATABASE_URL, log: [] });
+const db: PrismaClient = createPrismaClient({ connectionString: TEST_DATABASE_URL, log: [] });
+
 let authorId = '';
+let staleDraftTaskId = '';
+let staleWorkId = '';
 
 interface Fixture {
   readonly chain: C1WorkChain;
@@ -39,8 +74,56 @@ interface Fixture {
 
 const chains: C1WorkChain[] = [];
 
+/** 只允许对本文件创建的专用测试库执行队列级清理。 */
+async function assertDedicatedDatabase(): Promise<void> {
+  const rows = await db.$queryRawUnsafe<Array<{ name: string }>>(
+    'SELECT current_database() AS "name"',
+  );
+  const current = rows[0]?.name;
+  if (current !== DATABASE_NAME) {
+    throw new Error(`队列隔离只允许在专用测试库执行，当前为 ${String(current)}`);
+  }
+}
+
+/** 当前可领取（queued / processing）任务，按 claim 顺序返回。 */
+async function claimableTaskIds(): Promise<string[]> {
+  const rows = await db.$queryRawUnsafe<Array<{ id: string }>>(
+    `SELECT "id" FROM "generation_tasks"
+      WHERE "status" IN ('queued', 'processing')
+      ORDER BY "created_at" ASC, "id" ASC`,
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
+ * 队列隔离：删除本专用库内所有可领取任务。
+ *
+ * 只用于 suite setup 模拟“其它测试遗留任务”；正常用例之间依赖
+ * afterEach 按本套件 workId 精确清理，不会影响同库其它数据。
+ */
+async function isolateClaimableQueue(): Promise<number> {
+  await assertDedicatedDatabase();
+  return db.$executeRawUnsafe(
+    `DELETE FROM "generation_tasks" WHERE "status" IN ('queued', 'processing')`,
+  );
+}
+
 beforeAll(async () => {
-  db = getPrismaClient();
+  await admin.$executeRawUnsafe(`CREATE DATABASE "${DATABASE_NAME}"`);
+  const migration = spawnSync(
+    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    ['--filter', '@novel/db', 'migrate:deploy'],
+    {
+      cwd: REPO_ROOT,
+      env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    },
+  );
+  // 不回显 stdout/stderr：可能包含连接串。
+  expect(migration.status, `migrate deploy exit=${String(migration.status)}`).toBe(0);
+  await assertDedicatedDatabase();
+
   const user = await db.user.create({
     data: {
       email: `c1d-h-${randomUUID()}@example.test`,
@@ -52,6 +135,34 @@ beforeAll(async () => {
     select: { id: true },
   });
   authorId = user.id;
+
+  // 模拟其它测试遗留的 queued task：它比本套件任务更早，若未被隔离，
+  // runOnce 会先领取它而不是 continuity task。
+  const staleWork = await db.work.create({
+    data: {
+      authorId,
+      title: `遗留作品-${randomUUID().slice(0, 8)}`,
+      genreRulePackage: 'xuanhuan',
+    },
+    select: { id: true },
+  });
+  staleWorkId = staleWork.id;
+  const staleChapter = await db.chapter.create({
+    data: { workId: staleWork.id, chapterNo: 99, title: '遗留章节' },
+    select: { id: true },
+  });
+  const staleDraft = await createC1DraftTask(db, {
+    authorId,
+    workId: staleWork.id,
+    chapterId: staleChapter.id,
+  });
+  staleDraftTaskId = staleDraft.taskId;
+  expect(await claimableTaskIds()).toEqual([staleDraftTaskId]);
+
+  const deleted = await isolateClaimableQueue();
+  expect(deleted).toBe(1);
+  // setup 断言：隔离后当前数据库没有任何其它可领取任务。
+  expect(await claimableTaskIds()).toEqual([]);
 });
 
 afterEach(async () => {
@@ -76,10 +187,21 @@ afterEach(async () => {
   }
   await cleanupC1(db, { runIds: chains.map((chain) => chain.runId), workIds });
   chains.length = 0;
+  // 失败 / cancel / mismatch 也必须清干净：专用库里不允许残留本套件任务。
+  expect(await claimableTaskIds()).toEqual([]);
 });
 
 afterAll(async () => {
-  await disconnectPrisma();
+  try {
+    if (staleWorkId !== '') {
+      await cleanupC1(db, { runIds: [], workIds: [staleWorkId] }).catch(() => undefined);
+    }
+  } finally {
+    await db.$disconnect().catch(() => undefined);
+    // FORCE：即使还有残留连接也删除测试库。
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${DATABASE_NAME}" WITH (FORCE)`);
+    await admin.$disconnect().catch(() => undefined);
+  }
 });
 
 interface StubProvider {
@@ -196,8 +318,10 @@ async function countLogs(taskId: string): Promise<number> {
 }
 
 describe('createWorkerRuntime continuity runOnce（C1-D-D-D-H）', () => {
-  it('1. runtime runOnce succeeded：task succeeded、review succeeded、日志 1 条且身份一致', async () => {
+  it('1. runOnce succeeded：只领取本套件任务、日志 1 条；后续任务仍可成功', async () => {
     const fixture = await seedFixture();
+    // setup 后队列中只有本用例刚创建的 continuity task。
+    expect(await claimableTaskIds()).toEqual([fixture.taskId]);
     const stub = stubProvider();
     const runtime = createWorkerRuntime(
       db,
@@ -221,10 +345,30 @@ describe('createWorkerRuntime continuity runOnce（C1-D-D-D-H）', () => {
       model: MODEL_NAME,
       success: true,
     });
+    expect(await claimableTaskIds()).toEqual([]);
+
+    // 后续用例仍可成功：成功路径不留下阻碍下一次领取的残留状态。
+    const second = await seedFixture();
+    const secondStub = stubProvider();
+    const secondRuntime = createWorkerRuntime(
+      db,
+      { MODEL_PROVIDER: 'mock' },
+      { createProvider: () => secondStub.provider },
+    );
+    expect(await claimableTaskIds()).toEqual([second.taskId]);
+    expect(await secondRuntime.runner.runOnce()).toBe('succeeded');
+    expect(secondStub.calls()).toBe(1);
+    expect(await readTask(second.taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await claimableTaskIds()).toEqual([]);
   });
 
-  it('2. provider/model 不一致：TASK_MODEL_CONFIG_MISMATCH、Provider 0', async () => {
+  it('2. provider/model 不一致：TASK_MODEL_CONFIG_MISMATCH、Provider 0、仅领取 continuity task', async () => {
+    // 预置的 chapter.draft 已在 suite setup 隔离；这里再次确认没有抢跑任务。
+    expect(await db.generationTask.count({ where: { id: staleDraftTaskId } })).toBe(0);
+    expect(await claimableTaskIds()).toEqual([]);
+
     const fixture = await seedFixture({ provider: 'other-provider', model: 'other-model' });
+    expect(await claimableTaskIds()).toEqual([fixture.taskId]);
     const stub = stubProvider();
     const runtime = createWorkerRuntime(
       db,
@@ -241,9 +385,15 @@ describe('createWorkerRuntime continuity runOnce（C1-D-D-D-H）', () => {
       errorCode: 'TASK_MODEL_CONFIG_MISMATCH',
     });
     expect(await countLogs(fixture.taskId)).toBe(0);
+    expect(await claimableTaskIds()).toEqual([]);
+
+    // 留下一个 queued continuity 任务：它必须由 afterEach 清理；若清理缺失，
+    // 下一例会领取它并因 outcome 不符合预期而失败。
+    const leftover = await seedFixture();
+    expect(await claimableTaskIds()).toEqual([leftover.taskId]);
   });
 
-  it('3. 执行期 cancel：lease-lost，不写 succeeded', async () => {
+  it('3. 执行期 cancel：lease-lost，不写 succeeded；processing 残留由 afterEach 清理', async () => {
     const fixture = await seedFixture();
     const stub = stubProvider(async () => {
       await db.$executeRawUnsafe(
@@ -264,5 +414,7 @@ describe('createWorkerRuntime continuity runOnce（C1-D-D-D-H）', () => {
       status: 'processing',
       cancelRequested: true,
     });
+    // cancel 后任务仍是 processing（不可再次 claim），必须由 afterEach 清掉。
+    expect(await claimableTaskIds()).toEqual([fixture.taskId]);
   });
 });

@@ -1465,6 +1465,16 @@ chapter.draft / review / summarize 与新 workflow 共用**同一个** `provider
 WorkerRunner 协议负责；workflow 不写 task_contexts / audit、不改 candidate /
 chapter 业务状态。
 
+**C1-D-D-D-H-REV-01 测试隔离口径（无表变化）**：
+`WorkerRunner.runOnce()` 领取的是生成任务**全局队列**，因此
+`apps/worker/test/continuity-runtime-db.test.ts` 不再复用共享测试库：
+套件在空库创建专用临时数据库并部署全部 migration，结束时 `DROP DATABASE
+... WITH (FORCE)`；队列级清理前用 `current_database()` 校验目标库名。
+suite setup 先注入一个无关 `chapter.draft` queued task，再隔离所有
+`queued / processing` 任务，并断言队列为空；afterEach 按本套件 workId
+清理任务与 continuity run / issue，并断言没有可领取残留。生产 claim /
+lease / retry 语义与表结构均不变。
+
 
 **novel_continuity_review_issues**：一条结构化 Continuity 问题（append-only）。
 

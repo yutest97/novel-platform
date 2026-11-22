@@ -2539,3 +2539,26 @@ runOnce 集成 + 5 条 mock / 注册 + 3 条 runtime DB）、全量 2521 → **2
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-737 | C1-D-D-D-H 首次本地复审不通过 | 新增定向测试 16/16、workflow 全量 1303/1303 通过；但独立首跑 worker 全量时，`continuity-runtime-db` 的 model mismatch 用例被另一个测试遗留的 `chapter.draft` queued task 抢先领取，实际得到 queued 而非目标 failed。第二次 worker 全量 75/75，说明测试依赖文件执行顺序 / 全局队列状态，不是确定性通过。产品 runtime 逻辑暂未发现缺陷；发 REV-01 只修测试隔离，要求连续多轮 worker / 全仓全量稳定 | `apps/worker/test/continuity-runtime-db.test.ts`、worker 全量日志 |
+
+> 对应 `docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md`。
+> 只修 `continuity-runtime-db` 的测试隔离与确定性；不改 Worker /
+> workflow / Provider / mock / runtime 业务逻辑，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-738 | suite setup 队列隔离 | 专用临时库部署全部 migration；先注入无关 `chapter.draft` queued task，隔离后 `current_database()` 仍是专用库，队列无任何 `queued / processing` 任务 | `apps/worker/test/continuity-runtime-db.test.ts` beforeAll |
+| AT-WF-739 | 预置 chapter.draft 不抢跑 | model mismatch 用例只领取本套件 continuity task，得到 `TASK_MODEL_CONFIG_MISMATCH`；预置 `chapter.draft` 行已被隔离删除 | 同上（2） |
+| AT-WF-740 | 成功路径可重复 | 成功 runOnce 后队列只剩本套件终态任务；同用例再建新任务仍可 succeeded，证明清理不阻碍后续领取 | 同上（1） |
+| AT-WF-741 | 残留清理 | 成功 / mismatch / cancel 用例的 afterEach 按本套件 workId 清理任务与 continuity run / issue，并断言无可领取残留；专用库在 afterAll 释放 | 同上 afterEach / afterAll |
+
+隔离方案的回归证据：在**共享测试库预置一个 `chapter.draft` queued task** 后，
+独立连续执行三轮 `pnpm --filter @novel/worker test` 均为 **75/75**；说明新
+DB 测试不再依赖其它文件清理或执行顺序。现有 runtime 5 条、DB 3 条、
+workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、全仓 2537）。
+
+灵敏度（执行后还原）：
+
+1. 临时移除 suite setup 的队列隔离 → mismatch 用例看到预置 `chapter.draft`
+   仍可领取，断言失败；
+2. 临时让 afterEach 不清理 continuity task → 下一例领取上一例遗留的
+   queued continuity task，cancel 用例得到 succeeded 而非 lease-lost。
