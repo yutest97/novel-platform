@@ -2628,3 +2628,41 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-764 | C1-D-D-D-I-REV-01 本地复审通过 | 实现提交只改白名单、测试与文档；生产来源确认执行层 / 队列 / 生命周期码覆盖，未知值收敛 `null`；两项灵敏度命中；静态检查与 build 通过。真实 PostgreSQL / E2E 因本机数据库环境缺失未独立复跑，明确保留为验证缺口 | `continuity-review-read.ts`、`apps/web/test/continuity-review-api.test.ts`、Codex 复审记录 |
+
+## 99. C1-D-D-D-J Continuity review 严格只读 client
+
+> 对应 `docs/tasks/C1-D-D-D-J-continuity-review-read-client.md`。
+> 只新增前端严格 parser 与只读 fetch；不接页面 / hook、不触发任务或 Provider、
+> 不重试 / 取消 / 采纳 / 写回，无 migration、无 browser E2E。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-765 | queued + run=null | `parseContinuityReview` 返回只含 `task / run` 的对象；task 只含 `status / currentStep / errorCode`；`run=null` | `apps/web/test/continuity-review-view.test.ts`（1） |
+| AT-WF-766 | failed + PROVIDER_ERROR | task / run 都保留 `PROVIDER_ERROR`；run `passed=null`、`issues=[]`、`issueCount=0`、`finishedAt` 非空 | 同上（2） |
+| AT-WF-767 | failed + 租约码 | task `LEASE_EXHAUSTED`、run `LEASE_EXPIRED` 原样返回，不被白名单过滤 | 同上（3） |
+| AT-WF-768 | running 不变量 | `passed=null`、`finishedAt=null`、`issueCount=0`、`issues=[]`，attemptNo 原样 | 同上（4） |
+| AT-WF-769 | succeeded + passed=true | `issueCount=0`、`issues=[]`、`memoryTruncated` 原样、`finishedAt` 非空 | 同上（5） |
+| AT-WF-770 | succeeded + passed=false | 类别、严重度、三类引用与 issues 顺序原样返回；`issueCount` 等于 issues 数 | 同上（6） |
+| AT-WF-771 | 缺字段 / 类型错误 / Symbol 键 | 最外层、`review`、`task`、`run`、每条 issue 任一缺字段、错型或带 Symbol 键都整份拒绝 | 同上（7、8、9、11） |
+| AT-WF-772 | 未知状态 / 步骤 / severity / category | 未命中白名单的 task status、currentStep、run status、severity、category 整份拒绝 | 同上（10） |
+| AT-WF-773 | 敏感额外字段 | provider / model / prompt / inputSnapshot / lease / attemptToken 等额外字段整份拒绝，不静默丢弃 | 同上（11） |
+| AT-WF-774 | 状态不变量 | succeeded 缺 passed / finishedAt 或 issueCount 不一致；running 带 passed / finishedAt / issues；failed 带 passed / issues 或 finishedAt=null 均拒绝 | 同上（12） |
+| AT-WF-775 | UUID / 整数 / 时间戳 / 引用数组 | run.id 非 UUID、attemptNo 非正安全整数、issueCount 非非负安全整数、时间戳不可解析、引用数组元素类型或章节号越界均拒绝 | 同上（13） |
+| AT-WF-776 | fetch 成功与请求形态 | 合法 200 严格解析；same-origin GET、无 query / body、`cache: no-store`；可选 signal 原样透传 | 同上（14、15、16） |
+| AT-WF-777 | fetch 畸形成功响应 | 畸形 200 与非 200 的 2xx 都收敛 `INTERNAL_ERROR`，不回显正文或未知字段 | 同上（19、20） |
+| AT-WF-778 | fetch 错误映射 | 404 `CONTINUITY_REVIEW_NOT_FOUND` 保留；401 / 403 稳定码保留；未知 404 码与畸形错误体收敛 `INTERNAL_ERROR`；三个路径 id 本地非法时 400 `VALIDATION_FAILED` 且零请求 | 同上（17、18、21、22） |
+
+回归数字：web 925 → **947**（新增 **22** 条纯 client / parser 测试），
+workflow 收集 **1303**、worker **75** 不变（未改对应包）；全仓 2555 → **2577**
+为 925/2555 + 22 的推算。九段 E2E **261**、空库 **25 / 35 / 40 / 121**
+不变（无 migration）；format / lint / typecheck / build / whitespace 通过。
+
+灵敏度（执行后还原）：
+
+1. 去掉 `issueCount === issues.length` 校验 → succeeded 不一致用例与畸形 200
+   用例失败（2 failed / 22）；
+2. 移除 exact-key 未知字段拒绝 → 额外字段用例与畸形 200 用例失败
+   （2 failed / 22）。
+
+本机无 PostgreSQL / Docker / psql：workflow / worker 的数据库测试、九段 E2E
+与空库迁移本轮未独立复跑，作为环境缺口保留，不以环境失败冒充代码结论。

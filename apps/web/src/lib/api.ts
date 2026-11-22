@@ -22,6 +22,11 @@ import {
   parseChapterVersionSummary,
   type ChapterSummaryRecord,
 } from './chapter-summary-view';
+import {
+  ContinuityReviewPayloadError,
+  parseContinuityReview,
+  type ContinuityReviewView,
+} from './continuity-review-view';
 
 export type {
   ChapterDiffLine,
@@ -40,6 +45,17 @@ export type {
   ReviewTaskStatus,
   ReviewTaskStep,
 } from './chapter-review-view';
+export type {
+  ContinuityReviewCategory,
+  ContinuityReviewIssueView,
+  ContinuityReviewRunStatus,
+  ContinuityReviewRunView,
+  ContinuityReviewSeverity,
+  ContinuityReviewTaskStatus,
+  ContinuityReviewTaskStep,
+  ContinuityReviewTaskView,
+  ContinuityReviewView,
+} from './continuity-review-view';
 
 /** 后端稳定错误码。 */
 export type ApiErrorCode =
@@ -95,6 +111,8 @@ export type ApiErrorCode =
   | 'CONTINUITY_FACT_ALREADY_DECIDED'
   // 审阅结果（A2-C-D）：没有审阅任务 / 不属于该作品章节候选
   | 'REVIEW_NOT_FOUND'
+  // Continuity review 只读（C1-D-D-D-J）：没有任务 / 不属于该候选
+  | 'CONTINUITY_REVIEW_NOT_FOUND'
   // 章节摘要（A2-D-D）：该版本还没有成功落盘的摘要
   | 'SUMMARY_NOT_FOUND'
   // Coordinator 问答（C1-A）：不存在 / 版本冲突 / 回答冲突 / 状态不允许
@@ -169,6 +187,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   CONTINUITY_FACT_DECISION_STALE: '该事实候选已过期：章节或版本已变化',
   CONTINUITY_FACT_ALREADY_DECIDED: '该事实候选已做出不同决定，不能改判',
   REVIEW_NOT_FOUND: '该候选还没有审阅结果',
+  CONTINUITY_REVIEW_NOT_FOUND: '该候选还没有连续性审阅结果',
   SUMMARY_NOT_FOUND: '该版本还没有摘要',
   NOVEL_RUN_NOT_FOUND: '小说创作问答不存在',
   NOVEL_RUN_VERSION_CONFLICT: '问答版本已更新，请刷新后重试',
@@ -4998,6 +5017,57 @@ export async function fetchNovelRunWorkBinding(
     return parseNovelRunWorkBinding(body);
   } catch (error) {
     if (error instanceof NovelRunWorkBindingPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Continuity review 只读（C1-D-D-D-J）                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 读取候选最近的 Continuity review 任务、run 与 issues（只读，不触发审阅）。
+ *
+ * - 候选不存在 / 跨作品 / 跨章节 / 跨作者 / 从未入队 → 404
+ *   `CONTINUITY_REVIEW_NOT_FOUND`；未登录 401、管理员 403 沿用既有稳定码；
+ * - 任务已入队但 run 尚未创建 → `run === null`（可轮询）；
+ * - 三个路径 id 先在本地做 UUID 校验，非法值直接 400 `VALIDATION_FAILED`
+ *   且不发请求；
+ * - 成功只接受 HTTP 200，响应形状不符或结论不自洽时收敛 `INTERNAL_ERROR`，
+ *   不把半截 review 交给调用方；
+ * - 不返回正文、prompt、digest、snapshot、requestId、租约、attemptToken、
+ *   provider / model。
+ *
+ * `options.signal` 可选：离开页面 / 切换候选时中止在途请求；不传时行为与
+ * 既有只读 fetch 一致。
+ */
+export async function fetchContinuityReview(
+  workId: string,
+  chapterId: string,
+  candidateId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ContinuityReviewView> {
+  for (const id of [workId, chapterId, candidateId]) {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+      throw new ApiError('VALIDATION_FAILED', 400);
+    }
+  }
+
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/chapters/${encodeURIComponent(
+      chapterId,
+    )}/candidates/${encodeURIComponent(candidateId)}/continuity-review`,
+    options.signal === undefined ? {} : { signal: options.signal },
+  );
+  if (status !== 200) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  try {
+    return parseContinuityReview(body);
+  } catch (error) {
+    if (error instanceof ContinuityReviewPayloadError) {
       throw new ApiError('INTERNAL_ERROR', status);
     }
     throw error;

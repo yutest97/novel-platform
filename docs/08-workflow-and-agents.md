@@ -6757,3 +6757,35 @@ scene / foreshadowing / question`。
   timeout 按 retryability 回到 queued；执行期 cancel / owner 变化为
   lease-lost，不写成功。新增 16 条测试（workflow 8 + worker 8），
   worker 75 / workflow 1303 / 全量 2537；无 migration。
+- **C1-D-D-D-J 实现（待本地复审）**：新增
+  `apps/web/src/lib/continuity-review-view.ts`，只解析
+  `GET /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`
+  的 `{ review: { task, run } }`，不查库、不依赖 React。
+  - 严格性：最外层、`review`、`task`、`run`、每条 issue 都用 exact-key
+    （`getOwnPropertyNames` 长度 + 白名单，且拒绝 Symbol 键），缺字段、额外
+    字段、错型一律 `ContinuityReviewPayloadError`；只返回重建后的白名单对象。
+  - 白名单：task `status ∈ queued / processing / succeeded / failed / cancelled`，
+    `currentStep` 只允许 `execute_continuity_review` 或 `null`；run
+    `status ∈ running / succeeded / failed`；issue `severity ∈ low / medium / high`，
+    `category ∈ realm / power / resource / item / knowledge / timeline / foreshadow`。
+  - 边界：run.id 必须 UUID；`attemptNo` 正安全整数；`issueCount` 非负安全整数；
+    `createdAt / startedAt / finishedAt` 可解析（`finishedAt` 可 null）；
+    issue 文本非空；`relatedFactIds / relatedNodeKeys` 为非空字符串数组，
+    `relatedChapterNos` 为正安全整数数组，顺序原样。
+  - 不变量：`succeeded` 要求 `passed` boolean、`finishedAt` 非空、
+    `issueCount === issues.length`；`running` 要求 `passed=null`、
+    `finishedAt=null`、`issueCount=0`、`issues=[]`；`failed` 要求
+    `passed=null`、`issues=[]`、`issueCount=0`、`finishedAt` 非空。
+    `run=null` 表示已入队但尚未创建 run；task 始终存在（从未入队由 API 404）。
+  - `apps/web/src/lib/api.ts` 新增 `fetchContinuityReview(workId, chapterId,
+    candidateId, { signal? })`：三个路径 id 先本地 UUID 校验，非法值固定
+    `ApiError('VALIDATION_FAILED', 400)` 且不发请求；只发同源 GET、
+    `cache: no-store`、无 query / body；成功只接受 HTTP 200，其它 2xx 与
+    形状错误收敛 `INTERNAL_ERROR`；404 保留 `CONTINUITY_REVIEW_NOT_FOUND`，
+    401 / 403 沿用既有稳定码，未知 404 码收敛 `INTERNAL_ERROR`。
+  - `ApiErrorCode` / `MESSAGES` 只新增 `CONTINUITY_REVIEW_NOT_FOUND`；
+    不新增其它业务码，不接页面 / hook，无 browser E2E、无 migration。
+  - 测试：`apps/web/test/continuity-review-view.test.ts` **22** 条纯 parser +
+    fetch（不依赖数据库 / 浏览器）；web 925 → **947**。灵敏度：去掉
+    `issueCount === issues.length`、放开 exact-key 均能命中失败，恢复后
+    22/22。
