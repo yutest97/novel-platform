@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-J",
-  "card": "docs/tasks/C1-D-D-D-J-continuity-review-read-client.md",
-  "status": "passed",
-  "baseCommit": "2c69a79e9452cec3a4a18dfe1a8cda49984978f2",
-  "traeCommit": "30c60ae696b2984f941ade551fe9be0d4482a591",
-  "reviewCommit": "30c60ae696b2984f941ade551fe9be0d4482a591",
+  "taskId": "C1-D-D-D-K",
+  "card": "docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md",
+  "status": "trae_working",
+  "baseCommit": "de1a1b6",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-D-D-K",
-  "updatedAt": "2026-11-22T19:37:21.9982198+08:00",
-  "nextCard": "docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md"
+  "nextTask": null,
+  "updatedAt": "2026-11-22T21:16:30.1902265+08:00",
+  "nextCard": null
 }
