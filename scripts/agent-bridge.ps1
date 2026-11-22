@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [ValidateSet('status', 'next', 'trae', 'review', 'handoff', 'watch')]
+  [ValidateSet('status', 'next', 'trae', 'review', 'handoff', 'watch', 'dashboard')]
   [string]$Command = 'status',
 
   [ValidateRange(10, 3600)]
@@ -14,7 +14,10 @@ param(
 
   [string]$TraeCli = 'E:\Trae CN\bin\trae-cn.cmd',
 
-  [string]$CodexCli = ''
+  [string]$CodexCli = '',
+
+  [ValidateRange(1024, 65535)]
+  [int]$DashboardPort = 4317
 )
 
 $ErrorActionPreference = 'Stop'
@@ -310,6 +313,46 @@ function Invoke-Handoff {
   Write-BridgeLog "已登记实现提交 $resolved，等待 Codex 复审。"
 }
 
+function Invoke-Dashboard {
+  $dashboardScript = Join-Path $RepoRoot 'scripts/agent-bridge-dashboard.mjs'
+  if (-not (Test-Path -LiteralPath $dashboardScript -PathType Leaf)) {
+    throw "找不到看板脚本：$dashboardScript"
+  }
+  $node = (Get-Command node -ErrorAction Stop).Source
+  $url = "http://127.0.0.1:$DashboardPort"
+  try {
+    $health = Invoke-RestMethod -Uri "$url/healthz" -TimeoutSec 2
+    if ($health.ok) {
+      Write-BridgeLog "看板已运行：$url"
+      Write-Host "Agent Bridge 看板：$url"
+      return
+    }
+  } catch {
+    # Port is not serving this dashboard; start it below.
+  }
+  $stdout = Join-Path $LogDir 'dashboard.stdout.log'
+  $stderr = Join-Path $LogDir 'dashboard.stderr.log'
+  $process = Start-Process `
+    -FilePath $node `
+    -ArgumentList @($dashboardScript, "$DashboardPort") `
+    -WorkingDirectory $RepoRoot `
+    -WindowStyle Hidden `
+    -RedirectStandardOutput $stdout `
+    -RedirectStandardError $stderr `
+    -PassThru
+  Start-Sleep -Milliseconds 700
+  if ($process.HasExited) {
+    $errorText = if (Test-Path -LiteralPath $stderr) {
+      Get-Content -LiteralPath $stderr -Raw
+    } else {
+      ''
+    }
+    throw "看板启动失败：$errorText"
+  }
+  Write-BridgeLog "看板已启动：$url（PID $($process.Id)）"
+  Write-Host "Agent Bridge 看板：$url"
+}
+
 function Invoke-Next {
   $State = Read-State
   Write-BridgeLog "当前任务：$($State.taskId) / $($State.status) / HEAD $(Get-Head)"
@@ -364,6 +407,7 @@ switch ($Command) {
   'trae' { Invoke-Trae -Force:$Force }
   'review' { Invoke-Review }
   'handoff' { Invoke-Handoff }
+  'dashboard' { Invoke-Dashboard }
   'watch' {
     Write-BridgeLog "开始 watch，间隔 $IntervalSeconds 秒。"
     while ($true) {

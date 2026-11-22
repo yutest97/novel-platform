@@ -63,6 +63,9 @@ Trae 启动使用 `chat -m agent -n --maximize`，prompt 会被规范为单行�
 
 # 每 120 秒检查一次；可最小化窗口长期运行
 .\scripts\agent-bridge.ps1 watch -IntervalSeconds 120
+
+# 启动只读实时看板（默认 http://127.0.0.1:4317）
+.\scripts\agent-bridge.ps1 dashboard
 ```
 
 `trae_working` 状态下，脚本只在 `baseCommit..HEAD` 中找到包含当前 `taskId`
