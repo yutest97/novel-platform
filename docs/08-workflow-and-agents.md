@@ -6757,7 +6757,7 @@ scene / foreshadowing / question`。
   timeout 按 retryability 回到 queued；执行期 cancel / owner 变化为
   lease-lost，不写成功。新增 16 条测试（workflow 8 + worker 8），
   worker 75 / workflow 1303 / 全量 2537；无 migration。
-- **C1-D-D-D-J 实现（待本地复审）**：新增
+- **C1-D-D-D-J 实现（本地复审通过）**：新增
   `apps/web/src/lib/continuity-review-view.ts`，只解析
   `GET /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`
   的 `{ review: { task, run } }`，不查库、不依赖 React。
@@ -6789,3 +6789,10 @@ scene / foreshadowing / question`。
     fetch（不依赖数据库 / 浏览器）；web 925 → **947**。灵敏度：去掉
     `issueCount === issues.length`、放开 exact-key 均能命中失败，恢复后
     22/22。
+- **C1-D-D-D-J 本地复审通过**：`30c60ae` 与后端 DTO、状态、step、
+  severity、category 白名单逐项一致；fetch 仅接受 200，404 / 401 / 403 /
+  未知码映射和 signal 透传成立。Codex 独立恢复 PostgreSQL 后实跑目标
+  22/22、全仓 **2577**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**；两项灵敏度均命中并还原。下一步只做
+  C1-D-D-D-K 只读 UI：展示 task / run / issues 与四态，不做轮询、动作、
+  写回或 browser E2E。

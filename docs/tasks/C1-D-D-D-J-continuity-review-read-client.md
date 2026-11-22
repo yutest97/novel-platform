@@ -237,3 +237,18 @@ git show --check
 本地提交，不推送。汇报真实提交号、HEAD、工作区、client 文件名、严格 DTO
 字段、错误映射、测试数、两项灵敏度、静态检查、build、九段 E2E、空库计数、
 环境缺口与未做项。
+
+## Codex 复审结果
+
+- 2026-11-22：**本地复审通过**。
+- 实现提交 `30c60ae` 只新增严格 client / parser、API 接线、22 条测试和文档；
+  自动化状态提交 `a9bf829` 不计入产品实现。
+- 后端 DTO、状态、step、severity 与 category 白名单逐项比对一致；
+  `fetchContinuityReview` 的 200 解析、404 / 401 / 403 / 未知码映射与
+  AbortSignal 透传成立。
+- Codex 独立恢复 PostgreSQL 后实跑：目标测试 22/22、全仓 2577、九段 E2E
+  261、空库 25 / 35 / 40 / 121；format / lint / typecheck / build /
+  whitespace 全部通过。
+- 两项灵敏度均命中并还原：移除 `issueCount === issues.length` 时 2 条失败；
+  放开 exact-key / Symbol 拒绝时 3 条失败。
+- 未发现阻断项。下一步只做只读 UI，不增加轮询、动作或写回。

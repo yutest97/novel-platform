@@ -2651,11 +2651,12 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
 | AT-WF-776 | fetch 成功与请求形态 | 合法 200 严格解析；same-origin GET、无 query / body、`cache: no-store`；可选 signal 原样透传 | 同上（14、15、16） |
 | AT-WF-777 | fetch 畸形成功响应 | 畸形 200 与非 200 的 2xx 都收敛 `INTERNAL_ERROR`，不回显正文或未知字段 | 同上（19、20） |
 | AT-WF-778 | fetch 错误映射 | 404 `CONTINUITY_REVIEW_NOT_FOUND` 保留；401 / 403 稳定码保留；未知 404 码与畸形错误体收敛 `INTERNAL_ERROR`；三个路径 id 本地非法时 400 `VALIDATION_FAILED` 且零请求 | 同上（17、18、21、22） |
+| AT-WF-779 | C1-D-D-D-J 本地复审通过 | 实现提交只新增严格 parser / fetch、22 条纯测试与文档；Codex 独立恢复 PostgreSQL 后目标测试 22/22、全仓 2577、九段 E2E 261、空库 25 / 35 / 40 / 121；两项灵敏度命中并还原；未发现阻断项 | `continuity-review-view.ts`、`apps/web/test/continuity-review-view.test.ts`、Codex 复审记录 |
 
 回归数字：web 925 → **947**（新增 **22** 条纯 client / parser 测试），
-workflow 收集 **1303**、worker **75** 不变（未改对应包）；全仓 2555 → **2577**
-为 925/2555 + 22 的推算。九段 E2E **261**、空库 **25 / 35 / 40 / 121**
-不变（无 migration）；format / lint / typecheck / build / whitespace 通过。
+workflow **1303**、worker **75** 不变；Codex 复审实跑全仓 **2577**。
+九段 E2E **261**、空库 **25 / 35 / 40 / 121** 不变（无 migration）；
+format / lint / typecheck / build / whitespace 通过。
 
 灵敏度（执行后还原）：
 
@@ -2664,5 +2665,6 @@ workflow 收集 **1303**、worker **75** 不变（未改对应包）；全仓 25
 2. 移除 exact-key 未知字段拒绝 → 额外字段用例与畸形 200 用例失败
    （2 failed / 22）。
 
-本机无 PostgreSQL / Docker / psql：workflow / worker 的数据库测试、九段 E2E
-与空库迁移本轮未独立复跑，作为环境缺口保留，不以环境失败冒充代码结论。
+Trae 实现时本机 PostgreSQL / Docker 不可用；Codex 复审已恢复本地 PostgreSQL，
+独立实跑全仓 **2577**、九段 E2E **261** 与空库 **25 / 35 / 40 / 121**，
+环境缺口已补验关闭。

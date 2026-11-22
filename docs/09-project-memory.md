@@ -103,10 +103,9 @@
   （web 923 / 全仓 2553 / 无 migration）
   C1-D-D-D-I-REV-01 稳定错误码白名单本地复审通过
   （web 925 / 全仓 2555 / 补 PROVIDER_ERROR + LEASE_EXHAUSTED）
-  C1-D-D-D-J Continuity review 严格只读 client 实现完成、待本地复审
-  （web 947 / 新增 22 条纯 parser + fetch 测试 / 两项灵敏度命中）
-  下一步 C1-D-D-D-J 本地复审
-  真实 PostgreSQL / E2E 因本机环境缺失未独立复跑
+  C1-D-D-D-J Continuity review 严格只读 client 本地复审通过
+  （web 947 / 全仓 2577 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-K Continuity review 只读 UI
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1527,7 +1526,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-H-REV-01 | Worker runtime 测试隔离 | 本地复审通过：专用临时库 + 全部 migration + 队列隔离；连续三轮 worker 75/75、连续两轮全仓 2537、E2E 261；两项灵敏度命中 |
 | C1-D-D-D-I | Continuity review 只读 API | 首次复审不通过：主链 / 404 / latest / 安全 DTO 成立，但漏 `PROVIDER_ERROR` 与 `LEASE_EXHAUSTED`，failed 错误返回 `errorCode=null` |
 | C1-D-D-D-I-REV-01 | Continuity review 稳定错误码白名单 | 本地复审通过：生产来源与正反例成立，未知值仍 null；两项灵敏度命中，web 925 / 全仓 2555；数据库 / E2E 环境缺口保留 |
-| C1-D-D-D-J | Continuity review 只读 client | 实现完成、待本地复审：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条纯 client 测试，web 947 |
+| C1-D-D-D-J | Continuity review 只读 client | 本地复审通过：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条测试，全仓 2577 / E2E 261 / 空库 25 / 35 / 40 / 121 |
+| C1-D-D-D-K | Continuity review 只读 UI | 待执行：章节候选详情展示 task / run / issues、四态与请求隔离；至少 12 条单测，不含轮询、动作、写回或 E2E |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1844,7 +1844,9 @@ C1-D-D-D-I 卡：
 C1-D-D-D-I-REV-01 卡：
 `docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md`（本地复审通过）。
 C1-D-D-D-J 卡：
-`docs/tasks/C1-D-D-D-J-continuity-review-read-client.md`（待执行）。
+`docs/tasks/C1-D-D-D-J-continuity-review-read-client.md`（本地复审通过）。
+C1-D-D-D-K 卡：
+`docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md`（待执行）。
 
 当前下一步：
 
@@ -2620,7 +2622,7 @@ C1-D-D-D-J 卡：
   通过。本机 PostgreSQL 端口未监听且无 Docker / psql / pg_ctl，真实 DB 测试、
   九段 E2E 与空库迁移未独立复跑，作为环境缺口保留。下一步只做
   C1-D-D-D-J 严格只读 client，不接 UI / E2E；
-- `C1-D-D-D-J` 实现完成、待本地复审：新增 `apps/web/src/lib/continuity-review-view.ts`
+- `C1-D-D-D-J` 本地复审通过：新增 `apps/web/src/lib/continuity-review-view.ts`
   严格 parser（每层 exact-key，含 Symbol 键；task / run / issue 字段与状态、
   severity、category 全白名单；UUID、安全整数、时间戳与引用数组边界；succeeded /
   running / failed 的 passed / finishedAt / issueCount / issues 不变量）与
@@ -2629,9 +2631,10 @@ C1-D-D-D-J 卡：
   `CONTINUITY_REVIEW_NOT_FOUND` 保留）。`ApiErrorCode` / 中文文案只新增该
   404 稳定码，不加其它业务码。新增 **22** 条纯 parser + fetch 测试，不依赖
   数据库或浏览器；web 925 → **947**。两项灵敏度分别命中 issueCount 一致性
-  与 exact-key 拒绝，恢复后 22/22。本机无 PostgreSQL / Docker / psql，
-  workflow / worker 实跑受环境阻断，全仓 2577 为 2555 + 22 的推算；九段 E2E
-  与空库未独立复跑，作为环境缺口保留。下一步 C1-D-D-D-J 本地复审；
+  与 exact-key 拒绝，恢复后 22/22。Codex 恢复 PostgreSQL 后独立实跑全仓
+  **2577**、九段 E2E **261**、空库 **25 / 35 / 40 / 121**；format / lint /
+  typecheck / build / whitespace 通过，未发现阻断项。下一步只做
+  C1-D-D-D-K 只读 UI，不接轮询、动作或 E2E；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3237,9 +3240,9 @@ C1-D-D-D-J 完成后的当前收集基线：
 | --- | --- |
 | web 单测（收集） | **947**（925 → 947，新增 22 条纯 client / parser） |
 | workflow 单测（收集） | **1303**（未改 workflow） |
-| worker 单测 | **75**（未改 worker；本机 DB 缺失时部分文件无法收集） |
-| 全仓推算 | **2577**（2555 + 22；本机无 PostgreSQL，未取得全仓实跑汇总） |
-| 浏览器 E2E | **261**（本卡不新增；本机无 DB 未独立复跑） |
+| worker 单测 | **75**（未改 worker；Codex 复审实跑） |
+| 全仓实跑 | **2577**（15 / 10 / 95 / 132 / 1303 / 947 / 75） |
+| 浏览器 E2E | **261**（Codex 复审实跑） |
 | migrations / 表 / 触发器 / CHECK | **25 / 35 / 40 / 121**（无 migration） |
 
 ---
