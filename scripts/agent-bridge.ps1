@@ -8,6 +8,8 @@ param(
 
   [switch]$NoLaunch,
 
+  [switch]$Force,
+
   [string]$Commit = 'HEAD',
 
   [string]$TraeCli = 'E:\Trae CN\bin\trae-cn.cmd',
@@ -190,32 +192,43 @@ function Invoke-Trae {
   if ($State.status -eq 'trae_working') {
     $taskCommit = Find-TaskCommit $State
     if ($null -eq $taskCommit) {
-      Write-BridgeLog 'Trae 已在执行，尚未发现包含 taskId 的实现提交；等待。'
+      if (-not $Force) {
+        Write-BridgeLog 'Trae 已在执行，尚未发现包含 taskId 的实现提交；等待。'
+        return
+      }
+      Write-BridgeLog "强制重新启动 Trae：$($State.taskId)"
+      $State.status = 'ready_for_trae'
+      $State.traeCommit = $null
+      $State.reviewCommit = $null
+      Write-State $State
     } else {
+      if ($Force) {
+        throw "已发现 Trae 实现提交 $taskCommit，不能再强制重启动"
+      }
       $State.status = 'ready_for_review'
       $State.traeCommit = $taskCommit
       Write-State $State
       Write-BridgeLog "检测到 Trae 提交 $taskCommit，转为 ready_for_review。"
+      return
     }
-    return
   }
 
-  Assert-CleanForTrae -AllowStateChange:$AllowStateChange
+  $allowCurrentStateChange = $AllowStateChange -or $Force
+  Assert-CleanForTrae -AllowStateChange:$allowCurrentStateChange
   $cardPath = Assert-TaskCard $State
   if (-not (Test-Path -LiteralPath $TraeCli)) {
     throw "找不到 Trae CLI：$TraeCli"
   }
 
   $State.status = 'trae_working'
-  $prompt = @"
-执行当前任务。
-读取仓库根目录的 AGENTS.md、docs/09-project-memory.md、docs/07-master-roadmap.md、
-docs/automation/CURRENT.json 和任务卡：$($State.card)
-任务 ID：$($State.taskId)
-严格按任务卡完成实现、测试、灵敏度、全量验证与必要 E2E。
-完成后更新 CURRENT.json 为 ready_for_review，写入 traeCommit，并本地提交。
-不要推送远端。
-"@
+  # Trae CLI 通过 .cmd 转发原生参数，多行 prompt 会被拆断，必须压成单行。
+  $prompt = (
+    "执行当前任务。读取仓库根目录的 AGENTS.md、docs/09-project-memory.md、" +
+    "docs/07-master-roadmap.md、docs/automation/CURRENT.json 和任务卡 " +
+    "$($State.card)。任务 ID：$($State.taskId)。严格按任务卡完成实现、测试、" +
+    "灵敏度、全量验证与必要 E2E。完成后更新 CURRENT.json 为 ready_for_review，" +
+    "写入 traeCommit，并把源码、测试、文档和状态一起本地提交。不要推送远端。"
+  )
 
   Write-BridgeLog "启动 Trae：$($State.taskId)"
   if ($NoLaunch) {
@@ -225,7 +238,7 @@ docs/automation/CURRENT.json 和任务卡：$($State.card)
   Write-State $State
   Push-Location $RepoRoot
   try {
-    & $TraeCli chat -m agent -a $cardPath $prompt
+    & $TraeCli chat -m agent -n --maximize -a $cardPath $prompt
   } finally {
     Pop-Location
   }
@@ -348,7 +361,7 @@ switch ($Command) {
     } | Format-List
   }
   'next' { Invoke-Next }
-  'trae' { Invoke-Trae }
+  'trae' { Invoke-Trae -Force:$Force }
   'review' { Invoke-Review }
   'handoff' { Invoke-Handoff }
   'watch' {

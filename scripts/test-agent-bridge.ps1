@@ -61,8 +61,16 @@ function New-TestRepo {
 
   $fakeCodex = Join-Path $root 'fake-codex.cmd'
   Set-Content -LiteralPath $fakeCodex -Value '@exit /b 0' -Encoding ascii
-  $fakeTrae = Join-Path $root 'fake-trae.cmd'
-  Set-Content -LiteralPath $fakeTrae -Value '@exit /b 0' -Encoding ascii
+  $fakeTrae = Join-Path $root 'fake-trae.ps1'
+  $fakeTraeBody = @'
+$payload = [ordered]@{
+  arguments = @($args)
+  workingDirectory = (Get-Location).Path
+}
+$payload | ConvertTo-Json -Depth 4 | Set-Content `
+  -LiteralPath (Join-Path $PSScriptRoot 'trae-invocation.json') -Encoding utf8
+'@
+  Set-Content -LiteralPath $fakeTrae -Value $fakeTraeBody -Encoding utf8
 
   & git -C $root add .
   & git -C $root commit --quiet -m 'test fixture'
@@ -73,6 +81,7 @@ function New-TestRepo {
     State = Join-Path $root 'docs/automation/CURRENT.json'
     Codex = $fakeCodex
     Trae = $fakeTrae
+    TraeCapture = Join-Path $root 'trae-invocation.json'
   }
 }
 
@@ -114,6 +123,16 @@ try {
   Assert-Equal $state.reviewCommit $null '新卡 reviewCommit 应清空'
   Assert-Equal $state.nextTask $null 'nextTask 应已消费'
   Assert-True ($result.Output -match '复审已通过：CURRENT-001 -> NEXT-001') '日志应记录自动推进'
+  $invocation = Get-Content -LiteralPath $repo.TraeCapture -Raw -Encoding utf8 |
+    ConvertFrom-Json
+  $arguments = @($invocation.arguments)
+  $prompt = [string]$arguments[-1]
+  Assert-Equal $arguments[0] 'chat' 'Trae 命令应以 chat 开始'
+  Assert-True ($arguments -contains '-n') 'Trae 应强制新建会话'
+  Assert-True ($arguments -contains '--maximize') 'Trae 会话应最大化显示'
+  Assert-True ($prompt -notmatch '[\r\n]') 'Trae prompt 必须是单行'
+  Assert-True ($prompt -match 'C1-D-D-D-I|NEXT-001') 'Trae prompt 应包含任务 ID'
+  Assert-Equal $invocation.workingDirectory $repo.Root 'Trae 应在仓库根目录启动'
   $passed++
 
   $repo = New-TestRepo
@@ -176,6 +195,20 @@ try {
   $state = Read-TestState $repo
   Assert-Equal $result.ExitCode 0 '没有 nextTask 时应正常等待人工发卡'
   Assert-Equal $state.status 'passed' '没有 nextTask 时应保持 passed'
+  $passed++
+
+  $repo = New-TestRepo
+  $state = Read-TestState $repo
+  $state.status = 'trae_working'
+  Set-Content -LiteralPath $repo.State -Value ($state | ConvertTo-Json) -Encoding utf8
+  & git -C $repo.Root add docs/automation/CURRENT.json
+  & git -C $repo.Root commit --quiet -m 'mark trae working'
+  $result = Invoke-TestBridge $repo -Arguments @('trae', '-Force')
+  $state = Read-TestState $repo
+  Assert-Equal $result.ExitCode 0 'Force 应能恢复未启动成功的 Trae'
+  Assert-Equal $state.status 'trae_working' 'Force 后应重新进入 trae_working'
+  Assert-True ($result.Output -match '强制重新启动 Trae') 'Force 应记录重启动日志'
+  Assert-True (Test-Path -LiteralPath $repo.TraeCapture) 'Force 应真正调用 Trae CLI'
   $passed++
 
   Write-Host "agent-bridge tests passed: $passed"

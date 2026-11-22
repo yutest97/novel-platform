@@ -36,6 +36,10 @@ blocked          需要用户决策或环境处理
 `ready_for_trae`，更新 `baseCommit` 并立即启动 Trae。缺少卡、匹配不唯一或
 工作区不干净时保持 `passed`，日志记录原因，等条件恢复后自动重试。
 
+Trae 启动使用 `chat -m agent -n --maximize`，prompt 会被规范为单行后再交给
+`trae-cn.cmd`。这样可以避免 `.cmd` 原生参数转发把多行文本截断，并明确创建
+和显示新的 Agent 会话。
+
 ## 常用命令
 
 ```powershell
@@ -53,6 +57,9 @@ blocked          需要用户决策或环境处理
 
 # 兼容规则安装前已启动的 Trae：把指定实现提交登记为待复审
 .\scripts\agent-bridge.ps1 handoff -Commit <trae提交哈希>
+
+# Trae 未真正建立会话时，安全重启当前 task（必须尚无当前 task 的实现提交）
+.\scripts\agent-bridge.ps1 trae -Force
 
 # 每 120 秒检查一次；可最小化窗口长期运行
 .\scripts\agent-bridge.ps1 watch -IntervalSeconds 120
