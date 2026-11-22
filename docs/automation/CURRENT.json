@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-J",
   "card": "docs/tasks/C1-D-D-D-J-continuity-review-read-client.md",
-  "status": "trae_working",
-  "baseCommit": "cd9f3ca",
-  "traeCommit": null,
+  "status": "ready_for_review",
+  "baseCommit": "2c69a79e9452cec3a4a18dfe1a8cda49984978f2",
+  "traeCommit": "30c60ae696b2984f941ade551fe9be0d4482a591",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-22T18:27:05.8028368+08:00",
+  "updatedAt": "2026-11-22T18:52:30.010+08:00",
   "nextCard": null
 }
