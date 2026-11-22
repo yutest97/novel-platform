@@ -2691,6 +2691,7 @@ Trae 实现时本机 PostgreSQL / Docker 不可用；Codex 复审已恢复本地
 | AT-WF-791 | 请求身份：序号 | 响应序号与当前序号不同 → stale（含同候选回切）；序号与候选都相同才 fresh | 同上（18） |
 | AT-WF-792 | 页面读取与展示边界 | 只有候选详情成功后才读；切换 / 卸载 abort 旧请求；旧序号静默；404 信息态；evidence / explanation / suggestion / 引用纯文本；无处置 / 重试 / 采纳 / 写回入口；不改既有 Reviewer 布局 | `apps/web/app/works/[id]/chapters/[chapterId]/page.tsx`、`continuity-review-panel.ts` |
 | AT-WF-793 | C1-D-D-D-K 实现与验证 | 只新增 panel helper、页面只读卡、18 条纯单测与文档；web 947 → 965、全仓 2577 → 2595；workflow 1303 / worker 75 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121 不变；两项灵敏度命中并还原；静态检查与 build 通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx` |
+| AT-WF-794 | C1-D-D-D-K 本地复审通过 | `7932c85` 只新增只读 UI / helper、测试与文档；Codex 独立实跑目标 18/18、全仓 2595、九段 E2E 261、空库 25 / 35 / 40 / 121；两项灵敏度命中并还原，未发现阻断项。按用户要求 K 后暂停，不创建轮询 / E2E 下一卡 | 同上、Codex 复审记录 |
 
 回归数字：web 947 → **965**（新增 **18** 条纯展示 helper 测试），
 workflow **1303**、worker **75** 不变；全仓 2577 → **2595**。

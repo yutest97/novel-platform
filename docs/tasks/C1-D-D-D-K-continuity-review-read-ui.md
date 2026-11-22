@@ -139,3 +139,19 @@ git show --check
 本地提交，不推送。汇报真实提交号、HEAD、工作区、页面路径、helper 契约、
 请求隔离、四态文案、12+ 测试、两项灵敏度、全仓 / E2E / 空库、静态检查、
 build 与未做项。
+
+## Codex 复审结果
+
+- 2026-11-22：**本地复审通过**。
+- 实现提交 `7932c85` 只新增 panel helper、测试、章节页只读卡和文档；
+  `5355fb5` 仅登记真实 traeCommit。
+- 页面只在候选详情成功后读取；AbortController、单调序号和 candidate id
+  三重防止旧响应覆盖。四态、404 信息态、纯文本 issues / refs 与无动作入口
+  均符合卡面。
+- Codex 独立实跑：目标 18/18、全仓 **2595**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**；format / lint / typecheck / build / whitespace
+  全部通过。
+- 两项灵敏度：request identity 恒 fresh 时 2 条失败；移除 not_found 分支
+  时 1 条失败；恢复后 18/18。
+- 按用户要求，K 验收后暂停：不创建或派发 C1-D-D-D-L；后续轮询、
+  可见性刷新与 browser E2E 保持未开始。

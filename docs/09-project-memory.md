@@ -105,9 +105,9 @@
   （web 925 / 全仓 2555 / 补 PROVIDER_ERROR + LEASE_EXHAUSTED）
   C1-D-D-D-J Continuity review 严格只读 client 本地复审通过
   （web 947 / 全仓 2577 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-D-K Continuity review 只读 UI Trae 实现完成、待本地复审
+  C1-D-D-D-K Continuity review 只读 UI 本地复审通过
   （web 965 / 全仓 2595 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-K 本地复审；通过后再建轮询 / E2E 卡
+  当前阶段暂停：不创建或派发 C1-D-D-D-L 轮询 / E2E 卡
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1529,8 +1529,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-I | Continuity review 只读 API | 首次复审不通过：主链 / 404 / latest / 安全 DTO 成立，但漏 `PROVIDER_ERROR` 与 `LEASE_EXHAUSTED`，failed 错误返回 `errorCode=null` |
 | C1-D-D-D-I-REV-01 | Continuity review 稳定错误码白名单 | 本地复审通过：生产来源与正反例成立，未知值仍 null；两项灵敏度命中，web 925 / 全仓 2555；数据库 / E2E 环境缺口保留 |
 | C1-D-D-D-J | Continuity review 只读 client | 本地复审通过：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条测试，全仓 2577 / E2E 261 / 空库 25 / 35 / 40 / 121 |
-| C1-D-D-D-K | Continuity review 只读 UI | Trae 实现完成、待本地复审：章节候选详情只读卡展示 task / run / issues 与四态；候选详情加载后才读，abort + 单调序号隔离；18 条纯单测，web 965 / 全仓 2595；不含轮询、动作、写回或 E2E |
-| C1-D-D-D-L（待建卡） | Continuity review 轮询与 E2E | 在 K 卡上补可见性 / 显式刷新与 browser E2E；不含问题处置、采纳或写回 |
+| C1-D-D-D-K | Continuity review 只读 UI | 本地复审通过：章节候选详情只读卡展示 task / run / issues 与四态；abort + 单调序号隔离；18 条测试，全仓 2595 / E2E 261 / 空库 25 / 35 / 40 / 121 |
+| C1-D-D-D-L | Continuity review 轮询与 E2E | **暂停，未建卡**：后续再补可见性 / 显式刷新与 browser E2E；不含问题处置、采纳或写回 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1849,7 +1849,7 @@ C1-D-D-D-I-REV-01 卡：
 C1-D-D-D-J 卡：
 `docs/tasks/C1-D-D-D-J-continuity-review-read-client.md`（本地复审通过）。
 C1-D-D-D-K 卡：
-`docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md`（待执行）。
+`docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md`（本地复审通过）。
 
 当前下一步：
 
@@ -2638,6 +2638,13 @@ C1-D-D-D-K 卡：
   **2577**、九段 E2E **261**、空库 **25 / 35 / 40 / 121**；format / lint /
   typecheck / build / whitespace 通过，未发现阻断项。下一步只做
   C1-D-D-D-K 只读 UI，不接轮询、动作或 E2E；
+- `C1-D-D-D-K` 本地复审通过：章节候选详情新增只读 Continuity review 卡；
+  只有候选详情成功后才读取，AbortController + 单调序号 + candidate id
+  三重隔离旧响应；idle / loading / ready / not_found / error 与
+  task / run / issues、引用、稳定码均按纯文本展示。18 条目标测试、全仓
+  **2595**、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 / build
+  全部独立通过；两项灵敏度命中并还原。按用户要求 K 后暂停，C1-D-D-D-L
+  轮询与 browser E2E 未建卡、未开始；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3610,10 +3617,11 @@ C1-D-D-D-K 完成后的当前收集基线：
      deferred constraint trigger 校验 succeeded+passed=false run 的实际行数
      等于 `issue_count`，不得出现声明 1 条却保存 3 条或声明 2 条只保存 1 条。
      REV-01 已修复并独立复审 28/28 通过，风险关闭。~~
-109. （已部分处理，C1-D-D-D-K）Continuity review 只读 client 已接入章节候选详情：
+109. （C1-D-D-D-K 已通过，后续暂停）Continuity review 只读 client 已接入章节候选详情：
      展示 task / run / issues 与四态，候选切换 / 卸载用 abort + 单调序号隔离；
      但仍没有自动轮询、`visibilitychange` / `focus` 刷新或 browser E2E，
-     运行中状态需要作者手动「重新读取」才会更新。
+     运行中状态需要作者手动「重新读取」才会更新。按用户要求，这些后续项
+     不在 K 后继续，C1-D-D-D-L 尚未建卡。
 110. Continuity review 卡只展示候选**最近一次** task / run：重复审阅会覆盖
      旧结论，当前没有审阅历史视图；问题证据是正文原句，沿用只读接口的
      作者隔离（管理员 403），将来开放编辑 / 读者角色时需重新评估暴露边界。

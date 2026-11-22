@@ -6796,7 +6796,7 @@ scene / foreshadowing / question`。
   **25 / 35 / 40 / 121**；两项灵敏度均命中并还原。下一步只做
   C1-D-D-D-K 只读 UI：展示 task / run / issues 与四态，不做轮询、动作、
   写回或 browser E2E。
-- **C1-D-D-D-K 实现（待本地复审）**：章节工作台候选详情新增
+- **C1-D-D-D-K 实现（本地复审通过）**：章节工作台候选详情新增
   `continuity-review-panel.ts` 纯展示 helper 与只读「连续性审阅」卡，
   只消费 C1-D-D-D-J 的 `fetchContinuityReview` / `ContinuityReviewView`，
   不改后端、parser、fetch 契约或既有 Reviewer / 候选 / 事实 / 版本行为。
@@ -6826,3 +6826,9 @@ scene / foreshadowing / question`。
     判定）；web 947 → **965**，全仓 2577 → **2595**；workflow 1303 /
     worker 75 不变。灵敏度：`isStaleContinuityReviewRequest` 恒 false
     命中 2 条 stale 用例；移除 `not_found` 分支命中 1 条四态用例，均已还原。
+- **C1-D-D-D-K 本地复审通过**：`7932c85` 的只读页、helper、18 条测试和
+  文档范围符合卡面；AbortController + 单调序号 + candidate id 三重隔离成立，
+  四态、404 信息态、纯文本 issues / refs 与无动作入口均成立。Codex 独立
+  实跑目标 18/18、全仓 **2595**、九段 E2E **261**、空库
+  **25 / 35 / 40 / 121**；两项灵敏度命中并还原。按用户要求 K 后暂停，
+  C1-D-D-D-L 的轮询、可见性刷新与 browser E2E 未建卡、未开始。
