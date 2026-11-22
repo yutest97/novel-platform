@@ -567,6 +567,56 @@ describe('任务与 run 视图', () => {
     expect(review.run?.finishedAt).not.toBeNull();
   });
 
+  it('4a. failed + PROVIDER_ERROR → task / run 都原样返回通用 Provider 稳定码', async () => {
+    const fixture = await seedCandidate();
+    await seedTask(fixture, {
+      status: 'failed',
+      currentStep: 'execute_continuity_review',
+      errorCode: 'PROVIDER_ERROR',
+    });
+    await seedRun(fixture, { status: 'failed', errorCode: 'PROVIDER_ERROR' });
+
+    const result = await fetchContinuity(fixture);
+    const review = reviewOf(result);
+
+    expect(review.task).toEqual({
+      status: 'failed',
+      currentStep: 'execute_continuity_review',
+      errorCode: 'PROVIDER_ERROR',
+    });
+    expect(review.run).toMatchObject({
+      status: 'failed',
+      passed: null,
+      errorCode: 'PROVIDER_ERROR',
+      issues: [],
+    });
+    // 白名单命中时必须原样回显，不能被收敛成 null
+    expect(result.text).toContain('PROVIDER_ERROR');
+  });
+
+  it('4b. task LEASE_EXHAUSTED / run LEASE_EXPIRED → 两个稳定租约码都原样返回', async () => {
+    const fixture = await seedCandidate();
+    await seedTask(fixture, {
+      status: 'failed',
+      currentStep: 'execute_continuity_review',
+      errorCode: 'LEASE_EXHAUSTED',
+    });
+    await seedRun(fixture, { status: 'failed', errorCode: 'LEASE_EXPIRED' });
+
+    const result = await fetchContinuity(fixture);
+    const review = reviewOf(result);
+
+    expect(review.task.errorCode).toBe('LEASE_EXHAUSTED');
+    expect(review.run).toMatchObject({
+      status: 'failed',
+      passed: null,
+      errorCode: 'LEASE_EXPIRED',
+      issues: [],
+    });
+    expect(result.text).toContain('LEASE_EXHAUSTED');
+    expect(result.text).toContain('LEASE_EXPIRED');
+  });
+
   it('5. running run → passed=null、finishedAt=null、issues=[]', async () => {
     const fixture = await seedCandidate();
     await seedTask(fixture, { status: 'processing', currentStep: null });

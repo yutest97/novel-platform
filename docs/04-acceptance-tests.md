@@ -2606,3 +2606,21 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
 > REV-01 卡：
 > `docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md`
 > 只修稳定错误码白名单；新增验收编号从 `AT-WF-760` 开始。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-760 | failed + PROVIDER_ERROR | task 与 run 均为 `failed` 时都原样返回 `PROVIDER_ERROR`，不得收敛为 `null`；响应正文可包含该稳定码 | `apps/web/test/continuity-review-api.test.ts`（4a） |
+| AT-WF-761 | 任务 / run 租约码 | task `failed + LEASE_EXHAUSTED` 原样返回；run `failed + LEASE_EXPIRED` 原样返回；两个稳定码都不被白名单过滤 | 同上（4b） |
+| AT-WF-762 | 未知内部码仍收敛 | 不在白名单的历史 / 内部 errorCode 继续返回 `null`，响应正文不含原值 | 同上（7） |
+| AT-WF-763 | 既有 DTO / 隔离回归 | queued / succeeded / failed(MODEL_TIMEOUT) / running、latest、404 隔离、权限、脱敏、零写入与旧接口回归全部保留 | 同上（1–16） |
+
+回归数字：web 923 → **925**（新增 **2** 条真实 PostgreSQL + route handler），
+全仓 2553 → **2555**（15 / 10 / 95 / 132 / 1303 / 925 / 75）；workflow
+**1303**、worker **75** 不变；九段 E2E **261**、空库 **25 / 35 / 40 / 121**
+不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 从白名单删除 `PROVIDER_ERROR` → `failed + PROVIDER_ERROR` 用例得到
+   `errorCode=null`，失败；
+2. 从白名单删除 `LEASE_EXHAUSTED` → task 租约码用例得到 `null`，失败。

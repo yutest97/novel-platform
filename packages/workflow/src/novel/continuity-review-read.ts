@@ -96,8 +96,9 @@ export interface GetNovelChapterCandidateContinuityReviewInput {
 /**
  * 允许回显的稳定错误码白名单。
  *
- * 任务侧的 Worker 预检 / Kernel 与 run 侧的生命周期都可能落库错误码；不在表内
- * 的历史 / 内部值一律收敛为 null，避免把内部细节当成契约。
+ * 覆盖执行层（Provider / Agent）、任务队列（租约回收）与生命周期（run 租约）
+ * 实际会落库的安全稳定码；不在表内的历史 / 内部值一律收敛为 null，避免把
+ * 内部细节当成契约。
  */
 const STABLE_CONTINUITY_REVIEW_ERROR_CODES = new Set([
   'MODEL_NOT_CONFIGURED',
@@ -116,6 +117,10 @@ const STABLE_CONTINUITY_REVIEW_ERROR_CODES = new Set([
   'WORKFLOW_NOT_REGISTERED',
   'WORKFLOW_STEP_FAILED',
   'WORKFLOW_INTERNAL_ERROR',
+  // continuity-review-execution 把非专用 MODEL_* 的 Provider 错误落为稳定通用码
+  'PROVIDER_ERROR',
+  // queue 的租约回收：重试次数用尽 / 租约过期
+  'LEASE_EXHAUSTED',
   'LEASE_EXPIRED',
   'NOVEL_RUN_LEASE_LOST',
 ]);

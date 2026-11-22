@@ -101,7 +101,9 @@
   （worker 75 / 全量 2537 / 九段 E2E 261 / 专用临时库队列隔离）
   C1-D-D-D-I Continuity review 只读 API 首次复审不通过
   （web 923 / 全仓 2553 / 无 migration）
-  下一步 C1-D-D-D-I-REV-01 稳定错误码白名单
+  C1-D-D-D-I-REV-01 稳定错误码白名单实现完成、待本地复审
+  （web 925 / 全仓 2555 / 补 PROVIDER_ERROR + LEASE_EXHAUSTED）
+  下一步 C1-D-D-D-I-REV-01 本地复审
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1521,7 +1523,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-H | Continuity review Worker runtime | 首次复审不通过：产品定向通过，但新增 DB 测试受其它测试遗留 queued task 干扰，worker 全量不稳定 |
 | C1-D-D-D-H-REV-01 | Worker runtime 测试隔离 | 本地复审通过：专用临时库 + 全部 migration + 队列隔离；连续三轮 worker 75/75、连续两轮全仓 2537、E2E 261；两项灵敏度命中 |
 | C1-D-D-D-I | Continuity review 只读 API | 首次复审不通过：主链 / 404 / latest / 安全 DTO 成立，但漏 `PROVIDER_ERROR` 与 `LEASE_EXHAUSTED`，failed 错误返回 `errorCode=null` |
-| C1-D-D-D-I-REV-01 | Continuity review 稳定错误码白名单 | 待 Trae 修复：只补两个稳定码与真实 PostgreSQL 正反例，不改执行 / 队列 / DTO |
+| C1-D-D-D-I-REV-01 | Continuity review 稳定错误码白名单 | 实现完成、待复审：补 `PROVIDER_ERROR` / `LEASE_EXHAUSTED`，保留 `LEASE_EXPIRED`；未知内部值仍 null；2 条正反例，web 925 / 全仓 2555 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1836,7 +1838,7 @@ C1-D-D-D-H-REV-01 卡：
 C1-D-D-D-I 卡：
 `docs/tasks/C1-D-D-D-I-continuity-review-read-api.md`（首次复审不通过）。
 C1-D-D-D-I-REV-01 卡：
-`docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md`（待执行）。
+`docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2598,6 +2600,16 @@ C1-D-D-D-I-REV-01 卡：
   REV-01 只补两个安全码与对应真实 PostgreSQL 正反例；未知内部值继续收敛为
   `null`。本机 PostgreSQL 被回收且无 Docker / psql / WSL，数据库测试与 E2E 本轮
   未独立复跑，不能把环境缺失当成通过证据。下一步 C1-D-D-D-I-REV-01；
+- `C1-D-D-D-I-REV-01` 实现完成、待本地复审：只改只读 DTO 白名单与测试 / 文档。
+  白名单补齐执行层通用码 `PROVIDER_ERROR` 与队列租约重试用尽码
+  `LEASE_EXHAUSTED`，保留既有 `LEASE_EXPIRED`；task / run 继续共用同一白名单，
+  未知 / 内部值仍收敛为 `null`。新增 2 条真实 PostgreSQL + route handler 正反例：
+  `failed + PROVIDER_ERROR` 的 task / run 都原样返回；task `LEASE_EXHAUSTED` +
+  run `LEASE_EXPIRED` 都原样返回。web 923 → **925**、全仓 2553 → **2555**
+  （15 / 10 / 95 / 132 / 1303 / 925 / 75）；workflow 1303、worker 75 不变；
+  九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 / build 全 0。两项
+  灵敏度分别命中从白名单移除 `PROVIDER_ERROR` / `LEASE_EXHAUSTED`。下一步
+  C1-D-D-D-I-REV-01 本地复审；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
