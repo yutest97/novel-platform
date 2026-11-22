@@ -165,7 +165,16 @@ $($State.baseCommit) 到 Trae 实现提交 $taskCommit 的真实提交、测试�
   $State.status = 'codex_reviewing'
   $State.reviewCommit = $taskCommit
   Write-State $State
-  & $CodexCli exec -C $RepoRoot -s workspace-write -a never $prompt
+  & $CodexCli exec -C $RepoRoot --approve-for-me $prompt
+  $reviewExit = $LASTEXITCODE
+  if ($reviewExit -ne 0) {
+    $State = Read-State
+    if ($State.status -eq 'codex_reviewing') {
+      $State.status = 'ready_for_review'
+      Write-State $State
+    }
+    throw "Codex 复审启动失败，exit=$reviewExit"
+  }
 }
 
 function Invoke-Handoff {
