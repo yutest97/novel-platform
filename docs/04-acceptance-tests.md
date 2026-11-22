@@ -2589,6 +2589,7 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
 | AT-WF-756 | 零写入 | 连续两次 GET 响应一致；task / run / issue / candidate / chapter 快照不变；audit / llm / context 不新增 | 同上（14） |
 | AT-WF-757 | 旧请求隔离 | 任务快照指向其它候选时不串数据；run 只按当前 candidate 读取 | 同上（15） |
 | AT-WF-758 | 既有只读接口回归 | Candidate 详情仍 200；Reviewer 只读仍按 `REVIEW_NOT_FOUND` 返回 | 同上（16） |
+| AT-WF-759 | C1-D-D-D-I 首次本地复审不通过 | 主链实现、构建与声明测试数成立；但稳定错误码白名单遗漏执行层会落库的 `PROVIDER_ERROR` 和队列会落库的 `LEASE_EXHAUSTED`。无数据库假事务探针以合法 failed task / run 输入返回两个 `errorCode: null`，违反 failed 返回稳定码契约。发 REV-01：只补白名单与真实 PostgreSQL 正反例，不改执行 / 队列 / DTO 形状 | `packages/workflow/src/novel/continuity-review-read.ts`、`apps/web/test/continuity-review-api.test.ts`、Codex 复审探针 |
 
 回归数字：web 907 → **923**（新增 **16** 条 route handler + 真实 PostgreSQL），
 全仓 2537 → **2553**（15 / 10 / 95 / 132 / 1303 / 923 / 75）；workflow
@@ -2601,3 +2602,7 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
    200 而不是 404，失败；
 2. 把 task / run 的 latest 选择改成 `ASC` → 同候选多条记录用例选中旧记录，
    失败。
+
+> REV-01 卡：
+> `docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md`
+> 只修稳定错误码白名单；新增验收编号从 `AT-WF-760` 开始。

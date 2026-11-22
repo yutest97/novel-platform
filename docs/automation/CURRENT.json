@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-I",
-  "card": "docs/tasks/C1-D-D-D-I-continuity-review-read-api.md",
-  "status": "ready_for_review",
-  "baseCommit": "627f8d4",
-  "traeCommit": "210d15951978bde5b591056cc14403f54d7f6f35",
-  "reviewCommit": null,
-  "attempt": 1,
+  "taskId": "C1-D-D-D-I-REV-01",
+  "card": "docs/tasks/C1-D-D-D-I-REV-01-stable-error-code-allowlist.md",
+  "status": "ready_for_trae",
+  "baseCommit": "210d15951978bde5b591056cc14403f54d7f6f35",
+  "traeCommit": null,
+  "reviewCommit": "210d15951978bde5b591056cc14403f54d7f6f35",
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-22T15:54:42.1141536+08:00",
+  "updatedAt": "2026-11-22T16:05:39.2450901+08:00",
   "nextCard": null
 }

@@ -6712,7 +6712,7 @@ scene / foreshadowing / question`。
   连续两轮全仓 2537、九段 E2E 261、空库 25 / 35 / 40 / 121；
   关闭队列隔离或 afterEach 清理均能稳定触发失败，恢复后定向 3/3。
   一次与本提交无关的既有 `novel-plot-runtime` 偶发失败记录为基线风险。
-- **C1-D-D-D-I 实现（待本地复审）**：新增内部只读
+- **C1-D-D-D-I 实现（首次复审不通过，REV-01 待执行）**：新增内部只读
   `getNovelChapterCandidateContinuityReviewForAuthor` 与
   `GET /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`。
   候选必须同时属于当前 Work + Chapter 且 Work 属于当前 author；任务按
@@ -6725,6 +6725,11 @@ scene / foreshadowing / question`。
   和 ordinal 升序 issues；不返回正文、prompt、digest、snapshot、requestId、
   租约、attemptToken、provider / model。只读零副作用，不触发任务 / Provider，
   无 migration。
+- **C1-D-D-D-I 首次本地复审不通过（REV-01）**：只读白名单遗漏执行层稳定码
+  `PROVIDER_ERROR` 与队列稳定码 `LEASE_EXHAUSTED`，导致合法 failed task / run
+  对外显示 `errorCode=null`。API 形状、author / chapter / candidate 隔离、
+  latest 选择、issue 映射与零写入主链不变；REV-01 只补这两个安全码和真实
+  PostgreSQL 正反例，未知内部值继续收敛为 `null`。
 
 - **C1-D-D-D-H 实现（REV-01 后本地复审通过）**：`createWorkerRuntime` 在
   generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,
