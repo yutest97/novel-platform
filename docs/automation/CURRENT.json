@@ -1,11 +1,11 @@
 {
   "taskId": "C1-D-D-D-H-REV-01",
   "card": "docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "ab011c7",
-  "traeCommit": null,
+  "traeCommit": "fdcd589c64c7b42c9af679b25f6d80ee5115798f",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-20T17:41:36.1877776+08:00"
+  "updatedAt": "2026-11-22T12:42:26.2263877+08:00"
 }
