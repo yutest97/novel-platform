@@ -1,11 +1,12 @@
 {
-  "taskId": "C1-D-D-D-H-REV-01",
-  "card": "docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md",
-  "status": "passed",
-  "baseCommit": "ab011c7",
-  "traeCommit": "fdcd589c64c7b42c9af679b25f6d80ee5115798f",
+  "taskId": "C1-D-D-D-I",
+  "card": "docs/tasks/C1-D-D-D-I-continuity-review-read-api.md",
+  "status": "ready_for_review",
+  "baseCommit": "627f8d4",
+  "traeCommit": "210d15951978bde5b591056cc14403f54d7f6f35",
   "reviewCommit": null,
-  "attempt": 2,
-  "nextTask": "C1-D-D-D-I",
-  "updatedAt": "2026-11-22T14:11:47.3675496+08:00"
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-22T15:54:42.1141536+08:00",
+  "nextCard": null
 }
