@@ -8,7 +8,11 @@ param(
 
   [switch]$NoLaunch,
 
-  [string]$Commit = 'HEAD'
+  [string]$Commit = 'HEAD',
+
+  [string]$TraeCli = 'E:\Trae CN\bin\trae-cn.cmd',
+
+  [string]$CodexCli = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,8 +20,9 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $StatePath = Join-Path $RepoRoot 'docs/automation/CURRENT.json'
 $LogDir = Join-Path $RepoRoot '.tmp/agent-bridge'
-$TraeCli = 'E:\Trae CN\bin\trae-cn.cmd'
-$CodexCli = (Get-Command codex -ErrorAction Stop).Source
+if ([string]::IsNullOrWhiteSpace($CodexCli)) {
+  $CodexCli = (Get-Command codex -ErrorAction Stop).Source
+}
 
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 
@@ -64,8 +69,15 @@ function Find-TaskCommit {
 }
 
 function Assert-CleanForTrae {
+  param([switch]$AllowStateChange)
+
   $status = @(& git -C $RepoRoot status --short)
   $unexpected = $status | Where-Object { $_ -notmatch '^\?\? \.tmp/' }
+  if ($AllowStateChange) {
+    $unexpected = $unexpected | Where-Object {
+      $_ -ne ' M docs/automation/CURRENT.json'
+    }
+  }
   if ($unexpected.Count -gt 0) {
     throw "Trae 启动前工作区不干净：`n$($unexpected -join [Environment]::NewLine)"
   }
@@ -80,7 +92,97 @@ function Assert-TaskCard {
   return $cardPath
 }
 
+function Resolve-NextTaskCard {
+  param([object]$State)
+
+  $nextTask = [string]$State.nextTask
+  if ([string]::IsNullOrWhiteSpace($nextTask)) {
+    return $null
+  }
+  if ($nextTask -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+    throw "nextTask 含非法字符：$nextTask"
+  }
+
+  $tasksRoot = [IO.Path]::GetFullPath((Join-Path $RepoRoot 'docs/tasks'))
+  $requestedCard = if ($State.PSObject.Properties.Name -contains 'nextCard') {
+    [string]$State.nextCard
+  } else {
+    ''
+  }
+
+  if (-not [string]::IsNullOrWhiteSpace($requestedCard)) {
+    $cardPath = [IO.Path]::GetFullPath((Join-Path $RepoRoot $requestedCard))
+  } else {
+    $matches = @(
+      Get-ChildItem -LiteralPath $tasksRoot -Filter "$nextTask-*.md" -File
+    )
+    if ($matches.Count -ne 1) {
+      throw "nextTask $nextTask 必须唯一匹配一张任务卡，实际匹配 $($matches.Count) 张"
+    }
+    $cardPath = [IO.Path]::GetFullPath($matches[0].FullName)
+  }
+
+  $relative = [IO.Path]::GetRelativePath($tasksRoot, $cardPath)
+  if (
+    [IO.Path]::IsPathRooted($relative) -or
+    $relative -eq '..' -or
+    $relative.StartsWith("..$([IO.Path]::DirectorySeparatorChar)") -or
+    $relative.StartsWith("../")
+  ) {
+    throw "下一张任务卡必须位于 docs/tasks：$requestedCard"
+  }
+  if (-not (Test-Path -LiteralPath $cardPath -PathType Leaf)) {
+    throw "下一张任务卡不存在：$cardPath"
+  }
+
+  $fileName = [IO.Path]::GetFileName($cardPath)
+  if (-not $fileName.StartsWith("$nextTask-", [StringComparison]::Ordinal)) {
+    throw "任务卡文件名与 nextTask 不匹配：$fileName"
+  }
+
+  return "docs/tasks/$($relative.Replace('\', '/'))"
+}
+
+function Invoke-PromoteNext {
+  $State = Read-State
+  if ($State.status -ne 'passed') {
+    throw "当前状态 $($State.status) 不能推进下一张任务卡"
+  }
+
+  $nextTask = [string]$State.nextTask
+  if ([string]::IsNullOrWhiteSpace($nextTask)) {
+    Write-BridgeLog '当前卡已通过，但没有 nextTask；等待人工发卡。'
+    return $false
+  }
+
+  $nextCard = Resolve-NextTaskCard $State
+  Assert-CleanForTrae
+  $head = Get-Head
+
+  Write-BridgeLog "复审已通过：$($State.taskId) -> $nextTask / $nextCard @ $head"
+  if ($NoLaunch) {
+    Write-Host "Promote next task:`n$nextTask -> $nextCard (base $head)"
+    return $false
+  }
+
+  $previousTask = [string]$State.taskId
+  $State.taskId = $nextTask
+  $State.card = $nextCard
+  $State.status = 'ready_for_trae'
+  $State.baseCommit = $head
+  $State.traeCommit = $null
+  $State.reviewCommit = $null
+  $State.attempt = 1
+  $State.nextTask = $null
+  $State | Add-Member -NotePropertyName nextCard -NotePropertyValue $null -Force
+  Write-State $State
+  Write-BridgeLog "已推进下一张任务卡：$previousTask -> $nextTask / $nextCard"
+  return $true
+}
+
 function Invoke-Trae {
+  param([switch]$AllowStateChange)
+
   $State = Read-State
   if ($State.status -notin @('ready_for_trae', 'trae_working')) {
     throw "当前状态 $($State.status) 不能启动 Trae"
@@ -98,7 +200,7 @@ function Invoke-Trae {
     return
   }
 
-  Assert-CleanForTrae
+  Assert-CleanForTrae -AllowStateChange:$AllowStateChange
   $cardPath = Assert-TaskCard $State
   if (-not (Test-Path -LiteralPath $TraeCli)) {
     throw "找不到 Trae CLI：$TraeCli"
@@ -150,8 +252,9 @@ $($State.baseCommit) 到 Trae 实现提交 $taskCommit 的真实提交、测试�
 1. 独立检查代码、测试、灵敏度、工作区和声明数字；
 2. 通过时更新 docs 状态、提交复审记录，并创建下一张足够小的任务卡；
 3. 不通过时创建 REV 修复卡，指出可复现问题和必须补的测试；
-4. 更新 CURRENT.json：通过写 passed 和 nextTask；失败写 changes_requested
-   和新的 fix card，状态回到 ready_for_trae；
+4. 更新 CURRENT.json：通过写 passed、nextTask 与 nextCard，并保留
+   reviewCommit 为本次复审的 Trae 实现提交；失败写 changes_requested 和新的
+   fix card，状态回到 ready_for_trae；
 5. 本地提交，不推送远端；
 6. 若需要产品决策、危险操作、推送或合并，状态写 blocked 并停止。
 "@
@@ -215,7 +318,9 @@ function Invoke-Next {
       Write-BridgeLog 'Codex 正在复审或上次异常退出；请检查后人工恢复状态。'
     }
     'passed' {
-      Write-BridgeLog "当前卡已通过。nextTask=$($State.nextTask)"
+      if (Invoke-PromoteNext) {
+        Invoke-Trae -AllowStateChange
+      }
     }
     'changes_requested' {
       Write-BridgeLog "当前卡未通过，修复卡=$($State.card)"
@@ -236,8 +341,10 @@ switch ($Command) {
       card = $State.card
       baseCommit = $State.baseCommit
       traeCommit = $State.traeCommit
+      reviewCommit = $State.reviewCommit
       currentHead = Get-Head
       nextTask = $State.nextTask
+      nextCard = $State.nextCard
     } | Format-List
   }
   'next' { Invoke-Next }

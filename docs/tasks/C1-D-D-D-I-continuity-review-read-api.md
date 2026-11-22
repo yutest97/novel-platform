@@ -10,7 +10,7 @@
 6. 读取 `packages/workflow/src/novel/continuity-review-lifecycle.ts`
 7. 读取章节 Reviewer 的只读服务 / route / 测试，复用其作者隔离和错误响应模式
 
-代码基线：`180884b`（复审文档提交只更新记忆与任务卡，不改产品代码）。
+代码基线：`627f8d4`（复审通过提交；产品代码仍与 `180884b` 相同）。
 执行方：Trae。工作区除 `.tmp/` 外必须干净；未得到用户明确要求，不推送远端。
 完成后把 `docs/automation/CURRENT.json` 的 `taskId` / `card` 切到本卡，
 状态写 `ready_for_review`，`baseCommit` 写实际代码基线，`traeCommit` 写真实

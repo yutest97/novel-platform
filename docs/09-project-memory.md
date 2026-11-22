@@ -101,6 +101,10 @@
   （worker 75 / 全量 2537 / 九段 E2E 261 / 专用临时库队列隔离）
   下一步 C1-D-D-D-I Continuity review 只读 API
   事实写回与高级审阅门禁后移
+- Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
+  `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
+  `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
+  `passed` 并在后续轮询重试。
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
 “ahead / clean”等会随提交立即失效的信息。

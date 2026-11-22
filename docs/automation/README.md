@@ -31,6 +31,11 @@ changes_requested 当前卡失败，等待修复卡
 blocked          需要用户决策或环境处理
 ```
 
+`passed` 不是终点：下一轮 `next` / `watch` 会读取 `nextTask`（以及可选的
+`nextCard`），确认下一张卡唯一存在、工作区除 `.tmp/` 外干净后，原子切换为
+`ready_for_trae`，更新 `baseCommit` 并立即启动 Trae。缺少卡、匹配不唯一或
+工作区不干净时保持 `passed`，日志记录原因，等条件恢复后自动重试。
+
 ## 常用命令
 
 ```powershell
@@ -55,6 +60,10 @@ blocked          需要用户决策或环境处理
 
 `trae_working` 状态下，脚本只在 `baseCommit..HEAD` 中找到包含当前 `taskId`
 的提交后才启动 Codex 复审；其它新提交不会触发。
+
+Codex 复审通过时应同时写入 `nextTask` 和 `nextCard`。为兼容旧状态，
+`nextCard` 缺失时会按 `docs/tasks/<nextTask>-*.md` 唯一匹配；若匹配到多张，
+脚本拒绝猜测。
 
 ## 人工门禁
 
