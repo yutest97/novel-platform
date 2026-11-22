@@ -97,9 +97,9 @@
   （workflow 1295 / 全量 2521 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-H Continuity review Worker runtime 首次复审不通过
   （workflow 1303 / 全量 2537 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  C1-D-D-D-H-REV-01 Worker runtime 测试隔离实现完成、待本地复审
-  （worker 75 / 全量 2537 / 专用临时库队列隔离）
-  下一步 C1-D-D-D-H-REV-01 本地复审
+  C1-D-D-D-H-REV-01 Worker runtime 测试隔离本地复审通过
+  （worker 75 / 全量 2537 / 九段 E2E 261 / 专用临时库队列隔离）
+  下一步 C1-D-D-D-I Continuity review 只读 API
   事实写回与高级审阅门禁后移
 
 当前本地提交状态一律以 `git status --short --branch` 为准，不在本文硬编码
@@ -1513,7 +1513,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-F | Provider 调用采集器与 llm_call_logs | 本地复审通过：Provider 包装、0/1 条日志、completion takeover 计量；collector 16、workflow 1279 / 全仓 2505 |
 | C1-D-D-D-G | Continuity review WorkflowDefinition | 本地复审通过：单步骤 workflow + 入口 / 执行后 fence + 四态映射；Definition + Kernel 27、workflow 1295 / 全仓 2521 |
 | C1-D-D-D-H | Continuity review Worker runtime | 首次复审不通过：产品定向通过，但新增 DB 测试受其它测试遗留 queued task 干扰，worker 全量不稳定 |
-| C1-D-D-D-H-REV-01 | Worker runtime 测试隔离 | 实现完成、待复审：专用临时库 + 全部 migration + 队列隔离；先注入无关 chapter.draft 再清空，afterEach 只清本套件任务并断言无残留；连续三轮 worker 75/75 |
+| C1-D-D-D-H-REV-01 | Worker runtime 测试隔离 | 本地复审通过：专用临时库 + 全部 migration + 队列隔离；连续三轮 worker 75/75、连续两轮全仓 2537、E2E 261；两项灵敏度命中 |
+| C1-D-D-D-I | Continuity review 只读 API | 待执行：读取候选最近 task / run / issues，统一作者隔离与安全 DTO；不触发、不重试、不写回 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1824,7 +1825,9 @@ C1-D-D-D-G 卡：
 C1-D-D-D-H 卡：
 `docs/tasks/C1-D-D-D-H-continuity-review-worker-runtime.md`（首次复审不通过）。
 C1-D-D-D-H-REV-01 卡：
-`docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md`（实现完成、待本地复审）。
+`docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md`（本地复审通过）。
+C1-D-D-D-I 卡：
+`docs/tasks/C1-D-D-D-I-continuity-review-read-api.md`（待执行）。
 
 当前下一步：
 
@@ -2546,7 +2549,7 @@ C1-D-D-D-H-REV-01 卡：
   用例领取到另一个测试遗留的 `chapter.draft` queued task，目标任务仍
   queued、无目标 errorCode；第二次 worker 全量 75/75，证明测试依赖全局
   队列和执行顺序。下一步只做 C1-D-D-D-H-REV-01 测试隔离；
-- `C1-D-D-D-H-REV-01` 实现完成、待本地复审：`continuity-runtime-db`
+- `C1-D-D-D-H-REV-01` 本地复审通过：`continuity-runtime-db`
   改为专用临时数据库（空库部署全部 migration，afterAll
   `DROP DATABASE ... WITH (FORCE)`）；队列级清理前用
   `current_database()` 校验库名，suite setup 先注入无关
@@ -2556,7 +2559,11 @@ C1-D-D-D-H-REV-01 卡：
   succeeded。只改测试，不改 Worker / workflow / Provider / mock /
   runtime，无 migration。连续三轮 worker **75/75**、全仓 **2537**；
   在共享测试库预置 `chapter.draft` 时三轮仍 75/75。两项灵敏度分别命中
-  隔离缺失与 afterEach 缺失。下一步 C1-D-D-D-H-REV-01 本地复审；
+  隔离缺失与 afterEach 缺失。Codex 独立复跑连续三轮 worker 75/75、
+  连续两轮全仓 2537、九段 E2E 261 与空库 25 / 35 / 40 / 121；
+  一次与本提交无关的既有 `novel-plot-runtime` 偶发失败，定向复跑与后续
+  连续全量均通过，保留为基线风险。下一步只做 C1-D-D-D-I continuity
+  review 只读 API，不接 UI、不触发重试 / 写回；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式

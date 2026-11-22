@@ -6700,7 +6700,7 @@ scene / foreshadowing / question`。
 - 发 `C1-D-D-D-H-REV-01`：只修新增 runtime DB 测试的隔离，使测试套件
   拥有确定性的可领取任务集合；不改 Worker、workflow、Provider 或业务
   行为。要求连续多轮 worker 与全仓全量均稳定通过。
-- **C1-D-D-D-H-REV-01 实现（待本地复审）**：`continuity-runtime-db`
+- **C1-D-D-D-H-REV-01 实现（本地复审通过）**：`continuity-runtime-db`
   改为在没有其它测试数据的**专用临时数据库**上运行（空库部署全部
   migration，afterAll `DROP ... WITH (FORCE)`）。suite setup 先注入一个
   无关 `chapter.draft` queued task，再删除本库所有 `queued / processing`
@@ -6708,8 +6708,12 @@ scene / foreshadowing / question`。
   为空。afterEach 按本套件 workId 清理任务与 continuity run / issue，并
   断言无可领取残留；成功用例同场再建新任务验证后续仍可 succeeded。
   只改测试，不扩生产 API、不改 `WorkerRunner` 全局 claim 语义，无 migration。
+- **C1-D-D-D-H-REV-01 本地复审通过**：独立连续三轮 worker 75/75、
+  连续两轮全仓 2537、九段 E2E 261、空库 25 / 35 / 40 / 121；
+  关闭队列隔离或 afterEach 清理均能稳定触发失败，恢复后定向 3/3。
+  一次与本提交无关的既有 `novel-plot-runtime` 偶发失败记录为基线风险。
 
-- **C1-D-D-D-H 实现（待本地复审）**：`createWorkerRuntime` 在
+- **C1-D-D-D-H 实现（REV-01 后本地复审通过）**：`createWorkerRuntime` 在
   generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,
   provider })`，预检与 workflow 仍是同一 Provider 实例；`novelRunner /
   novelProvider` 保持独立。Mock 模式构造 generation 专用组合 Provider：

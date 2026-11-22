@@ -2562,3 +2562,7 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
    仍可领取，断言失败；
 2. 临时让 afterEach 不清理 continuity task → 下一例领取上一例遗留的
    queued continuity task，cancel 用例得到 succeeded 而非 lease-lost。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-742 | C1-D-D-D-H-REV-01 本地复审通过 | 实现提交只改隔离测试与文档；独立连续三轮 worker 75/75、连续两轮全仓 2537、九段 E2E 261、空库 25 / 35 / 40 / 121。关闭队列隔离或 afterEach 清理均有可复现失败，恢复后稳定。一次与本提交无关的既有 `novel-plot-runtime` 偶发失败已记录为基线风险 | `apps/worker/test/continuity-runtime-db.test.ts`、Codex 复审日志 |

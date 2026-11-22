@@ -128,3 +128,19 @@ git show --check
 本地提交，不推送。汇报提交号、HEAD、工作区、隔离方案、queue 清理范围、
 stale task 回归、连续三轮 worker / 两轮全仓退出码、空库计数、静态检查、
 build、两项灵敏度与未做项。
+
+## Codex 复审结果
+
+- 2026-11-22：**本地复审通过**。
+- `fdcd589` 只修改 `continuity-runtime-db.test.ts` 与五份契约 / 记忆文档；
+  `CURRENT.json`、本任务卡和桥接脚本提交未计入实现。
+- 独立复跑：连续三轮 worker **75/75**；随后连续两轮全仓 **2537**
+  （15 / 10 / 95 / 132 / 1303 / 907 / 75）；九段 E2E **261**；
+  空库 **25 / 35 / 40 / 121**。
+- 一次全仓运行出现与本提交无关的既有 `novel-plot-runtime` 偶发失败；
+  定向复跑 9/9 通过，随后连续两轮全仓通过，作为既有基线风险记录，不计入
+  本卡回归。
+- 灵敏度：关闭 suite 队列隔离后，预置 `chapter.draft` 留在目标库并使
+  model mismatch 用例失败；关闭 `afterEach` 清理后，残留 continuity task
+  被下一例领取，cancel 用例错误得到 `succeeded`。恢复后定向 3/3 通过。
+- lint、typecheck、build、涉及文件 Prettier 与 whitespace 检查通过。
