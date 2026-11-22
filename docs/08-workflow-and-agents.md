@@ -6712,6 +6712,19 @@ scene / foreshadowing / question`。
   连续两轮全仓 2537、九段 E2E 261、空库 25 / 35 / 40 / 121；
   关闭队列隔离或 afterEach 清理均能稳定触发失败，恢复后定向 3/3。
   一次与本提交无关的既有 `novel-plot-runtime` 偶发失败记录为基线风险。
+- **C1-D-D-D-I 实现（待本地复审）**：新增内部只读
+  `getNovelChapterCandidateContinuityReviewForAuthor` 与
+  `GET /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`。
+  候选必须同时属于当前 Work + Chapter 且 Work 属于当前 author；任务按
+  `taskType='continuity.review'` + `input_snapshot.candidateId` 定位，task / run
+  均按 `created_at DESC, id DESC` 取最近一条。候选不存在 / 跨作品 / 跨章节 /
+  跨作者 / 从未入队 / 畸形 UUID 统一 404 `CONTINUITY_REVIEW_NOT_FOUND`；
+  已入队但无 run → 200 + `run=null`。DTO 只含 task
+  `status / currentStep / errorCode` 与 run 的 id、status、passed、issueCount、
+  memoryTruncated、errorCode、attemptNo、createdAt / startedAt / finishedAt
+  和 ordinal 升序 issues；不返回正文、prompt、digest、snapshot、requestId、
+  租约、attemptToken、provider / model。只读零副作用，不触发任务 / Provider，
+  无 migration。
 
 - **C1-D-D-D-H 实现（REV-01 后本地复审通过）**：`createWorkerRuntime` 在
   generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,

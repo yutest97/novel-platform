@@ -99,7 +99,9 @@
   （workflow 1303 / 全量 2537 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-H-REV-01 Worker runtime 测试隔离本地复审通过
   （worker 75 / 全量 2537 / 九段 E2E 261 / 专用临时库队列隔离）
-  下一步 C1-D-D-D-I Continuity review 只读 API
+  C1-D-D-D-I Continuity review 只读 API 实现完成、待本地复审
+  （web 923 / 全仓 2553 / 无 migration）
+  下一步 C1-D-D-D-I 本地复审
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1518,7 +1520,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-G | Continuity review WorkflowDefinition | 本地复审通过：单步骤 workflow + 入口 / 执行后 fence + 四态映射；Definition + Kernel 27、workflow 1295 / 全仓 2521 |
 | C1-D-D-D-H | Continuity review Worker runtime | 首次复审不通过：产品定向通过，但新增 DB 测试受其它测试遗留 queued task 干扰，worker 全量不稳定 |
 | C1-D-D-D-H-REV-01 | Worker runtime 测试隔离 | 本地复审通过：专用临时库 + 全部 migration + 队列隔离；连续三轮 worker 75/75、连续两轮全仓 2537、E2E 261；两项灵敏度命中 |
-| C1-D-D-D-I | Continuity review 只读 API | 待执行：读取候选最近 task / run / issues，统一作者隔离与安全 DTO；不触发、不重试、不写回 |
+| C1-D-D-D-I | Continuity review 只读 API | 实现完成、待复审：`GET .../candidates/:candidateId/continuity-review`；统一 404 + 安全 DTO + latest 选择；16 条真实 PostgreSQL / route 测试，web 923 / 全仓 2553 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -1831,7 +1833,7 @@ C1-D-D-D-H 卡：
 C1-D-D-D-H-REV-01 卡：
 `docs/tasks/C1-D-D-D-H-REV-01-worker-test-isolation.md`（本地复审通过）。
 C1-D-D-D-I 卡：
-`docs/tasks/C1-D-D-D-I-continuity-review-read-api.md`（待执行）。
+`docs/tasks/C1-D-D-D-I-continuity-review-read-api.md`（实现完成、待本地复审）。
 
 当前下一步：
 
@@ -2568,6 +2570,23 @@ C1-D-D-D-I 卡：
   一次与本提交无关的既有 `novel-plot-runtime` 偶发失败，定向复跑与后续
   连续全量均通过，保留为基线风险。下一步只做 C1-D-D-D-I continuity
   review 只读 API，不接 UI、不触发重试 / 写回；
+- `C1-D-D-D-I` 实现完成、待本地复审：新增内部只读
+  `getNovelChapterCandidateContinuityReviewForAuthor` 与
+  `GET /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`。
+  候选必须同时属于当前 Work + Chapter 且 Work 属于当前 author；task 按
+  `taskType='continuity.review'` + `input_snapshot.candidateId` 定位，task /
+  run 均取 `created_at DESC, id DESC` 最近一条。候选不存在 / 跨作品 /
+  跨章节 / 跨作者 / 从未入队 / 畸形 UUID 统一 404
+  `CONTINUITY_REVIEW_NOT_FOUND`；已入队但无 run → 200 + `run=null`。DTO
+  只含 task `status / currentStep / errorCode` 与 run 的 id、status、passed、
+  issueCount、memoryTruncated、errorCode、attemptNo、三个时间戳和 ordinal
+  升序 issues；不返回正文、prompt、digest、snapshot、requestId、租约、
+  attemptToken、provider / model。只读零副作用，不触发任务 / Provider，
+  无 migration。新增 **16** 条真实 PostgreSQL + route handler 测试；
+  web 907 → **923**、全仓 2537 → **2553**（15 / 10 / 95 / 132 / 1303 / 923 /
+  75），workflow 1303、worker 75 不变；九段 E2E **261**、空库
+  **25 / 35 / 40 / 121** 与静态 / build 全 0。两项灵敏度分别命中候选归属
+  缺失与 latest 选择错误。下一步 C1-D-D-D-I 本地复审；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -4007,6 +4026,17 @@ D-138 Worker runtime 集成测试必须拥有确定性的可领取任务集合�
       C1-D-D-D-H-REV-01 采用**专用临时数据库**实现：空库部署全部
       migration，队列级清理前用 `current_database()` 校验库名，结束时
       `DROP DATABASE ... WITH (FORCE)`。
+D-139 Continuity review 只读 API 必须保持统一 404 + 安全 DTO：候选必须
+      同时属于当前 Work + Chapter 且 Work 属于当前 author；task 必须由
+      `taskType='continuity.review'` + `input_snapshot.candidateId` 定位，
+      task / run 均取 `created_at DESC, id DESC` 最近一条；候选不存在、
+      跨作品 / 章节 / 作者、从未入队、畸形 UUID 统一 404
+      `CONTINUITY_REVIEW_NOT_FOUND`。响应只允许 task
+      `status / currentStep / errorCode` 与 run 的 id、status、passed、
+      issueCount、memoryTruncated、errorCode、attemptNo、三个时间戳和
+      ordinal 升序 issues；不得返回正文、prompt、digest、snapshot、
+      requestId、租约、attemptToken、provider / model。只读接口不触发任务 /
+      Provider、不重试 / 取消 / 采纳 / 写回。
 ```
 
 ---

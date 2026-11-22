@@ -56,6 +56,9 @@ export type AuthErrorCode =
   | 'CONTINUITY_FACT_ALREADY_DECIDED'
   // Reviewer 结果只读接口（A2-C-D）：候选没有审阅任务，或归属不匹配
   | 'REVIEW_NOT_FOUND'
+  // Continuity review 只读接口（C1-D-D-D-I）：候选没有 continuity.review
+  // 任务 / run，或归属不匹配；统一 404 避免探测
+  | 'CONTINUITY_REVIEW_NOT_FOUND'
   // 章节版本摘要只读接口（A2-D-D）：该版本还没有成功落库的摘要
   | 'SUMMARY_NOT_FOUND'
   // 小说创作问答（C1-A）：运行不存在 / 版本或回答冲突 / 状态不允许回答
@@ -155,6 +158,8 @@ const STATUS_BY_CODE: Record<AuthErrorCode, number> = {
   CONTINUITY_FACT_ALREADY_DECIDED: 409,
   // 审阅结果不存在（含"不是你的作品 / 章节 / 候选"与"没有审阅任务"）
   REVIEW_NOT_FOUND: 404,
+  // Continuity review 结果不存在（含"不是你的作品 / 章节 / 候选"与"从未入队"）
+  CONTINUITY_REVIEW_NOT_FOUND: 404,
   // 摘要不存在（含"不是你的作品 / 章节 / 版本"与"尚未生成"）
   SUMMARY_NOT_FOUND: 404,
   // 统一 404：不区分"不存在"与"不是当前作者的运行"，避免探测
@@ -256,6 +261,8 @@ const MESSAGE_BY_CODE: Record<AuthErrorCode, string> = {
   CONTINUITY_FACT_ALREADY_DECIDED: '该事实候选已做出不同决定，不能改判',
   // 统一 404：不区分"没有审阅结果"与"不是你的"，避免探测
   REVIEW_NOT_FOUND: '审阅结果不存在',
+  // 统一 404：不区分"没有 continuity 审阅"与"不是你的"，避免探测
+  CONTINUITY_REVIEW_NOT_FOUND: '连续性审阅结果不存在',
   // 同样统一 404，不区分"尚未生成"与"不是你的"
   SUMMARY_NOT_FOUND: '章节摘要不存在',
   // 统一 404，不区分"不存在"与"不是当前作者"

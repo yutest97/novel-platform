@@ -985,3 +985,18 @@ export {
   createNovelContinuityReviewWorkflow,
   type NovelContinuityReviewWorkflowOptions,
 } from './novel/continuity-review-workflow.js';
+
+export {
+  CONTINUITY_REVIEW_RUN_STATUSES,
+  CONTINUITY_REVIEW_TASK_STATUSES,
+  CONTINUITY_REVIEW_TASK_STEPS,
+  getNovelChapterCandidateContinuityReviewForAuthor,
+  type ContinuityReviewRunStatus,
+  type ContinuityReviewTaskStatus,
+  type ContinuityReviewTaskStep,
+  type GetNovelChapterCandidateContinuityReviewInput,
+  type NovelChapterCandidateContinuityReviewView,
+  type NovelContinuityReviewIssueView,
+  type NovelContinuityReviewRunView,
+  type NovelContinuityReviewTaskView,
+} from './novel/continuity-review-read.js';

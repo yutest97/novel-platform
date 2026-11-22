@@ -2566,3 +2566,38 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
 | 编号 | 用例 | 预期 | 自动化位置 |
 | --- | --- | --- | --- |
 | AT-WF-742 | C1-D-D-D-H-REV-01 本地复审通过 | 实现提交只改隔离测试与文档；独立连续三轮 worker 75/75、连续两轮全仓 2537、九段 E2E 261、空库 25 / 35 / 40 / 121。关闭队列隔离或 afterEach 清理均有可复现失败，恢复后稳定。一次与本提交无关的既有 `novel-plot-runtime` 偶发失败已记录为基线风险 | `apps/worker/test/continuity-runtime-db.test.ts`、Codex 复审日志 |
+
+> 对应 `docs/tasks/C1-D-D-D-I-continuity-review-read-api.md`。
+> 只新增 Continuity review 只读 HTTP API；不接页面、不触发任务 / Provider、
+> 不重试 / 取消 / 采纳 / 写回，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-743 | queued + 无 run | 200；task `queued / currentStep=null / errorCode=null`；`run=null`；`Cache-Control: no-store` | `apps/web/test/continuity-review-api.test.ts`（1） |
+| AT-WF-744 | succeeded / passed=true | run 字段完整；`issueCount=0`、`issues=[]`、`memoryTruncated` 原样、`finishedAt` 非空 | 同上（2） |
+| AT-WF-745 | succeeded / passed=false | `issueCount` 与 issues 数一致；按 ordinal 升序；severity / category / evidence / explanation / suggestion / 三类引用原样 | 同上（3） |
+| AT-WF-746 | failed run | `passed=null`、`issues=[]`、稳定 errorCode、`finishedAt` 非空 | 同上（4） |
+| AT-WF-747 | running run | `passed=null`、`finishedAt=null`、`issues=[]`、attemptNo 正确 | 同上（5） |
+| AT-WF-748 | latest 选择 | 同候选多条 task / run 时取 `created_at DESC, id DESC` 最近一条 | 同上（6） |
+| AT-WF-749 | 非白名单 errorCode | task / run 的内部 / 历史错误码收敛为 null，响应不含原值 | 同上（7） |
+| AT-WF-750 | 从未入队 | 候选存在但没有 `continuity.review` 任务 → 404 `CONTINUITY_REVIEW_NOT_FOUND` | 同上（8） |
+| AT-WF-751 | 跨章节 / 跨作品 | 即使存在错投的 continuity 任务，候选跨 Work / Chapter → 统一 404 | 同上（9） |
+| AT-WF-752 | 跨作者 | 他人作品 / 他人候选 / 他人作者访问本作者候选 → 统一 404，不泄露存在性 | 同上（10） |
+| AT-WF-753 | 畸形 UUID | 非 UUID work / chapter / candidate → 404（不返回 400 或校验细节） | 同上（11） |
+| AT-WF-754 | 权限 | 未登录 401；管理员 403 | 同上（12） |
+| AT-WF-755 | 响应脱敏 | 不含正文 / prompt / digest / snapshot / requestId / 租约 / attemptToken / provider / model | 同上（13） |
+| AT-WF-756 | 零写入 | 连续两次 GET 响应一致；task / run / issue / candidate / chapter 快照不变；audit / llm / context 不新增 | 同上（14） |
+| AT-WF-757 | 旧请求隔离 | 任务快照指向其它候选时不串数据；run 只按当前 candidate 读取 | 同上（15） |
+| AT-WF-758 | 既有只读接口回归 | Candidate 详情仍 200；Reviewer 只读仍按 `REVIEW_NOT_FOUND` 返回 | 同上（16） |
+
+回归数字：web 907 → **923**（新增 **16** 条 route handler + 真实 PostgreSQL），
+全仓 2537 → **2553**（15 / 10 / 95 / 132 / 1303 / 923 / 75）；workflow
+**1303**、worker **75** 不变；九段 E2E **261**、空库 **25 / 35 / 40 / 121**
+不变（无 migration）；静态与 build 全 0。
+
+灵敏度（执行后还原）：
+
+1. 移除 Candidate 的 Work + Chapter 归属条件 → 跨章节 / 跨作品用例得到
+   200 而不是 404，失败；
+2. 把 task / run 的 latest 选择改成 `ASC` → 同候选多条记录用例选中旧记录，
+   失败。
