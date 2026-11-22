@@ -6796,3 +6796,33 @@ scene / foreshadowing / question`。
   **25 / 35 / 40 / 121**；两项灵敏度均命中并还原。下一步只做
   C1-D-D-D-K 只读 UI：展示 task / run / issues 与四态，不做轮询、动作、
   写回或 browser E2E。
+- **C1-D-D-D-K 实现（待本地复审）**：章节工作台候选详情新增
+  `continuity-review-panel.ts` 纯展示 helper 与只读「连续性审阅」卡，
+  只消费 C1-D-D-D-J 的 `fetchContinuityReview` / `ContinuityReviewView`，
+  不改后端、parser、fetch 契约或既有 Reviewer / 候选 / 事实 / 版本行为。
+  - 读取时机：只有候选详情成功加载并拿到当前 `selectedCandidate.id` 后才请求；
+    页面列表、无选中候选、候选加载中均不发请求。打开候选、手动重读、切换候选
+    都会新建 `AbortController` 与单调序号，切换 / 卸载时 abort 旧请求。
+  - 请求隔离：`isStaleContinuityReviewRequest` 同时比较当前 / 响应序号与
+    当前 / 响应候选；旧序号、候选不符或任一侧候选为 null 的响应完全静默，
+    不写数据、错误或 loading。序号而非候选 id 才是请求身份，覆盖
+    「A → B → A」同候选回切。卸载时序号自增并 abort，防止迟到响应写回。
+  - 四态：`idle / loading / not_found / error`。404
+    `CONTINUITY_REVIEW_NOT_FOUND` 是固定信息文案（不影响预览与采纳），
+    不是红色系统错误；`INTERNAL_ERROR` 与网络错误只显示稳定中文局部失败和
+    「重新读取」，不回显响应正文，也不清空候选正文 / Reviewer / 事实 / 版本。
+  - 只读展示：task 状态、step、稳定 errorCode；`run=null` 显示
+    「尚未创建审阅运行」；run 状态、passed、issueCount、memoryTruncated、
+    attemptNo 与创建 / 开始 / 结束时间；issues 按服务端顺序，severity /
+    category 用稳定中文标签；evidence / explanation / suggestion 全部纯文本；
+    引用显示 fact UUID、nodeKey 与「第 N 章」，空引用不渲染空壳标签。
+    不展示 provider / model / prompt / digest / snapshot / 租约，也没有
+    处置、重试、采纳、写回或修改人物资料入口。
+  - 本卡不含自动轮询、visibilitychange / focus 刷新与 browser E2E；这些
+    留给下一张轮询 / E2E 卡。无 migration。
+  - 测试：`apps/web/test/continuity-review-panel.test.ts` **18** 条纯单测
+    （标签、四态、queued/run=null、running、succeeded 通过 / 未通过 +
+    顺序、failed 稳定码、memoryTruncated、空 / 多引用、候选 / 序号 stale
+    判定）；web 947 → **965**，全仓 2577 → **2595**；workflow 1303 /
+    worker 75 不变。灵敏度：`isStaleContinuityReviewRequest` 恒 false
+    命中 2 条 stale 用例；移除 `not_found` 分支命中 1 条四态用例，均已还原。

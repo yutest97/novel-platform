@@ -40,6 +40,7 @@ import {
   fetchChapterVersionDiff,
   fetchChapterVersionSummary,
   fetchChapterVersions,
+  fetchContinuityReview,
   fetchGenerationTask,
   fetchWork,
   finalizeChapter,
@@ -57,6 +58,7 @@ import {
   type ChapterVersionDetail,
   type ChapterVersionDiff,
   type ChapterVersionListItem,
+  type ContinuityReviewView,
   type WorkDetail,
 } from '@/lib/api';
 import {
@@ -149,6 +151,13 @@ import {
   shouldPollReview,
   type ReviewLoadState,
 } from '@/lib/chapter-review-panel';
+import {
+  CONTINUITY_MEMORY_TRUNCATED_TEXT,
+  CONTINUITY_RUN_MISSING_TEXT,
+  continuityReviewPanelView,
+  isStaleContinuityReviewRequest,
+  type ContinuityReviewPanelState,
+} from '@/lib/continuity-review-panel';
 import { handleSessionError } from '@/lib/session-errors';
 import { logoutAndRedirect, useRequireSession } from '@/lib/use-session';
 
@@ -254,6 +263,21 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   const reviewSeqRef = useRef(0);
   /** 审阅轮询的下一次间隔（1s → 2s → 5s）；换候选 / 重新读取时归零。 */
   const reviewDelayRef = useRef(1_000);
+
+  // 连续性审阅结果（C1-D-D-D-K）：只读、按候选加载；状态全在组件内存，不写存储。
+  const [continuityReview, setContinuityReview] = useState<ContinuityReviewView | null>(null);
+  const [continuityState, setContinuityState] = useState<ContinuityReviewPanelState>('idle');
+  const [continuityErrorCode, setContinuityErrorCode] = useState<string | null>(null);
+  /**
+   * 连续性审阅请求的单调序号（请求身份）。
+   *
+   * 候选 id 不足以区分"同一候选的旧请求"：切换候选后再切回会得到相同 id。
+   * 每次加载 / 切换 / 手动重读都自增；abort 旧请求，旧序号响应完全静默。
+   */
+  const continuitySeqRef = useRef(0);
+  const continuityAbortRef = useRef<AbortController | null>(null);
+  /** 当前候选 id 的同步镜像：迟到响应靠它判断是否仍属于当前候选。 */
+  const selectedCandidateIdRef = useRef<string | null>(null);
 
   const [adoptTargetId, setAdoptTargetId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -1024,6 +1048,20 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     };
   }, [reviewState, review, workId, chapterId, router]);
 
+  /**
+   * 卸载时中止在途的连续性审阅读取。
+   *
+   * 序号同时自增：即使 abort 竞态导致响应先返回，迟到的响应也会被判定为
+   * stale，不会在卸载后写数据 / 错误 / loading。
+   */
+  useEffect(() => {
+    return () => {
+      continuitySeqRef.current += 1;
+      continuityAbortRef.current?.abort();
+      continuityAbortRef.current = null;
+    };
+  }, []);
+
   /* ----------------------------- 人工编辑 ----------------------------- */
   const draftDirty = editor !== null && isDraftDirty(draft, editor.baseline);
 
@@ -1413,6 +1451,67 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     }
   }
 
+  /**
+   * 读取候选的连续性审阅结果（C1-D-D-D-K）。
+   *
+   * - 只在候选详情成功加载后调用；
+   * - 每次加载 / 手动重读都自增序号并 abort 上一次请求；
+   * - 旧序号或不属于当前候选的响应完全静默：不写数据、错误或 loading；
+   * - 404 是信息态；其它失败只影响本卡，不回显响应正文。
+   */
+  async function loadContinuityReview(candidateId: string): Promise<void> {
+    const seq = ++continuitySeqRef.current;
+    continuityAbortRef.current?.abort();
+    const controller = new AbortController();
+    continuityAbortRef.current = controller;
+    setContinuityReview(null);
+    setContinuityState('loading');
+    setContinuityErrorCode(null);
+    try {
+      const next = await fetchContinuityReview(workId, chapterId, candidateId, {
+        signal: controller.signal,
+      });
+      if (
+        controller.signal.aborted ||
+        isStaleContinuityReviewRequest({
+          currentSeq: continuitySeqRef.current,
+          responseSeq: seq,
+          currentCandidateId: selectedCandidateIdRef.current,
+          responseCandidateId: candidateId,
+        })
+      ) {
+        return;
+      }
+      setContinuityReview(next);
+      setContinuityState('ready');
+    } catch (caught) {
+      if (
+        controller.signal.aborted ||
+        isStaleContinuityReviewRequest({
+          currentSeq: continuitySeqRef.current,
+          responseSeq: seq,
+          currentCandidateId: selectedCandidateIdRef.current,
+          responseCandidateId: candidateId,
+        })
+      ) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      if (caught instanceof ApiError && caught.code === 'CONTINUITY_REVIEW_NOT_FOUND') {
+        // 没有连续性审阅任务：信息态，不是红色错误，也不影响采纳。
+        setContinuityReview(null);
+        setContinuityErrorCode(null);
+        setContinuityState('not_found');
+        return;
+      }
+      setContinuityReview(null);
+      setContinuityErrorCode(caught instanceof ApiError ? caught.code : 'INTERNAL_ERROR');
+      setContinuityState('error');
+    }
+  }
+
   async function openCandidate(candidateId: string): Promise<void> {
     if (candidateLoadingId !== null) {
       return;
@@ -1421,9 +1520,11 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     setCandidateError('');
     try {
       const candidate = await fetchChapterCandidate(workId, chapterId, candidateId);
+      selectedCandidateIdRef.current = candidate.id;
       setSelectedCandidate(candidate);
       void refreshSession();
       void loadReview(candidate.id);
+      void loadContinuityReview(candidate.id);
     } catch (caught) {
       if (handleSessionError(caught, router)) {
         return;
@@ -1486,6 +1587,11 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     review,
     errorText: reviewError,
   });
+  const continuityPanel = continuityReviewPanelView(
+    continuityState,
+    continuityReview,
+    continuityErrorCode,
+  );
   const summaryPanel = summaryPanelView({ state: summaryState, errorText: summaryError });
   // 事实区（A2-E）：提取入口的"为什么不能提取"与两种空态文案都由纯函数推导。
   const factsHint = factsExtractHint({
@@ -1874,6 +1980,188 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                 )}
                 {reviewPanel.tone === 'ok' || reviewPanel.tone === 'warn' ? (
                   <p className="hint" data-testid="review-hint">
+                    检查结果仅供作者参考，不会自动修改正文，也不阻止采纳。
+                  </p>
+                ) : null}
+              </section>
+
+              {/* 连续性审阅（C1-D-D-D-K）：只读展示，无处置 / 采纳 / 写回入口 */}
+              <section
+                className={`review review--${continuityPanel.tone}`}
+                data-testid="continuity-review-panel"
+                aria-live="polite"
+              >
+                <div className="review__head">
+                  <h3>连续性审阅</h3>
+                </div>
+                <p
+                  className={`review__status review__status--${continuityPanel.tone}`}
+                  data-testid="continuity-review-status"
+                >
+                  {continuityPanel.text}
+                </p>
+                {continuityPanel.detail === '' ? null : (
+                  <p className="hint" data-testid="continuity-review-detail">
+                    {continuityPanel.detail}
+                  </p>
+                )}
+                {continuityPanel.canReload ? (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small"
+                    onClick={() => {
+                      void loadContinuityReview(selectedCandidate.id);
+                    }}
+                    data-testid="continuity-review-reload"
+                  >
+                    重新读取
+                  </button>
+                ) : null}
+
+                {continuityPanel.task === null ? null : (
+                  <dl className="kv" data-testid="continuity-review-task">
+                    <dt>任务状态</dt>
+                    <dd data-testid="continuity-review-task-status">
+                      {continuityPanel.task.statusLabel}
+                    </dd>
+                    {continuityPanel.task.stepLabel === null ? null : (
+                      <>
+                        <dt>当前步骤</dt>
+                        <dd data-testid="continuity-review-task-step">
+                          {continuityPanel.task.stepLabel}
+                        </dd>
+                      </>
+                    )}
+                    {continuityPanel.task.errorCode === null ? null : (
+                      <>
+                        <dt>任务错误码</dt>
+                        <dd data-testid="continuity-review-task-error-code">
+                          {continuityPanel.task.errorCode}
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                )}
+
+                {continuityPanel.runMissing ? (
+                  <p className="hint" data-testid="continuity-review-run-missing">
+                    {CONTINUITY_RUN_MISSING_TEXT}
+                  </p>
+                ) : null}
+
+                {continuityPanel.run === null ? null : (
+                  <dl className="kv" data-testid="continuity-review-run">
+                    <dt>运行状态</dt>
+                    <dd data-testid="continuity-review-run-status">
+                      {continuityPanel.run.statusLabel}
+                    </dd>
+                    {continuityPanel.run.passedLabel === null ? null : (
+                      <>
+                        <dt>结论</dt>
+                        <dd data-testid="continuity-review-run-passed">
+                          {continuityPanel.run.passedLabel}
+                        </dd>
+                      </>
+                    )}
+                    <dt>问题数</dt>
+                    <dd data-testid="continuity-review-issue-count">
+                      {continuityPanel.run.issueCount}
+                    </dd>
+                    <dt>尝试次数</dt>
+                    <dd data-testid="continuity-review-attempt-no">
+                      {continuityPanel.run.attemptNo}
+                    </dd>
+                    <dt>创建时间</dt>
+                    <dd>{formatDateTime(continuityPanel.run.createdAt)}</dd>
+                    <dt>开始时间</dt>
+                    <dd>{formatDateTime(continuityPanel.run.startedAt)}</dd>
+                    {continuityPanel.run.finishedAt === null ? null : (
+                      <>
+                        <dt>结束时间</dt>
+                        <dd>{formatDateTime(continuityPanel.run.finishedAt)}</dd>
+                      </>
+                    )}
+                    {continuityPanel.run.errorCode === null ? null : (
+                      <>
+                        <dt>运行错误码</dt>
+                        <dd data-testid="continuity-review-run-error-code">
+                          {continuityPanel.run.errorCode}
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                )}
+
+                {continuityPanel.run?.memoryTruncated === true ? (
+                  <p className="alert alert--warn" data-testid="continuity-review-truncated">
+                    {CONTINUITY_MEMORY_TRUNCATED_TEXT}
+                  </p>
+                ) : null}
+
+                {continuityPanel.issues.length === 0 ? null : (
+                  <ol className="review__issues" data-testid="continuity-review-issues">
+                    {continuityPanel.issues.map((issue) => (
+                      <li
+                        className="review__issue"
+                        key={issue.ordinal}
+                        data-testid="continuity-review-issue"
+                      >
+                        <p className="review__issue-meta">
+                          <span
+                            className={`badge badge--${issue.severityTone}`}
+                            data-testid="continuity-review-issue-severity"
+                          >
+                            {issue.severityLabel}
+                          </span>
+                          <span className="badge" data-testid="continuity-review-issue-category">
+                            {issue.categoryLabel}
+                          </span>
+                        </p>
+                        {/* 纯文本渲染：证据来自正文原句，可能包含 <、> 或 HTML 片段 */}
+                        <p
+                          className="review__issue-text"
+                          data-testid="continuity-review-issue-evidence"
+                        >
+                          {issue.evidence}
+                        </p>
+                        <p
+                          className="review__issue-text"
+                          data-testid="continuity-review-issue-explanation"
+                        >
+                          说明：{issue.explanation}
+                        </p>
+                        <p
+                          className="review__issue-text review__issue-suggestion"
+                          data-testid="continuity-review-issue-suggestion"
+                        >
+                          建议：{issue.suggestion}
+                        </p>
+                        {issue.references.hasAny ? (
+                          <div className="hint" data-testid="continuity-review-issue-refs">
+                            {issue.references.factIds.length === 0 ? null : (
+                              <p data-testid="continuity-review-issue-ref-facts">
+                                相关事实：{issue.references.factIds.join('、')}
+                              </p>
+                            )}
+                            {issue.references.nodeKeys.length === 0 ? null : (
+                              <p data-testid="continuity-review-issue-ref-nodes">
+                                相关设定：{issue.references.nodeKeys.join('、')}
+                              </p>
+                            )}
+                            {issue.references.chapterLabels.length === 0 ? null : (
+                              <p data-testid="continuity-review-issue-ref-chapters">
+                                相关章节：{issue.references.chapterLabels.join('、')}
+                              </p>
+                            )}
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+
+                {continuityPanel.tone === 'ok' || continuityPanel.tone === 'warn' ? (
+                  <p className="hint" data-testid="continuity-review-hint">
                     检查结果仅供作者参考，不会自动修改正文，也不阻止采纳。
                   </p>
                 ) : null}

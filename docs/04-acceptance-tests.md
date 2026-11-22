@@ -2668,3 +2668,38 @@ format / lint / typecheck / build / whitespace 通过。
 Trae 实现时本机 PostgreSQL / Docker 不可用；Codex 复审已恢复本地 PostgreSQL，
 独立实跑全仓 **2577**、九段 E2E **261** 与空库 **25 / 35 / 40 / 121**，
 环境缺口已补验关闭。
+
+## 100. C1-D-D-D-K Continuity review 只读 UI
+
+> 对应 `docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md`。
+> 只新增章节候选详情中的只读展示卡与纯 helper；不含自动轮询、可见性刷新、
+> 问题处置、重试、采纳、写回、browser E2E 或 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-780 | task / run 状态标签 | task 五种（排队中 / 处理中 / 已完成 / 失败 / 已取消）与 run 三种（进行中 / 已完成 / 失败）都有稳定中文标签；未知值回退安全文案 | `apps/web/test/continuity-review-panel.test.ts`（1、4） |
+| AT-WF-781 | severity / category 标签 | severity 低 / 中 / 高与七类 category（境界 / 战力 / 资源 / 物品 / 认知 / 时间线 / 伏笔）全部映射；严重度色调高危险、中警告、低中性 | 同上（2、3、4） |
+| AT-WF-782 | 四态 | `idle` 无动作入口；`loading` 读取中；`not_found` 固定信息文案、非红色错误；`error` 显示局部失败与「重新读取」且只映射稳定码 | 同上（5、6、7、8） |
+| AT-WF-783 | queued + run=null | `runMissing=true`、主文案等待审阅，面板不伪造运行结论 | 同上（9） |
+| AT-WF-784 | running | 运行状态进行中、`passedLabel=null`、task step 显示「执行连续性审阅」 | 同上（10） |
+| AT-WF-785 | succeeded + passed=true | 结论通过、无问题、`issueCount=0`、issues 为空 | 同上（11） |
+| AT-WF-786 | succeeded + passed=false | 问题按服务端顺序返回 ordinal / 类别 / 严重度 / 证据，主文案为「发现 N 个连续性问题」 | 同上（12） |
+| AT-WF-787 | failed + 稳定错误码 | task / run 的稳定 errorCode 都保留并展示，`passedLabel=null`，不显示问题 | 同上（13） |
+| AT-WF-788 | memoryTruncated | `memoryTruncated=true` 在 run 视图保留，并展示固定「记忆已截断」提示 | 同上（14） |
+| AT-WF-789 | 引用摘要 | 空引用返回空数组且 `hasAny=false`（不渲染空壳）；多引用保持顺序，章节号转成「第 N 章」 | 同上（15、16） |
+| AT-WF-790 | 请求身份：候选 | 当前 / 响应候选不同或任一侧为 null → stale | 同上（17） |
+| AT-WF-791 | 请求身份：序号 | 响应序号与当前序号不同 → stale（含同候选回切）；序号与候选都相同才 fresh | 同上（18） |
+| AT-WF-792 | 页面读取与展示边界 | 只有候选详情成功后才读；切换 / 卸载 abort 旧请求；旧序号静默；404 信息态；evidence / explanation / suggestion / 引用纯文本；无处置 / 重试 / 采纳 / 写回入口；不改既有 Reviewer 布局 | `apps/web/app/works/[id]/chapters/[chapterId]/page.tsx`、`continuity-review-panel.ts` |
+| AT-WF-793 | C1-D-D-D-K 实现与验证 | 只新增 panel helper、页面只读卡、18 条纯单测与文档；web 947 → 965、全仓 2577 → 2595；workflow 1303 / worker 75 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121 不变；两项灵敏度命中并还原；静态检查与 build 通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx` |
+
+回归数字：web 947 → **965**（新增 **18** 条纯展示 helper 测试），
+workflow **1303**、worker **75** 不变；全仓 2577 → **2595**。
+九段 E2E **261**、空库 **25 / 35 / 40 / 121** 不变（无 migration）；
+format / lint / typecheck / build / whitespace 通过。
+
+灵敏度（执行后还原）：
+
+1. `isStaleContinuityReviewRequest` 恒返回 `false` → 两条 stale 用例失败
+   （2 failed / 18）；
+2. 移除 `not_found` 分支或把它并入 `error` → not_found 四态用例失败
+   （1 failed / 18）。

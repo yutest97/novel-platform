@@ -1,0 +1,482 @@
+/**
+ * Continuity review 只读展示卡的纯逻辑（C1-D-D-D-K）。
+ *
+ * 与 `continuity-review-view.ts`（只做响应解析）分工不同：这里只负责
+ * - 四态（idle / loading / ready / not_found / error）的文案与色调；
+ * - task / run 状态、step、severity、category 的中文标签；
+ * - 把已解析的 `ContinuityReviewView` 转成页面可直接渲染的视图模型；
+ * - 请求身份判定（单调序号 + 候选 id），防止旧请求 / 同候选回切覆盖。
+ *
+ * 不依赖 React、不查库、不发请求、不写存储，可直接单测。
+ * 页面只按这里产出的纯文本渲染，绝不注入 HTML。
+ */
+
+import type {
+  ContinuityReviewCategory,
+  ContinuityReviewIssueView,
+  ContinuityReviewRunStatus,
+  ContinuityReviewSeverity,
+  ContinuityReviewTaskStatus,
+  ContinuityReviewView,
+} from './continuity-review-view';
+
+/** 面板四态（+ loading 过渡）；`not_found` 是信息态，不是红色错误。 */
+export type ContinuityReviewPanelState = 'idle' | 'loading' | 'ready' | 'not_found' | 'error';
+
+/** 面板色调（与 `.review--*` 的既有语义对齐）。 */
+export type ContinuityReviewPanelTone = 'muted' | 'info' | 'ok' | 'warn' | 'danger';
+
+/** 任务状态中文标签（五种，与 parser 白名单同集合）。 */
+export const CONTINUITY_TASK_STATUS_LABELS: Readonly<Record<ContinuityReviewTaskStatus, string>> = {
+  queued: '排队中',
+  processing: '处理中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+
+/** run 状态中文标签（三种）。 */
+export const CONTINUITY_RUN_STATUS_LABELS: Readonly<Record<ContinuityReviewRunStatus, string>> = {
+  running: '进行中',
+  succeeded: '已完成',
+  failed: '失败',
+};
+
+/** 严重度中文标签（三种）。 */
+export const CONTINUITY_SEVERITY_LABELS: Readonly<Record<ContinuityReviewSeverity, string>> = {
+  low: '低',
+  medium: '中',
+  high: '高',
+};
+
+/** 问题类型中文标签（七种，与 Agent / 数据库白名单一致）。 */
+export const CONTINUITY_CATEGORY_LABELS: Readonly<Record<ContinuityReviewCategory, string>> = {
+  realm: '境界',
+  power: '战力',
+  resource: '资源',
+  item: '物品',
+  knowledge: '认知',
+  timeline: '时间线',
+  foreshadow: '伏笔',
+};
+
+/** 唯一工作流步骤的中文文案。 */
+export const CONTINUITY_STEP_LABELS: Readonly<Record<string, string>> = {
+  execute_continuity_review: '执行连续性审阅',
+};
+
+export const CONTINUITY_TASK_STATUS_FALLBACK = '状态未知';
+export const CONTINUITY_RUN_STATUS_FALLBACK = '状态未知';
+export const CONTINUITY_SEVERITY_FALLBACK = '未标注严重度';
+export const CONTINUITY_CATEGORY_FALLBACK = '其它问题';
+export const CONTINUITY_STEP_FALLBACK = '审阅进行中…';
+
+/** `run=null` 时的固定文案：任务已入队但尚未创建运行。 */
+export const CONTINUITY_RUN_MISSING_TEXT = '尚未创建审阅运行';
+
+/** `memoryTruncated=true` 时的固定提示。 */
+export const CONTINUITY_MEMORY_TRUNCATED_TEXT = '记忆已截断：本次审阅仅基于部分上下文。';
+
+/** 稳定错误码 → 局部失败文案；不回显任何响应正文。 */
+const CONTINUITY_ERROR_DETAILS: Readonly<Record<string, string>> = {
+  INTERNAL_ERROR: '服务暂时不可用，请稍后重新读取。',
+  VALIDATION_FAILED: '请求参数无效，请重新选择候选后再读取。',
+  UNAUTHENTICATED: '登录状态已失效，请重新登录。',
+  FORBIDDEN: '当前账号没有读取该审阅结果的权限。',
+};
+
+export const CONTINUITY_ERROR_DETAIL_FALLBACK = '请稍后重新读取。';
+
+export function continuityTaskStatusLabel(status: string): string {
+  return (
+    CONTINUITY_TASK_STATUS_LABELS[status as ContinuityReviewTaskStatus] ??
+    CONTINUITY_TASK_STATUS_FALLBACK
+  );
+}
+
+export function continuityRunStatusLabel(status: string): string {
+  return (
+    CONTINUITY_RUN_STATUS_LABELS[status as ContinuityReviewRunStatus] ??
+    CONTINUITY_RUN_STATUS_FALLBACK
+  );
+}
+
+export function continuitySeverityLabel(severity: string): string {
+  return (
+    CONTINUITY_SEVERITY_LABELS[severity as ContinuityReviewSeverity] ?? CONTINUITY_SEVERITY_FALLBACK
+  );
+}
+
+export function continuityCategoryLabel(category: string): string {
+  return (
+    CONTINUITY_CATEGORY_LABELS[category as ContinuityReviewCategory] ?? CONTINUITY_CATEGORY_FALLBACK
+  );
+}
+
+/** 步骤文案：`null` 或未知步骤回退到通用文案，不暴露内部步骤名。 */
+export function continuityStepLabel(step: string | null): string {
+  if (step === null) {
+    return CONTINUITY_STEP_FALLBACK;
+  }
+  return CONTINUITY_STEP_LABELS[step] ?? CONTINUITY_STEP_FALLBACK;
+}
+
+/** 严重度徽章色调：高 = 危险、中 = 警告、低 / 未知 = 中性。 */
+export function continuitySeverityTone(severity: string): 'danger' | 'warn' | 'muted' {
+  if (severity === 'high') {
+    return 'danger';
+  }
+  if (severity === 'medium') {
+    return 'warn';
+  }
+  return 'muted';
+}
+
+/** 一条问题的引用摘要：空数组保持为空，由页面决定不渲染空壳标签。 */
+export interface ContinuityIssueReferenceSummary {
+  readonly factIds: readonly string[];
+  readonly nodeKeys: readonly string[];
+  readonly chapterLabels: readonly string[];
+  /** 三类引用是否至少有一项；false 时页面不渲染引用区。 */
+  readonly hasAny: boolean;
+}
+
+/** 问题引用摘要：UUID / nodeKey 原样，章节号转成「第 N 章」；顺序保持服务端顺序。 */
+export function continuityIssueReferenceSummary(issue: {
+  readonly relatedFactIds: readonly string[];
+  readonly relatedNodeKeys: readonly string[];
+  readonly relatedChapterNos: readonly number[];
+}): ContinuityIssueReferenceSummary {
+  const factIds = [...issue.relatedFactIds];
+  const nodeKeys = [...issue.relatedNodeKeys];
+  const chapterLabels = issue.relatedChapterNos.map((no) => `第 ${String(no)} 章`);
+  return {
+    factIds,
+    nodeKeys,
+    chapterLabels,
+    hasAny: factIds.length > 0 || nodeKeys.length > 0 || chapterLabels.length > 0,
+  };
+}
+
+/** 请求身份：单调序号 + 候选 id 缺一不可。 */
+export interface ContinuityReviewRequestIdentity {
+  readonly currentSeq: number;
+  readonly responseSeq: number;
+  readonly currentCandidateId: string | null;
+  readonly responseCandidateId: string | null;
+}
+
+/**
+ * 响应是否已经过期。
+ *
+ * - 序号不同 → 旧请求（哪怕候选 id 相同：切换后回到同一候选）；
+ * - 候选缺失或不同 → 不属于当前候选；
+ * - 两者都相同且候选非空才 fresh。
+ */
+export function isStaleContinuityReviewRequest(identity: ContinuityReviewRequestIdentity): boolean {
+  if (identity.responseSeq !== identity.currentSeq) {
+    return true;
+  }
+  if (identity.currentCandidateId === null || identity.responseCandidateId === null) {
+    return true;
+  }
+  return identity.responseCandidateId !== identity.currentCandidateId;
+}
+
+/** 面板展示用 task 视图（只含展示字段）。 */
+export interface ContinuityReviewPanelTask {
+  readonly statusLabel: string;
+  readonly stepLabel: string | null;
+  readonly errorCode: string | null;
+}
+
+/** 面板展示用 run 视图（只含展示字段）。 */
+export interface ContinuityReviewPanelRun {
+  readonly statusLabel: string;
+  /** 只有 `succeeded` 才有结论：通过 / 未通过；其它状态为 null。 */
+  readonly passedLabel: string | null;
+  readonly issueCount: number;
+  readonly memoryTruncated: boolean;
+  readonly attemptNo: number;
+  readonly createdAt: string;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly errorCode: string | null;
+}
+
+/** 面板展示用问题视图。 */
+export interface ContinuityReviewPanelIssue {
+  /** 服务端顺序的 1-based 序号（稳定 React key）。 */
+  readonly ordinal: number;
+  readonly severityLabel: string;
+  readonly severityTone: 'danger' | 'warn' | 'muted';
+  readonly categoryLabel: string;
+  readonly evidence: string;
+  readonly explanation: string;
+  readonly suggestion: string;
+  readonly references: ContinuityIssueReferenceSummary;
+}
+
+export interface ContinuityReviewPanelView {
+  readonly state: ContinuityReviewPanelState;
+  /** 主文案（一句话状态）。 */
+  readonly text: string;
+  /** 补充说明（可为空字符串）。 */
+  readonly detail: string;
+  readonly tone: ContinuityReviewPanelTone;
+  /** 是否展示「重新读取」：只有本地读取失败 / 异常响应才需要。 */
+  readonly canReload: boolean;
+  /** 错误态下的稳定错误码（可能为 null）；不回显响应正文。 */
+  readonly errorCode: string | null;
+  readonly task: ContinuityReviewPanelTask | null;
+  readonly run: ContinuityReviewPanelRun | null;
+  /** `ready` 且 `run=null`：任务已入队但尚未创建运行。 */
+  readonly runMissing: boolean;
+  readonly issues: readonly ContinuityReviewPanelIssue[];
+}
+
+function panel(
+  state: ContinuityReviewPanelState,
+  text: string,
+  detail: string,
+  tone: ContinuityReviewPanelTone,
+  canReload: boolean,
+  errorCode: string | null,
+  task: ContinuityReviewPanelTask | null,
+  run: ContinuityReviewPanelRun | null,
+  runMissing: boolean,
+  issues: readonly ContinuityReviewPanelIssue[],
+): ContinuityReviewPanelView {
+  return { state, text, detail, tone, canReload, errorCode, task, run, runMissing, issues };
+}
+
+function errorDetail(errorCode: string | null): string {
+  if (errorCode === null) {
+    return CONTINUITY_ERROR_DETAIL_FALLBACK;
+  }
+  return CONTINUITY_ERROR_DETAILS[errorCode] ?? CONTINUITY_ERROR_DETAIL_FALLBACK;
+}
+
+function toPanelTask(task: ContinuityReviewView['task']): ContinuityReviewPanelTask {
+  return {
+    statusLabel: continuityTaskStatusLabel(task.status),
+    stepLabel: task.currentStep === null ? null : continuityStepLabel(task.currentStep),
+    errorCode: task.errorCode,
+  };
+}
+
+function toPanelRun(run: NonNullable<ContinuityReviewView['run']>): ContinuityReviewPanelRun {
+  return {
+    statusLabel: continuityRunStatusLabel(run.status),
+    passedLabel: run.status === 'succeeded' ? (run.passed ? '通过' : '未通过') : null,
+    issueCount: run.issueCount,
+    memoryTruncated: run.memoryTruncated,
+    attemptNo: run.attemptNo,
+    createdAt: run.createdAt,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    errorCode: run.errorCode,
+  };
+}
+
+function toPanelIssue(issue: ContinuityReviewIssueView, index: number): ContinuityReviewPanelIssue {
+  return {
+    ordinal: index + 1,
+    severityLabel: continuitySeverityLabel(issue.severity),
+    severityTone: continuitySeverityTone(issue.severity),
+    categoryLabel: continuityCategoryLabel(issue.category),
+    evidence: issue.evidence,
+    explanation: issue.explanation,
+    suggestion: issue.suggestion,
+    references: continuityIssueReferenceSummary(issue),
+  };
+}
+
+/** `ready` 但服务端没有 run 时，按任务状态给出不误导的文案。 */
+function readyWithoutRunView(task: ContinuityReviewView['task']): ContinuityReviewPanelView {
+  const taskView = toPanelTask(task);
+  if (task.status === 'queued') {
+    return panel('ready', '等待连续性审阅…', '', 'info', false, null, taskView, null, true, []);
+  }
+  if (task.status === 'processing') {
+    return panel(
+      'ready',
+      continuityStepLabel(task.currentStep),
+      '',
+      'info',
+      false,
+      null,
+      taskView,
+      null,
+      true,
+      [],
+    );
+  }
+  if (task.status === 'succeeded') {
+    // 任务成功却没有 run：数据异常，给可重读的提示，不假装"审阅中"。
+    return panel(
+      'ready',
+      '审阅任务已结束但没有运行结果',
+      '结果不完整，请稍后重新读取。',
+      'warn',
+      true,
+      null,
+      taskView,
+      null,
+      true,
+      [],
+    );
+  }
+  if (task.status === 'cancelled') {
+    return panel(
+      'ready',
+      '连续性审阅已取消',
+      '不影响当前候选预览与采纳。',
+      'muted',
+      false,
+      null,
+      taskView,
+      null,
+      true,
+      [],
+    );
+  }
+  return panel(
+    'ready',
+    '连续性审阅失败',
+    task.errorCode === null ? '请稍后重新读取。' : `错误码：${task.errorCode}`,
+    'warn',
+    false,
+    null,
+    taskView,
+    null,
+    true,
+    [],
+  );
+}
+
+/**
+ * 由四态 + 已解析数据 + 稳定错误码推导面板展示模型。
+ *
+ * `not_found` 是信息态（固定文案、无红色系统错误）；
+ * `error` 只展示稳定错误码对应的中文文案，不回显响应正文。
+ */
+export function continuityReviewPanelView(
+  state: ContinuityReviewPanelState,
+  data: ContinuityReviewView | null,
+  errorCode: string | null,
+): ContinuityReviewPanelView {
+  if (state === 'idle') {
+    return panel('idle', '尚未读取连续性审阅', '', 'muted', false, null, null, null, false, []);
+  }
+  if (state === 'loading') {
+    return panel('loading', '正在读取连续性审阅…', '', 'info', false, null, null, null, false, []);
+  }
+  if (state === 'not_found') {
+    return panel(
+      'not_found',
+      '暂无连续性审阅记录',
+      '该候选还没有连续性审阅任务，不影响预览与采纳。',
+      'muted',
+      false,
+      null,
+      null,
+      null,
+      false,
+      [],
+    );
+  }
+  if (state === 'error') {
+    return panel(
+      'error',
+      '连续性审阅读取失败',
+      errorDetail(errorCode),
+      'danger',
+      true,
+      errorCode,
+      null,
+      null,
+      false,
+      [],
+    );
+  }
+  if (data === null) {
+    // 理论上不可达（ready 必有数据），保守给出可重读的安全态。
+    return panel(
+      'ready',
+      '连续性审阅读取失败',
+      CONTINUITY_ERROR_DETAIL_FALLBACK,
+      'danger',
+      true,
+      null,
+      null,
+      null,
+      false,
+      [],
+    );
+  }
+
+  const taskView = toPanelTask(data.task);
+  if (data.run === null) {
+    return readyWithoutRunView(data.task);
+  }
+
+  const run = data.run;
+  const runView = toPanelRun(run);
+  const issues = run.issues.map(toPanelIssue);
+
+  if (run.status === 'running') {
+    return panel(
+      'ready',
+      '连续性审阅进行中…',
+      '',
+      'info',
+      false,
+      null,
+      taskView,
+      runView,
+      false,
+      [],
+    );
+  }
+  if (run.status === 'succeeded' && run.passed) {
+    return panel(
+      'ready',
+      '未发现连续性问题',
+      '检查结果仅供作者参考，不会自动修改正文。',
+      'ok',
+      false,
+      null,
+      taskView,
+      runView,
+      false,
+      issues,
+    );
+  }
+  if (run.status === 'succeeded') {
+    return panel(
+      'ready',
+      `发现 ${String(run.issueCount)} 个连续性问题`,
+      '检查结果仅供作者参考，不会自动修改正文。',
+      'warn',
+      false,
+      null,
+      taskView,
+      runView,
+      false,
+      issues,
+    );
+  }
+  return panel(
+    'ready',
+    '连续性审阅失败',
+    run.errorCode === null ? '请稍后重新读取。' : `错误码：${run.errorCode}`,
+    'warn',
+    false,
+    null,
+    taskView,
+    runView,
+    false,
+    issues,
+  );
+}

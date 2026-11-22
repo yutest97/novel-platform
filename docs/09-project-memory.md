@@ -105,7 +105,9 @@
   （web 925 / 全仓 2555 / 补 PROVIDER_ERROR + LEASE_EXHAUSTED）
   C1-D-D-D-J Continuity review 严格只读 client 本地复审通过
   （web 947 / 全仓 2577 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  下一步 C1-D-D-D-K Continuity review 只读 UI
+  C1-D-D-D-K Continuity review 只读 UI Trae 实现完成、待本地复审
+  （web 965 / 全仓 2595 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
+  下一步 C1-D-D-D-K 本地复审；通过后再建轮询 / E2E 卡
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1527,7 +1529,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-I | Continuity review 只读 API | 首次复审不通过：主链 / 404 / latest / 安全 DTO 成立，但漏 `PROVIDER_ERROR` 与 `LEASE_EXHAUSTED`，failed 错误返回 `errorCode=null` |
 | C1-D-D-D-I-REV-01 | Continuity review 稳定错误码白名单 | 本地复审通过：生产来源与正反例成立，未知值仍 null；两项灵敏度命中，web 925 / 全仓 2555；数据库 / E2E 环境缺口保留 |
 | C1-D-D-D-J | Continuity review 只读 client | 本地复审通过：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条测试，全仓 2577 / E2E 261 / 空库 25 / 35 / 40 / 121 |
-| C1-D-D-D-K | Continuity review 只读 UI | 待执行：章节候选详情展示 task / run / issues、四态与请求隔离；至少 12 条单测，不含轮询、动作、写回或 E2E |
+| C1-D-D-D-K | Continuity review 只读 UI | Trae 实现完成、待本地复审：章节候选详情只读卡展示 task / run / issues 与四态；候选详情加载后才读，abort + 单调序号隔离；18 条纯单测，web 965 / 全仓 2595；不含轮询、动作、写回或 E2E |
+| C1-D-D-D-L（待建卡） | Continuity review 轮询与 E2E | 在 K 卡上补可见性 / 显式刷新与 browser E2E；不含问题处置、采纳或写回 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -3245,6 +3248,17 @@ C1-D-D-D-J 完成后的当前收集基线：
 | 浏览器 E2E | **261**（Codex 复审实跑） |
 | migrations / 表 / 触发器 / CHECK | **25 / 35 / 40 / 121**（无 migration） |
 
+C1-D-D-D-K 完成后的当前收集基线：
+
+| 项目 | 数量 |
+| --- | --- |
+| web 单测（收集） | **965**（947 → 965，新增 18 条纯展示 helper） |
+| workflow 单测（收集） | **1303**（未改 workflow） |
+| worker 单测 | **75**（未改 worker） |
+| 全仓实跑 | **2595**（15 / 10 / 95 / 132 / 1303 / 965 / 75） |
+| 浏览器 E2E | **261**（九段生产模式，未新增 E2E 用例） |
+| migrations / 表 / 触发器 / CHECK | **25 / 35 / 40 / 121**（无 migration） |
+
 ---
 
 ## 7. 活跃风险
@@ -3596,10 +3610,13 @@ C1-D-D-D-J 完成后的当前收集基线：
      deferred constraint trigger 校验 succeeded+passed=false run 的实际行数
      等于 `issue_count`，不得出现声明 1 条却保存 3 条或声明 2 条只保存 1 条。
      REV-01 已修复并独立复审 28/28 通过，风险关闭。~~
-109. Continuity review 只读 client 已就绪但尚未接页面：目前没有 UI 消费该
-     DTO，真实渲染、轮询交互与浏览器 E2E 仍未验证；JSON 任一字段漂移都会
-     整份收敛 `INTERNAL_ERROR`。接入页面时必须补展示 / 空态 / 中止请求与
-     browser E2E。
+109. （已部分处理，C1-D-D-D-K）Continuity review 只读 client 已接入章节候选详情：
+     展示 task / run / issues 与四态，候选切换 / 卸载用 abort + 单调序号隔离；
+     但仍没有自动轮询、`visibilitychange` / `focus` 刷新或 browser E2E，
+     运行中状态需要作者手动「重新读取」才会更新。
+110. Continuity review 卡只展示候选**最近一次** task / run：重复审阅会覆盖
+     旧结论，当前没有审阅历史视图；问题证据是正文原句，沿用只读接口的
+     作者隔离（管理员 403），将来开放编辑 / 读者角色时需重新评估暴露边界。
 
 ---
 
@@ -4113,6 +4130,13 @@ D-141 Continuity review 的前端只做**严格只读 client**：parser 必须�
       只接受 200，形状错误收敛 `INTERNAL_ERROR`，404
       `CONTINUITY_REVIEW_NOT_FOUND` 原样保留。不接页面、不新增 E2E、不触发
       任务或 Provider、无 migration。
+D-142 Continuity review 只读 UI 的请求身份必须是**单调序号 + 候选 id**，
+      不能只看 candidateId：切换 / 卸载 abort 旧请求，旧序号响应不得写数据 /
+      错误 / loading。404 是信息态（固定文案、不显示红色系统错误），其它失败
+      只显示稳定码对应中文与「重新读取」，不回显响应正文。展示只读
+      task / run / issues，evidence / explanation / suggestion 与引用全部纯文本；
+      不得出现处置 / 重试 / 采纳 / 写回入口；自动轮询、可见性刷新与浏览器 E2E
+      留给下一张卡。
 ```
 
 ---
