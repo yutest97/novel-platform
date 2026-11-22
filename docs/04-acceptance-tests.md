@@ -2624,3 +2624,7 @@ workflow runOnce 8 条全部保留，测试总数与基线一致（worker 75、�
 1. 从白名单删除 `PROVIDER_ERROR` → `failed + PROVIDER_ERROR` 用例得到
    `errorCode=null`，失败；
 2. 从白名单删除 `LEASE_EXHAUSTED` → task 租约码用例得到 `null`，失败。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-764 | C1-D-D-D-I-REV-01 本地复审通过 | 实现提交只改白名单、测试与文档；生产来源确认执行层 / 队列 / 生命周期码覆盖，未知值收敛 `null`；两项灵敏度命中；静态检查与 build 通过。真实 PostgreSQL / E2E 因本机数据库环境缺失未独立复跑，明确保留为验证缺口 | `continuity-review-read.ts`、`apps/web/test/continuity-review-api.test.ts`、Codex 复审记录 |

@@ -132,3 +132,26 @@ git show --check
 
 本地提交，不推送。汇报真实提交号、HEAD、工作区、两个缺口的正反例、
 灵敏度、测试数、九段 E2E、空库计数、静态检查、build 和未做项。
+
+## Codex 复审结果
+
+- 2026-11-22：**本地复审通过**。
+- `2c69a79e9452cec3a4a18dfe1a8cda49984978f2` 只修改
+  `continuity-review-read.ts` 的稳定错误码白名单、API 测试和四份项目文档；
+  `CURRENT.json`、本任务卡与桥接提交未计入任务实现。
+- 生产来源核对：执行层写 `PROVIDER_ERROR`；队列写 `LEASE_EXHAUSTED` /
+  `LEASE_EXPIRED`；生命周期写 `LEASE_EXPIRED`。task / run 继续共用同一
+  白名单，未知值仍收敛为 `null`。
+- 无数据库生产函数探针：`PROVIDER_ERROR`、`LEASE_EXHAUSTED`、
+  `LEASE_EXPIRED` 在 task / run 均原样返回；`SOME_INTERNAL_DB_DETAIL`
+  在 task / run 均为 `null`。
+- 灵敏度：临时移除 `PROVIDER_ERROR` 后仅该码变为 `null`；恢复后移除
+  `LEASE_EXHAUSTED` 后仅该码变为 `null`；再次恢复后四项结果全部正确。
+- 测试清单：目标 API 文件从 16 条增至 18 条；workflow **1303**、
+  web **925** 的 Vitest 收集数已独立核对，component 合计为全仓 **2555**；
+  worker **75** 未被本提交修改，沿用既有基线。
+- `format:check`、lint、typecheck、build、`git show --check` 与
+  `git diff --check` 通过。
+- 环境缺口：本机 PostgreSQL 端口未监听，且没有 Docker / psql / pg_ctl；
+  Node 为 v26.10.0（项目要求 22.22.2）。因此真实 PostgreSQL 测试、九段 E2E
+  与空库迁移本轮未独立复跑，不能声称已执行；该环境缺口不改变代码审查结论。

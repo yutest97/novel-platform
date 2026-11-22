@@ -6730,12 +6730,19 @@ scene / foreshadowing / question`。
   对外显示 `errorCode=null`。API 形状、author / chapter / candidate 隔离、
   latest 选择、issue 映射与零写入主链不变；REV-01 只补这两个安全码和真实
   PostgreSQL 正反例，未知内部值继续收敛为 `null`。
-- **C1-D-D-D-I-REV-01 实现（待本地复审）**：只读 DTO 白名单补齐
+- **C1-D-D-D-I-REV-01 实现（本地复审通过）**：只读 DTO 白名单补齐
   `PROVIDER_ERROR`（执行层通用 Provider 失败）与 `LEASE_EXHAUSTED`
   （队列租约重试用尽），保留 `LEASE_EXPIRED`；task / run 继续共用同一
   白名单，未知 / 内部值仍收敛为 `null`。新增两条真实 PostgreSQL + route
   handler 正反例锁住两个缺口；不改 API 路径、DTO 字段、404 语义、latest、
   作者隔离、issue 映射或零写入行为，无 migration。
+- **C1-D-D-D-I-REV-01 本地复审通过**：生产来源与执行层 / 队列 /
+  生命周期码一致；构建产物无数据库探针确认三个稳定码原样返回、未知值
+  收敛 `null`，两项移除白名单的灵敏度均命中并还原。workflow 1303 / web 925
+  收集数与全仓 2555 相符；format / lint / typecheck / build / whitespace
+  通过。本机 PostgreSQL / Docker 不可用，真实 DB、九段 E2E 与空库未独立
+  复跑，作为环境缺口保留。下一步只做 C1-D-D-D-J 严格客户端 parser / fetch，
+  不接页面或浏览器 E2E。
 
 - **C1-D-D-D-H 实现（REV-01 后本地复审通过）**：`createWorkerRuntime` 在
   generation-task registry 注册 `createNovelContinuityReviewWorkflow({ db,
