@@ -3,10 +3,10 @@
   "card": "docs/tasks/C1-D-D-D-M-continuity-review-browser-e2e.md",
   "status": "ready_for_review",
   "baseCommit": "1b327e4",
-  "traeCommit": null,
+  "traeCommit": "f0cb4efa207dadce693df5f0e932ea09a15dc68e",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-23T17:05:00+08:00",
+  "updatedAt": "2026-11-23T16:53:32+08:00",
   "nextCard": null
 }
