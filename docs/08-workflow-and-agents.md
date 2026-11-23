@@ -6901,7 +6901,7 @@ scene / foreshadowing / question`。
   hidden 与后台失败保留数据两项灵敏度均命中并恢复。下一步
   C1-D-D-D-N 增加作者显式 POST 入队 API 与严格 client：provider / model
   只取服务端配置，不自动入队、不提前做 UI。
-- **C1-D-D-D-N 显式入队 API / client（已实现，待复审）**：
+- **C1-D-D-D-N 显式入队 API / client（本地复审通过）**：
   `POST /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`
   复用 `enqueueNovelChapterCandidateContinuityReview`，只创建 `continuity.review`
   generation task。
@@ -6933,3 +6933,8 @@ scene / foreshadowing / question`。
   - 灵敏度：移除 client 的 `created` 与 HTTP 状态一致性检查 → 1 failed / 8；
     移除 enqueue 的 Candidate 状态与 Work / Chapter 归属条件 →
     2 failed / 11 并产生任务；两项均恢复。
+- **C1-D-D-D-N 本地复审通过**：Codex 独立复跑 route **11/11**、client
+  **8/8**、web **1000**、全仓 **2630**、完整 E2E **271** 与
+  format / lint / typecheck / build / whitespace；两项灵敏度命中并恢复。
+  显式入队 API / client 边界成立。按用户要求 N 后暂停，显式入队 UI、
+  新增 browser E2E、问题处置 / 采纳 / 写回和自动入队均未开始。

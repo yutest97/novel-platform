@@ -2808,6 +2808,7 @@ UUID `requestId`。不自动入队、不调 Provider、不含 UI 或 browser E2E
 | AT-WF-834 | client 本地校验与请求形状 | 四个参数非法时 400 `VALIDATION_FAILED` 且不发 fetch；POST 同源、body 恰好 `{ requestId }`、`credentials='same-origin'`、`no-store`、signal 透传 | `apps/web/src/lib/api.ts`（`requestContinuityReview`）、`apps/web/test/continuity-review-client.test.ts` |
 | AT-WF-835 | client 严格解析与错误映射 | 201 必须 `created=true`、200 必须 `created=false`，否则 `INTERNAL_ERROR`；未知 2xx / 未知字段 / taskId 非 UUID / `created` 非 boolean → `INTERNAL_ERROR`；401 / 403 / 404 / 409 稳定码原样保留 | 同上 |
 | AT-WF-836 | C1-D-D-D-N 实现与验证 | 新增 route 11 条真实 PostgreSQL 用例 + client 8 条；web 981 → **1000**、全仓 2611 → **2630**；workflow 1303 / worker 75 不变；九段 E2E 回归 **271**；空库 **25 / 35 / 40 / 121**（无 migration）；两项灵敏度命中并还原 | 同上 |
+| AT-WF-837 | C1-D-D-D-N 本地复审通过 | Codex 独立复跑 route 11/11、client 8/8、web **1000**、全仓 **2630**、完整 E2E **271** 与 format / lint / typecheck / build / whitespace；两项灵敏度命中并还原。未发现阻断项；按用户要求 N 后暂停，不创建 UI / E2E 下一卡 | route / client 测试、Codex 复审记录 |
 
 回归数字：web **1000**（+19）、workflow **1303**、worker **75**、全仓
 **2630**；九段 E2E 回归 **271**；空库 **25 / 35 / 40 / 121** 不变（无
