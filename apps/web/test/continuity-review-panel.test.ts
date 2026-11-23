@@ -496,3 +496,69 @@ describe('轮询动作', () => {
     }
   });
 });
+
+describe('后台轮询失败的局部错误', () => {
+  it('error + 已有数据：继续暴露原 task / run，并提供局部提示与重新读取', () => {
+    const data = view({
+      task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+      run: run({ status: 'running', passed: null, finishedAt: null }),
+    });
+    const panel = continuityReviewPanelView('error', data, 'INTERNAL_ERROR');
+    expect(panel.state).toBe('error');
+    expect(panel.task?.statusLabel).toBe('处理中');
+    expect(panel.run?.statusLabel).toBe('进行中');
+    expect(panel.canReload).toBe(true);
+    expect(panel.errorCode).toBe('INTERNAL_ERROR');
+    expect(panel.text).toContain('后台刷新失败');
+    expect(panel.detail).toContain('已保留上次成功结果');
+  });
+
+  it('error + 已有问题明细：结论与 issues 不丢失', () => {
+    const data = view({
+      task: { status: 'succeeded', currentStep: null, errorCode: null },
+      run: run({
+        passed: false,
+        issueCount: 2,
+        issues: [issue(), issue({ category: 'timeline' })],
+      }),
+    });
+    const panel = continuityReviewPanelView('error', data, 'INTERNAL_ERROR');
+    expect(panel.task?.statusLabel).toBe('已完成');
+    expect(panel.run?.statusLabel).toBe('已完成');
+    expect(panel.issues).toHaveLength(2);
+    expect(panel.issues[0]?.evidence).toBe('他已是筑基期。');
+    expect(panel.issues[1]?.categoryLabel).toBe('时间线');
+    expect(panel.canReload).toBe(true);
+  });
+
+  it('not_found + 已有数据：保留上次结果，只给局部提示', () => {
+    const data = view({
+      task: { status: 'queued', currentStep: null, errorCode: null },
+      run: null,
+    });
+    const panel = continuityReviewPanelView('not_found', data, null);
+    expect(panel.state).toBe('not_found');
+    expect(panel.task?.statusLabel).toBe('排队中');
+    expect(panel.run).toBeNull();
+    expect(panel.runMissing).toBe(true);
+    expect(panel.canReload).toBe(true);
+    expect(panel.errorCode).toBeNull();
+    expect(panel.detail).toContain('已保留上次成功结果');
+  });
+
+  it('失败态即使数据仍可轮询也不会再 schedule', () => {
+    const data = view({
+      task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+      run: run({ status: 'running', passed: null, finishedAt: null }),
+    });
+    expect(
+      continuityReviewPollingAction({
+        state: 'error',
+        data,
+        visibility: 'visible',
+        focused: false,
+        disposed: false,
+      }),
+    ).toBe('idle');
+  });
+});

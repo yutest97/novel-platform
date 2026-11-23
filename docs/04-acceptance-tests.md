@@ -2724,12 +2724,14 @@ format / lint / typecheck / build / whitespace 通过。
 | AT-WF-803 | 恢复可见 | `visible + ready + 可轮询` 且有恢复信号时 `refresh-now`，刷新后退避重置为 1s 再调度 | 同上（轮询动作 2） |
 | AT-WF-804 | focus / disposed | 恢复信号才立即刷新；`disposed` / 终态 / 数据缺失 → `stop`；非 ready → `idle` | 同上（轮询动作 3） |
 | AT-WF-805 | 页面轮询接线 | 只有 `ready` 且可轮询时调度；切换候选 / 手动重读 / 卸载 / 终态停止旧循环；每次请求使用当前 candidate id、AbortController 与调用前单调序号，旧响应完全静默 | `apps/web/app/works/[id]/chapters/[chapterId]/page.tsx`、`continuity-review-panel.ts` |
-| AT-WF-806 | 后台轮询数据语义 | 轮询不切 `loading`、不清空已有数据；成功原子替换；失败保留最近成功数据、显示局部错误 / 重新读取并停止调度 | 同上 |
+| AT-WF-806 | 后台轮询数据语义 | 轮询不切 `loading`、不清空已有数据；成功原子替换；失败保留最近成功数据并停止调度。`continuityReviewPanelView('error' / 'not_found', data, …)` 在 `data !== null` 时继续暴露原 task / run / runMissing / issues，只把文案覆盖为局部失败提示并置 `canReload=true`；`data=null` 的初次读取失败仍走完整错误 / 信息态 | 同上（后台轮询失败的局部错误 1–3） |
 | AT-WF-807 | 只读边界 | 轮询不改 URI、storage、candidate、chapter、review task 或任何业务状态；无处置 / 重试 / 采纳 / 写回 / 入队入口，无后端 / DTO / migration 改动 | 同上 |
-| AT-WF-808 | C1-D-D-D-L 实现与验证 | 新增 12 条纯 helper 测试；web 965 → **977**、全仓 2595 → **2607**；workflow 1303 / worker 75 不变；无 migration；两项灵敏度命中并还原；format / lint / typecheck / build 通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx` |
+| AT-WF-808 | C1-D-D-D-L 实现与验证 | 新增 16 条纯 helper 测试（12 条轮询 + 4 条后台失败保留结果）；web 965 → **981**、全仓 2595 → **2611**；workflow 1303 / worker 75 不变；无 migration；两轮共四项灵敏度命中并还原；format / lint / typecheck / build 通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx` |
+| AT-WF-809 | 后台失败不再调度 | `continuityReviewPollingAction({ state: 'error', data: 可轮询数据, … })` 仍返回 `idle`，失败后不得排下一次 timer；`not_found` 同理 | 同上（后台轮询失败的局部错误 4、轮询动作 3） |
+| AT-WF-810 | C1-D-D-D-L-REV-01 返工 | 修复“后台轮询失败清空面板”阻断项：仅改 panel helper、测试、page 与文档；新增 4 条回归用例（error 保留 task/run、error 保留 issues/结论、not_found 保留上次结果、失败态不 schedule）；目标 34/34、web **981**、workflow **1303**、worker **75**、全仓 **2611**；无 migration、无 browser E2E | 同上 |
 
-回归数字：web 965 → **977**（新增 **12** 条纯 helper 测试），
-workflow **1303**、worker **75** 不变；全仓 2595 → **2607**。
+回归数字：web 965 → **981**（新增 **16** 条纯 helper 测试，其中 REV-01
+新增 **4** 条），workflow **1303**、worker **75** 不变；全仓 2595 → **2611**。
 九段 E2E 基线仍为 **261**、空库 **25 / 35 / 40 / 121** 不变（无 migration）。
 本轮未新增 browser E2E；按任务卡「不做 browser E2E」，九段 E2E 未在本轮
 重新执行，基线数字沿用 K 卡验收结果。
@@ -2739,4 +2741,8 @@ workflow **1303**、worker **75** 不变；全仓 2595 → **2607**。
 1. `shouldPollContinuityReview` 恒返回 `false` → 3 条可轮询用例
    （queued / processing / running）及 2 条依赖用例失败（5 failed / 30）；
 2. `visibility='hidden'` 仍返回 `refresh-now` → hidden 用例失败
-   （1 failed / 30）。
+   （1 failed / 30）；
+3. REV-01：`error / not_found + 已有数据` 仍走完整空错误态 → 3 条
+   保留结果用例失败（3 failed / 34）；
+4. REV-01：`continuityReviewPollingAction` 允许 `error` 继续调度 → 失败态
+   不调度用例与既有非 ready 用例失败（2 failed / 34）。

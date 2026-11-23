@@ -429,66 +429,32 @@ function readyWithoutRunView(task: ContinuityReviewView['task']): ContinuityRevi
 }
 
 /**
- * 由四态 + 已解析数据 + 稳定错误码推导面板展示模型。
+ * 后台轮询失败时保留上一份成功结果，只覆盖局部失败文案。
  *
- * `not_found` 是信息态（固定文案、无红色系统错误）；
- * `error` 只展示稳定错误码对应的中文文案，不回显响应正文。
+ * 面板仍暴露 task / run / runMissing / issues，页面据此继续渲染上次结论，
+ * 同时通过 `canReload` 提供「重新读取」；初次读取失败（`data=null`）仍走
+ * 完整错误 / 信息态，不经过这里。
  */
-export function continuityReviewPanelView(
-  state: ContinuityReviewPanelState,
-  data: ContinuityReviewView | null,
+function localFailureView(
+  base: ContinuityReviewPanelView,
+  state: 'not_found' | 'error',
+  text: string,
+  detail: string,
   errorCode: string | null,
 ): ContinuityReviewPanelView {
-  if (state === 'idle') {
-    return panel('idle', '尚未读取连续性审阅', '', 'muted', false, null, null, null, false, []);
-  }
-  if (state === 'loading') {
-    return panel('loading', '正在读取连续性审阅…', '', 'info', false, null, null, null, false, []);
-  }
-  if (state === 'not_found') {
-    return panel(
-      'not_found',
-      '暂无连续性审阅记录',
-      '该候选还没有连续性审阅任务，不影响预览与采纳。',
-      'muted',
-      false,
-      null,
-      null,
-      null,
-      false,
-      [],
-    );
-  }
-  if (state === 'error') {
-    return panel(
-      'error',
-      '连续性审阅读取失败',
-      errorDetail(errorCode),
-      'danger',
-      true,
-      errorCode,
-      null,
-      null,
-      false,
-      [],
-    );
-  }
-  if (data === null) {
-    // 理论上不可达（ready 必有数据），保守给出可重读的安全态。
-    return panel(
-      'ready',
-      '连续性审阅读取失败',
-      CONTINUITY_ERROR_DETAIL_FALLBACK,
-      'danger',
-      true,
-      null,
-      null,
-      null,
-      false,
-      [],
-    );
-  }
+  return {
+    ...base,
+    state,
+    text,
+    detail,
+    tone: 'warn',
+    canReload: true,
+    errorCode,
+  };
+}
 
+/** 由一份成功数据推导 ready 展示模型（失败包装与正常展示共用）。 */
+function readyReviewPanelView(data: ContinuityReviewView): ContinuityReviewPanelView {
   const taskView = toPanelTask(data.task);
   if (data.run === null) {
     return readyWithoutRunView(data.task);
@@ -552,4 +518,88 @@ export function continuityReviewPanelView(
     false,
     issues,
   );
+}
+
+/**
+ * 由四态 + 已解析数据 + 稳定错误码推导面板展示模型。
+ *
+ * `not_found` 是信息态（固定文案、无红色系统错误）；
+ * `error` 只展示稳定错误码对应的中文文案，不回显响应正文。
+ * `error / not_found` 携带已有数据时表示后台轮询失败：继续展示上一份
+ * task / run / issues，只额外给出局部失败提示与「重新读取」。
+ */
+export function continuityReviewPanelView(
+  state: ContinuityReviewPanelState,
+  data: ContinuityReviewView | null,
+  errorCode: string | null,
+): ContinuityReviewPanelView {
+  if (state === 'idle') {
+    return panel('idle', '尚未读取连续性审阅', '', 'muted', false, null, null, null, false, []);
+  }
+  if (state === 'loading') {
+    return panel('loading', '正在读取连续性审阅…', '', 'info', false, null, null, null, false, []);
+  }
+  if (state === 'not_found') {
+    if (data !== null) {
+      return localFailureView(
+        readyReviewPanelView(data),
+        'not_found',
+        '后台刷新未找到审阅记录',
+        '已保留上次成功结果；审阅记录可能已被移除。',
+        null,
+      );
+    }
+    return panel(
+      'not_found',
+      '暂无连续性审阅记录',
+      '该候选还没有连续性审阅任务，不影响预览与采纳。',
+      'muted',
+      false,
+      null,
+      null,
+      null,
+      false,
+      [],
+    );
+  }
+  if (state === 'error') {
+    if (data !== null) {
+      return localFailureView(
+        readyReviewPanelView(data),
+        'error',
+        '后台刷新失败，显示上次结果',
+        `${errorDetail(errorCode)}已保留上次成功结果。`,
+        errorCode,
+      );
+    }
+    return panel(
+      'error',
+      '连续性审阅读取失败',
+      errorDetail(errorCode),
+      'danger',
+      true,
+      errorCode,
+      null,
+      null,
+      false,
+      [],
+    );
+  }
+  if (data === null) {
+    // 理论上不可达（ready 必有数据），保守给出可重读的安全态。
+    return panel(
+      'ready',
+      '连续性审阅读取失败',
+      CONTINUITY_ERROR_DETAIL_FALLBACK,
+      'danger',
+      true,
+      null,
+      null,
+      null,
+      false,
+      [],
+    );
+  }
+
+  return readyReviewPanelView(data);
 }

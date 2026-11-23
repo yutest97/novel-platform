@@ -3,10 +3,10 @@
   "card": "docs/tasks/C1-D-D-D-L-continuity-review-polling.md",
   "status": "ready_for_review",
   "baseCommit": "fa14f44",
-  "traeCommit": "c00c5b2",
+  "traeCommit": null,
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-23T15:10:00+08:00",
+  "updatedAt": "2026-11-23T16:40:00+08:00",
   "nextCard": null
 }

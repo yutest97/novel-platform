@@ -6850,12 +6850,16 @@ scene / foreshadowing / question`。
     旧序号或候选不符的响应完全静默；已有在途请求时不并发。
   - 可见性：`document.visibilityState='hidden'` 清除 timer 且不发起新请求；
     恢复 `visible` 或窗口 `focus` 时立即后台刷新一次，退避重置为 1s 后继续。
-  - 数据语义：后台轮询不切 `loading`、不清空已有数据；成功原子替换；
-    失败保留最近成功数据，只切局部错误 / 「重新读取」并停止后续调度。
+  - 数据语义：后台轮询不切 `loading`、不清空已有数据；成功原子替换。
+    失败时保留最近成功数据并停止调度；`continuityReviewPanelView` 对
+    `error / not_found` 且 `data !== null` 的场景继续暴露原 task / run /
+    runMissing / issues，只覆盖为局部失败文案、`tone='warn'` 与
+    `canReload=true`。`data=null` 的初次读取失败仍走完整错误 / 信息态。
     轮询不改变 URI、storage、candidate、chapter、review task 或任何业务状态。
-  - 测试：`apps/web/test/continuity-review-panel.test.ts` 18 → **30** 条纯
-    单测（新增 12 条轮询判定 / 退避 / 动作）；web 965 → **977**、全仓
-    2595 → **2607**，workflow **1303** / worker **75** 不变；无 migration。
-    两项灵敏度（shouldPoll 恒 false、hidden 仍 refresh）分别命中 5 / 1 条
-    失败并还原。九段 E2E 基线 **261** 未在本轮重新执行，browser E2E 按卡面
-    留给 C1-D-D-D-M。
+  - 测试：`apps/web/test/continuity-review-panel.test.ts` 18 → **34** 条纯
+    单测（新增 12 条轮询判定 / 退避 / 动作与 4 条后台失败保留结果）；
+    web 965 → **981**、全仓 2595 → **2611**，workflow **1303** / worker
+    **75** 不变；无 migration。两轮四项灵敏度（shouldPoll 恒 false、hidden
+    仍 refresh、关闭 data 保留分支、允许 error 继续调度）分别命中
+    5 / 1 / 3 / 2 条失败并还原。九段 E2E 基线 **261** 未在本轮重新执行，
+    browser E2E 按卡面留给 C1-D-D-D-M。
