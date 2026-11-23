@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-N",
   "card": "docs/tasks/C1-D-D-D-N-continuity-review-enqueue-api-client.md",
-  "status": "trae_working",
+  "status": "ready_for_review",
   "baseCommit": "3bb5a36",
   "traeCommit": null,
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-23T17:25:00+08:00",
+  "updatedAt": "2026-11-23T18:40:00+08:00",
   "nextCard": null
 }

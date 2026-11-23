@@ -6901,3 +6901,35 @@ scene / foreshadowing / question`。
   hidden 与后台失败保留数据两项灵敏度均命中并恢复。下一步
   C1-D-D-D-N 增加作者显式 POST 入队 API 与严格 client：provider / model
   只取服务端配置，不自动入队、不提前做 UI。
+- **C1-D-D-D-N 显式入队 API / client（已实现，待复审）**：
+  `POST /api/works/:workId/chapters/:chapterId/candidates/:candidateId/continuity-review`
+  复用 `enqueueNovelChapterCandidateContinuityReview`，只创建 `continuity.review`
+  generation task。
+  - 校验顺序：可信 Origin → 作者会话 → 三个路径 id 的 UUID（统一小写）→
+    小请求体（默认 8KB）→ Provider 配置 → 入队服务；
+  - 请求体严格白名单只有 `requestId`（必填 UUID）；`provider` / `model` /
+    `authorId` / `maxChapters` / task 状态不可由请求体控制，出现即 400；
+  - provider / model 只来自服务端 `readProviderConfig()` + `createModelProvider()`；
+    只读配置、构造 Provider，不发起网络请求、不调用模型；
+  - 首次创建 → 201 `{ taskId, created: true }`；同 requestId 同 fingerprint →
+    200 `{ taskId, created: false }`；异 fingerprint → 409
+    `TASK_REQUEST_CONFLICT`；归属 / 状态失败统一 404（复用服务层
+    `NOT_FOUND` / `CHAPTER_CANDIDATE_NOT_FOUND`）；
+  - Provider 配置不可用 → 502 `MODEL_NOT_CONFIGURED`，不创建任务，不回显
+    Key / Base URL / 环境变量；响应 `Cache-Control: no-store`，只含
+    `taskId` / `created`，不含正文、prompt、snapshot、租约或 Worker；
+  - 冻结决策：**候选生成后不自动入队**。作者必须显式提交 `requestId`；
+    入队入口不接 UI、不做浏览器 E2E，也不改变 Worker / Provider / 数据库。
+  - 严格 client `requestContinuityReview(workId, chapterId, candidateId,
+    requestId, { signal? })`：四个参数本地 UUID 校验（不合法不发 fetch）；
+    同源 POST，body 恰好 `{ requestId }`，`credentials='same-origin'`；
+    只接受 200 / 201，并强制 `created` 与状态一致，否则 `INTERNAL_ERROR`；
+    401 / 403 / 404 / 409 稳定码原样保留；未知 2xx / 畸形响应收敛
+    `INTERNAL_ERROR`，不回显正文。
+  - 测试：route **11** 条真实 PostgreSQL / route handler 用例，client
+    **8** 条纯单测；web 981 → **1000**、全仓 2611 → **2630**；
+    workflow **1303** / worker **75** 不变；九段 E2E 回归 **271**；
+    空库 **25 / 35 / 40 / 121**（无 migration）。
+  - 灵敏度：移除 client 的 `created` 与 HTTP 状态一致性检查 → 1 failed / 8；
+    移除 enqueue 的 Candidate 状态与 Work / Chapter 归属条件 →
+    2 failed / 11 并产生任务；两项均恢复。

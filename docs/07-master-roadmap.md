@@ -159,7 +159,7 @@
 | **C1-D-D-D-K** | Continuity review 只读 UI | 章节候选详情展示 task / run / issues、四态与请求隔离；不含轮询、动作、写回或 E2E | 本地复审通过：panel helper + 页面只读卡，abort + 单调序号隔离，18 条测试；全仓 2595 / E2E 261 / 空库 25 / 35 / 40 / 121 |
 | **C1-D-D-D-L** | Continuity review 自动轮询 | 在 K 卡只读卡上补 queued / processing / running 轮询、1s→2s→5s 退避、hidden 暂停与 visible / focus 立即刷新；后台失败保留上次结果并停止调度；仍不含问题处置、采纳或写回 | 本地复审通过：纯 helper + 章节页接线，16 条测试；web 981 / 全仓 2611 / workflow 1303 / worker 75；无 migration |
 | **C1-D-D-D-M** | Continuity review browser E2E | 仅为 L 的轮询 / 可见性刷新补浏览器 E2E；不含问题处置、采纳或写回 | 本地复审通过：新增 **10** 条 `@continuity-review` 浏览器 E2E；Codex 独立复跑完整 E2E **271**、全仓 **2611**、整脚本 exit 0；无 migration |
-| **C1-D-D-D-N** | Continuity review 显式入队 API 与 client | 为已有入队服务补作者显式 POST 与严格客户端；provider / model 仅服务端配置，201/200 幂等与安全 404/409；不自动入队、不含 UI | 已建卡，待执行 |
+| **C1-D-D-D-N** | Continuity review 显式入队 API 与 client | 为已有入队服务补作者显式 POST 与严格客户端；provider / model 仅服务端配置，201/200 幂等与安全 404/409；不自动入队、不含 UI | 已实现，待复审：复用 C1-D-D-D-D 入队服务，route 11 + client 8 条测试；web **1000** / 全仓 **2630** / workflow 1303 / worker 75；九段 E2E **271**；无 migration |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
 | **M2-B4** | 资源余额流水 | 表、API、UI、E2E | **暂停**（不删除） |

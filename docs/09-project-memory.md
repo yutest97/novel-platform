@@ -112,8 +112,11 @@
   C1-D-D-D-M Continuity review browser E2E 本地复审通过
   （新增 10 条 @continuity-review；九段 E2E 261 → 271；web 981 /
   全仓 2611 / workflow 1303 / worker 75 / 无 migration）
-  C1-D-D-D-N Continuity review 显式入队 API / client 已建卡、待执行
-  下一步 C1-D-D-D-N；问题处置、采纳与写回继续后移
+  C1-D-D-D-N Continuity review 显式入队 API / client 已实现、待复审
+  （web 1000 / 全仓 2630 / workflow 1303 / worker 75 / 九段 E2E 271 /
+  空库 25 / 35 / 40 / 121 / 无 migration）
+  下一步：显式入队 UI 按钮与 @continuity-review 浏览器 E2E 小卡；
+  问题处置、采纳、写回与自动入队继续后移
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为

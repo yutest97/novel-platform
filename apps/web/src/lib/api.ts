@@ -5073,3 +5073,119 @@ export async function fetchContinuityReview(
     throw error;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Continuity review 显式入队（C1-D-D-D-N）                                      */
+/* -------------------------------------------------------------------------- */
+
+/** 显式创建的 continuity.review 任务（恰好 2 字段，不含 provider / model）。 */
+export interface ContinuityReviewEnqueueResult {
+  readonly taskId: string;
+  readonly created: boolean;
+}
+
+/** 成功响应字段白名单（顺序与契约一致）。 */
+const CONTINUITY_REVIEW_ENQUEUE_KEYS = ['taskId', 'created'] as const;
+
+class ContinuityReviewEnqueuePayloadError extends Error {
+  constructor() {
+    super('Continuity review 入队响应不合法');
+    this.name = 'ContinuityReviewEnqueuePayloadError';
+  }
+}
+
+function continuityReviewEnqueueFail(): never {
+  throw new ContinuityReviewEnqueuePayloadError();
+}
+
+function continuityReviewEnqueueObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    continuityReviewEnqueueFail();
+  }
+  const raw = value as Record<string, unknown>;
+  for (const key of Object.keys(raw)) {
+    if (!(CONTINUITY_REVIEW_ENQUEUE_KEYS as readonly string[]).includes(key)) {
+      continuityReviewEnqueueFail();
+    }
+  }
+  return raw;
+}
+
+/**
+ * 严格解析入队成功响应（C1-D-D-D-N）。
+ *
+ * - 只接受恰好 `taskId` / `created` 两个字段，未知 / 缺失 / 数组 / null 一律拒绝；
+ * - `taskId` 必须是 UUID，`created` 必须是 boolean；
+ * - HTTP 状态与 `created` 的一致性由调用方校验，这里只做形状校验。
+ */
+export function parseContinuityReviewEnqueueResult(value: unknown): ContinuityReviewEnqueueResult {
+  const raw = continuityReviewEnqueueObject(value);
+  const taskId = raw['taskId'];
+  if (typeof taskId !== 'string' || !UUID_PATTERN.test(taskId)) {
+    continuityReviewEnqueueFail();
+  }
+  const created = raw['created'];
+  if (typeof created !== 'boolean') {
+    continuityReviewEnqueueFail();
+  }
+  return { taskId, created };
+}
+
+/**
+ * 作者显式请求一次 Continuity review（C1-D-D-D-N）。
+ *
+ * - 四个参数先在本地做 UUID 校验，非法值直接 400 `VALIDATION_FAILED` 且不发请求；
+ * - 只发同源 POST，body 恰好 `{ requestId }`，凭据由浏览器自动携带，可选 signal；
+ * - provider / model 只由服务端配置决定，客户端无法提交；
+ * - 只接受 200 / 201：201 必须 `created=true`，200 必须 `created=false`，
+ *   否则 `INTERNAL_ERROR`；
+ * - 401 / 403 / 404 / 409 等稳定错误码沿用 `apiRequest` 的映射原样上抛；
+ * - 未知 2xx、畸形响应或字段不合法一律收敛 `INTERNAL_ERROR`，不回显响应正文；
+ * - 不写 localStorage / sessionStorage / URL / 日志，也不影响只读 GET 契约。
+ */
+export async function requestContinuityReview(
+  workId: string,
+  chapterId: string,
+  candidateId: string,
+  requestId: string,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<ContinuityReviewEnqueueResult> {
+  for (const id of [workId, chapterId, candidateId, requestId]) {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+      throw new ApiError('VALIDATION_FAILED', 400);
+    }
+  }
+
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(workId)}/chapters/${encodeURIComponent(
+      chapterId,
+    )}/candidates/${encodeURIComponent(candidateId)}/continuity-review`,
+    {
+      method: 'POST',
+      body: { requestId },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
+
+  if (status !== 200 && status !== 201) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+
+  let parsed: ContinuityReviewEnqueueResult;
+  try {
+    parsed = parseContinuityReviewEnqueueResult(body);
+  } catch (error) {
+    if (error instanceof ContinuityReviewEnqueuePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+
+  if (status === 201 && parsed.created !== true) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  if (status === 200 && parsed.created !== false) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  return parsed;
+}

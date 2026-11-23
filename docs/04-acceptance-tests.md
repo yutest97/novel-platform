@@ -2786,3 +2786,37 @@ API 由 `page.route` 精确控制时序；候选直接种入真实 `chapter_cand
    显示上次结果」）。
 
 两项恢复后目标 10/10。
+
+## C1-D-D-D-N：Continuity review 显式入队 API 与严格 client
+
+N 卡在既有只读 GET 上增加作者**显式**创建 `continuity.review` 任务的 POST，
+复用 C1-D-D-D-D 的幂等入队服务；provider / model 只取服务端配置，请求体只允许
+UUID `requestId`。不自动入队、不调 Provider、不含 UI 或 browser E2E。
+
+| 编号 | 场景 | 断言 | 实现 |
+| --- | --- | --- | --- |
+| AT-WF-824 | 首次创建 | 合法 `{ requestId }` → 201 `{ taskId, created: true }`；任务 `taskType='continuity.review'`、chapter / provider / model 来自服务端、`inputSnapshot` 只含 `candidateId`、`status='queued'` | `apps/web/app/api/works/[id]/chapters/[chapterId]/candidates/[candidateId]/continuity-review/route.ts`（POST） |
+| AT-WF-825 | 幂等重试 | 同 requestId 同 fingerprint → 200 `created=false`、同 taskId、任务数不增 | 同上 |
+| AT-WF-826 | 请求体严格白名单 | malformed JSON / 空 body / 数组 / 缺 requestId / 非 UUID / 非字符串 / 未知 `provider`、`model`、`authorId`、`maxChapters` / 超长 body → 400 `VALIDATION_FAILED` 且零写入 | 同上、`apps/web/test/continuity-review-enqueue-api.test.ts` |
+| AT-WF-827 | 路径 UUID | Work / Chapter / Candidate 任一非 UUID → 400 `VALIDATION_FAILED` 且零写入 | 同上 |
+| AT-WF-828 | 权限与来源 | 未登录 401；管理员 403；缺 Origin 403 `INVALID_ORIGIN`；均零写入 | 同上 |
+| AT-WF-829 | 归属统一 404 | 跨作者 Work、跨章节 Candidate、跨作品 Candidate → 统一 404，不区分存在性，零写入 | 同上 |
+| AT-WF-830 | Candidate 状态门禁 | Candidate 已被 adopted 后首次 requestId → 404，不创建任务 | 同上 |
+| AT-WF-831 | requestId 冲突 | 同 requestId 不同 candidate fingerprint → 409 `TASK_REQUEST_CONFLICT`，不覆盖既有任务 | 同上 |
+| AT-WF-832 | Provider 配置不可用 | `openai-compatible` 缺配置 → 502 `MODEL_NOT_CONFIGURED`，不创建任务，不回显 Key / Base URL / 环境变量 | 同上 |
+| AT-WF-833 | 脱敏与零副作用 | 成功响应只有 `taskId` / `created` 且 `no-store`；响应与数据库 snapshot 不含正文 / prompt / Key / 租约 / Worker；不写 review run / issue / task_contexts / llm_call_logs / audit | 同上 |
+| AT-WF-834 | client 本地校验与请求形状 | 四个参数非法时 400 `VALIDATION_FAILED` 且不发 fetch；POST 同源、body 恰好 `{ requestId }`、`credentials='same-origin'`、`no-store`、signal 透传 | `apps/web/src/lib/api.ts`（`requestContinuityReview`）、`apps/web/test/continuity-review-client.test.ts` |
+| AT-WF-835 | client 严格解析与错误映射 | 201 必须 `created=true`、200 必须 `created=false`，否则 `INTERNAL_ERROR`；未知 2xx / 未知字段 / taskId 非 UUID / `created` 非 boolean → `INTERNAL_ERROR`；401 / 403 / 404 / 409 稳定码原样保留 | 同上 |
+| AT-WF-836 | C1-D-D-D-N 实现与验证 | 新增 route 11 条真实 PostgreSQL 用例 + client 8 条；web 981 → **1000**、全仓 2611 → **2630**；workflow 1303 / worker 75 不变；九段 E2E 回归 **271**；空库 **25 / 35 / 40 / 121**（无 migration）；两项灵敏度命中并还原 | 同上 |
+
+回归数字：web **1000**（+19）、workflow **1303**、worker **75**、全仓
+**2630**；九段 E2E 回归 **271**；空库 **25 / 35 / 40 / 121** 不变（无
+migration、无 UI 改动）。
+
+灵敏度（执行后还原）：
+
+1. 移除 client 中 `created` 与 HTTP 201 / 200 的一致性检查 →
+   「2xx 畸形 / created 不匹配」用例失败（1 failed / 8），201 + `created=false`
+   被错误接受；
+2. 移除 enqueue 服务的 Candidate `status='candidate'` 与 Work / Chapter 归属
+   条件 → adopted 与跨章节用例失败（2 failed / 11），并实际创建了任务。

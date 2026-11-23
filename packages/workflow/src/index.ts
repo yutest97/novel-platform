@@ -987,6 +987,13 @@ export {
 } from './novel/continuity-review-workflow.js';
 
 export {
+  CONTINUITY_REVIEW_TASK_TYPE,
+  enqueueNovelChapterCandidateContinuityReview,
+  type EnqueueNovelChapterCandidateContinuityReviewInput,
+  type EnqueueNovelChapterCandidateContinuityReviewResult,
+} from './novel/continuity-review-enqueue.js';
+
+export {
   CONTINUITY_REVIEW_RUN_STATUSES,
   CONTINUITY_REVIEW_TASK_STATUSES,
   CONTINUITY_REVIEW_TASK_STEPS,
