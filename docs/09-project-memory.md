@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-22
+- 更新日期：2026-11-23
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -107,7 +107,9 @@
   （web 947 / 全仓 2577 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-K Continuity review 只读 UI 本地复审通过
   （web 965 / 全仓 2595 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
-  当前阶段暂停：不创建或派发 C1-D-D-D-L 轮询 / E2E 卡
+  C1-D-D-D-L Continuity review 自动轮询 Trae 实现完成、待本地复审
+  （web 977 / 全仓 2607 / workflow 1303 / worker 75 / 无 migration）
+  下一步 C1-D-D-D-M browser E2E；问题处置、采纳与写回继续后移
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1530,7 +1532,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-I-REV-01 | Continuity review 稳定错误码白名单 | 本地复审通过：生产来源与正反例成立，未知值仍 null；两项灵敏度命中，web 925 / 全仓 2555；数据库 / E2E 环境缺口保留 |
 | C1-D-D-D-J | Continuity review 只读 client | 本地复审通过：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条测试，全仓 2577 / E2E 261 / 空库 25 / 35 / 40 / 121 |
 | C1-D-D-D-K | Continuity review 只读 UI | 本地复审通过：章节候选详情只读卡展示 task / run / issues 与四态；abort + 单调序号隔离；18 条测试，全仓 2595 / E2E 261 / 空库 25 / 35 / 40 / 121 |
-| C1-D-D-D-L | Continuity review 轮询与 E2E | **暂停，未建卡**：后续再补可见性 / 显式刷新与 browser E2E；不含问题处置、采纳或写回 |
+| C1-D-D-D-L | Continuity review 自动轮询 | Trae 实现完成、待本地复审：queued / processing / running 轮询、1s→2s→5s 退避、hidden 暂停、visible / focus 立即刷新；后台失败保留数据并停止调度；12 条测试，web 977 / 全仓 2607 / workflow 1303 / worker 75；无 migration |
+| C1-D-D-D-M | Continuity review browser E2E | **未建卡**：仅为 L 的轮询 / 可见性刷新补浏览器 E2E；不含问题处置、采纳或写回 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -2645,6 +2648,19 @@ C1-D-D-D-K 卡：
   **2595**、九段 E2E **261**、空库 **25 / 35 / 40 / 121** 与静态 / build
   全部独立通过；两项灵敏度命中并还原。按用户要求 K 后暂停，C1-D-D-D-L
   轮询与 browser E2E 未建卡、未开始；
+- `C1-D-D-D-L` Trae 实现完成、待本地复审：Continuity review 只读卡增加
+  自动轮询。`shouldPollContinuityReview` 只在 task `queued / processing` 或
+  run `running` 时返回 true；`nextContinuityReviewPollDelay` 按 1s → 2s →
+  5s 退避、5s 封顶、非法值回 1s；`continuityReviewPollingAction` 统一推导
+  `idle / schedule / refresh-now / stop`。章节页只在 `ready` 且可轮询时调度，
+  hidden 清 timer 不请求，visible / focus 立即后台刷新并重置退避；切换候选、
+  手动重读、终态、卸载停止旧循环，继续用 candidate id + AbortController +
+  单调序号防迟到覆盖。后台轮询不切 loading / 不清数据，失败保留最近成功
+  数据、显示局部错误并停止调度。新增 12 条纯 helper 测试；web 965 → **977**、
+  全仓 2595 → **2607**，workflow 1303 / worker 75 不变；无 migration。两项
+  灵敏度（shouldPoll 恒 false、hidden 仍 refresh）分别命中 5 / 1 条失败并
+  还原。按卡面不做 browser E2E，九段 E2E 未在本轮重新执行，留待
+  C1-D-D-D-M；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3617,11 +3633,11 @@ C1-D-D-D-K 完成后的当前收集基线：
      deferred constraint trigger 校验 succeeded+passed=false run 的实际行数
      等于 `issue_count`，不得出现声明 1 条却保存 3 条或声明 2 条只保存 1 条。
      REV-01 已修复并独立复审 28/28 通过，风险关闭。~~
-109. （C1-D-D-D-K 已通过，后续暂停）Continuity review 只读 client 已接入章节候选详情：
-     展示 task / run / issues 与四态，候选切换 / 卸载用 abort + 单调序号隔离；
-     但仍没有自动轮询、`visibilitychange` / `focus` 刷新或 browser E2E，
-     运行中状态需要作者手动「重新读取」才会更新。按用户要求，这些后续项
-     不在 K 后继续，C1-D-D-D-L 尚未建卡。
+109. （C1-D-D-D-L 已实现，待复审）Continuity review 只读卡已接入自动轮询：
+     queued / processing / running 时按 1s→2s→5s 退避读取，hidden 暂停，
+     visible / focus 立即刷新；终态、候选切换、手动重读与卸载停止旧循环。
+     仍未做 browser E2E（留给 C1-D-D-D-M），也没有问题处置、重试、采纳、
+     写回或入队入口。
 110. Continuity review 卡只展示候选**最近一次** task / run：重复审阅会覆盖
      旧结论，当前没有审阅历史视图；问题证据是正文原句，沿用只读接口的
      作者隔离（管理员 403），将来开放编辑 / 读者角色时需重新评估暴露边界。
@@ -4145,6 +4161,14 @@ D-142 Continuity review 只读 UI 的请求身份必须是**单调序号 + 候�
       task / run / issues，evidence / explanation / suggestion 与引用全部纯文本；
       不得出现处置 / 重试 / 采纳 / 写回入口；自动轮询、可见性刷新与浏览器 E2E
       留给下一张卡。
+D-143 Continuity review 自动轮询只由**纯 helper 动作**驱动：只有 task
+      queued / processing 或 run running 才轮询，终态 / data=null / 非 ready
+      不调度；1s→2s→5s 封顶 5s，非法值回 1s；hidden 必须清 timer 且不发请求，
+      visible / focus 立即后台刷新一次并把退避重置为 1s；切换候选、手动重读、
+      终态与卸载停止旧循环，继续用 candidate id + AbortController + 单调序号
+      防迟到覆盖；后台失败保留最近成功数据、显示局部错误并停止调度，不得
+      清空已有数据或切回 loading。轮询不写 URL / storage / 业务状态，也不得
+      引入处置、重试、采纳、写回、入队或 browser E2E（E2E 留给 M 卡）。
 ```
 
 ---

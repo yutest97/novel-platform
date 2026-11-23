@@ -6832,3 +6832,30 @@ scene / foreshadowing / question`。
   实跑目标 18/18、全仓 **2595**、九段 E2E **261**、空库
   **25 / 35 / 40 / 121**；两项灵敏度命中并还原。按用户要求 K 后暂停，
   C1-D-D-D-L 的轮询、可见性刷新与 browser E2E 未建卡、未开始。
+- **C1-D-D-D-L 实现（待本地复审）**：章节候选详情的 Continuity review 卡
+  增加只读自动轮询；仍不触发任务 / Provider，不处置、不重试、不采纳、
+  不写回，不改后端 / DTO / migration，也不新增 browser E2E。
+  - 轮询判定：`shouldPollContinuityReview` 只在 task `queued / processing`
+    或 run `running` 时为 true；task 终态（含 `run=null`）、run 终态与
+    `data=null` 均为 false。`idle / loading / not_found / error` 不是触发条件。
+  - 退避：`nextContinuityReviewPollDelay` 固定 1s → 2s → 5s，5s 封顶；
+    0 / 负数 / 非有限值回到 1s。手动重读、切换候选与恢复可见后重置为 1s。
+  - 统一动作：`continuityReviewPollingAction({ state, data, visibility,
+    focused, disposed })` 只返回 `idle / schedule / refresh-now / stop`：
+    disposed 或 hidden → stop；非 ready → idle；ready 但数据缺失 / 终态 →
+    stop；可轮询时带恢复信号 → refresh-now，否则 → schedule。页面只执行动作。
+  - 页面接线：只在 `ready` 且可轮询时调度。切换候选第一时间更新 candidate
+    身份，旧循环下次 tick 自行退出；手动重读 / 终态 / 卸载清理 timer。
+    每次请求仍使用当前 candidate id、AbortController 与调用前的单调序号，
+    旧序号或候选不符的响应完全静默；已有在途请求时不并发。
+  - 可见性：`document.visibilityState='hidden'` 清除 timer 且不发起新请求；
+    恢复 `visible` 或窗口 `focus` 时立即后台刷新一次，退避重置为 1s 后继续。
+  - 数据语义：后台轮询不切 `loading`、不清空已有数据；成功原子替换；
+    失败保留最近成功数据，只切局部错误 / 「重新读取」并停止后续调度。
+    轮询不改变 URI、storage、candidate、chapter、review task 或任何业务状态。
+  - 测试：`apps/web/test/continuity-review-panel.test.ts` 18 → **30** 条纯
+    单测（新增 12 条轮询判定 / 退避 / 动作）；web 965 → **977**、全仓
+    2595 → **2607**，workflow **1303** / worker **75** 不变；无 migration。
+    两项灵敏度（shouldPoll 恒 false、hidden 仍 refresh）分别命中 5 / 1 条
+    失败并还原。九段 E2E 基线 **261** 未在本轮重新执行，browser E2E 按卡面
+    留给 C1-D-D-D-M。

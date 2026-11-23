@@ -153,9 +153,13 @@ import {
 } from '@/lib/chapter-review-panel';
 import {
   CONTINUITY_MEMORY_TRUNCATED_TEXT,
+  CONTINUITY_POLL_INITIAL_DELAY,
   CONTINUITY_RUN_MISSING_TEXT,
   continuityReviewPanelView,
+  continuityReviewPollingAction,
   isStaleContinuityReviewRequest,
+  nextContinuityReviewPollDelay,
+  shouldPollContinuityReview,
   type ContinuityReviewPanelState,
 } from '@/lib/continuity-review-panel';
 import { handleSessionError } from '@/lib/session-errors';
@@ -276,6 +280,8 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
    */
   const continuitySeqRef = useRef(0);
   const continuityAbortRef = useRef<AbortController | null>(null);
+  /** 连续性审阅轮询的下一次间隔（1s → 2s → 5s）；换候选 / 手动重读 / 恢复可见时归零。 */
+  const continuityDelayRef = useRef<number>(CONTINUITY_POLL_INITIAL_DELAY);
   /** 当前候选 id 的同步镜像：迟到响应靠它判断是否仍属于当前候选。 */
   const selectedCandidateIdRef = useRef<string | null>(null);
 
@@ -1049,6 +1055,166 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   }, [reviewState, review, workId, chapterId, router]);
 
   /**
+   * 连续性审阅轮询（C1-D-D-D-L）。
+   *
+   * - 只在 `ready` 且 task `queued / processing` 或 run `running` 时轮询，
+   *   终态、`run=null` 的终态任务、非 ready 状态与卸载都不调度；
+   * - 页面 `hidden` 时清除 timer 且不发起新请求；恢复 `visible` 或窗口
+   *   `focus` 时立即后台刷新一次，再把退避重置为 1s 继续；
+   * - 每次请求都使用当前 candidate id、AbortController 与调用前的单调序号；
+   *   手动重读 / 切换候选 / 卸载会让旧响应 stale，完全静默；
+   * - 后台轮询不切 `loading`、不清空已有数据：成功原子替换，失败保留最近
+   *   成功数据、显示局部错误并停止后续调度。
+   */
+  useEffect(() => {
+    if (continuityState !== 'ready' || continuityReview === null) {
+      return;
+    }
+    if (!shouldPollContinuityReview(continuityReview)) {
+      return;
+    }
+    const candidateId = selectedCandidateIdRef.current;
+    if (candidateId === null) {
+      return;
+    }
+    let disposed = false;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTimer = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const tick = async (advanceDelay: boolean): Promise<void> => {
+      if (disposed || inFlight) {
+        return;
+      }
+      // 候选已切换：立即结束旧循环，不再用旧候选发请求。
+      if (selectedCandidateIdRef.current !== candidateId) {
+        clearTimer();
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        clearTimer();
+        return;
+      }
+      // 已有手动读取 / 在途请求：不并发；请求结束后由 effect 重跑再调度。
+      if (continuityAbortRef.current !== null) {
+        return;
+      }
+      const seq = continuitySeqRef.current;
+      const controller = new AbortController();
+      continuityAbortRef.current = controller;
+      inFlight = true;
+      try {
+        const next = await fetchContinuityReview(workId, chapterId, candidateId, {
+          signal: controller.signal,
+        });
+        if (
+          controller.signal.aborted ||
+          isStaleContinuityReviewRequest({
+            currentSeq: continuitySeqRef.current,
+            responseSeq: seq,
+            currentCandidateId: selectedCandidateIdRef.current,
+            responseCandidateId: candidateId,
+          })
+        ) {
+          return;
+        }
+        setContinuityReview(next);
+        setContinuityState('ready');
+        setContinuityErrorCode(null);
+        // 数据对象变化会重跑本 effect；仍可轮询时由新循环按 ref 间隔继续调度。
+        if (advanceDelay && shouldPollContinuityReview(next)) {
+          continuityDelayRef.current = nextContinuityReviewPollDelay(continuityDelayRef.current);
+        }
+      } catch (caught) {
+        if (
+          controller.signal.aborted ||
+          isStaleContinuityReviewRequest({
+            currentSeq: continuitySeqRef.current,
+            responseSeq: seq,
+            currentCandidateId: selectedCandidateIdRef.current,
+            responseCandidateId: candidateId,
+          })
+        ) {
+          return;
+        }
+        if (handleSessionError(caught, router)) {
+          return;
+        }
+        // 后台轮询失败：不清空最近成功数据，只切局部错误并停止调度。
+        if (caught instanceof ApiError && caught.code === 'CONTINUITY_REVIEW_NOT_FOUND') {
+          setContinuityErrorCode(null);
+          setContinuityState('not_found');
+          return;
+        }
+        setContinuityErrorCode(caught instanceof ApiError ? caught.code : 'INTERNAL_ERROR');
+        setContinuityState('error');
+      } finally {
+        inFlight = false;
+        if (continuityAbortRef.current === controller) {
+          continuityAbortRef.current = null;
+        }
+      }
+    };
+
+    const schedule = (): void => {
+      if (disposed || inFlight) {
+        return;
+      }
+      const action = continuityReviewPollingAction({
+        state: continuityState,
+        data: continuityReview,
+        visibility: document.visibilityState,
+        focused: false,
+        disposed,
+      });
+      if (action !== 'schedule') {
+        return;
+      }
+      clearTimer();
+      timer = setTimeout(() => {
+        void tick(true);
+      }, continuityDelayRef.current);
+    };
+
+    const onVisible = (): void => {
+      if (document.visibilityState !== 'visible') {
+        clearTimer();
+        return;
+      }
+      const action = continuityReviewPollingAction({
+        state: continuityState,
+        data: continuityReview,
+        visibility: 'visible',
+        focused: true,
+        disposed,
+      });
+      if (action !== 'refresh-now' || inFlight) {
+        return;
+      }
+      clearTimer();
+      continuityDelayRef.current = CONTINUITY_POLL_INITIAL_DELAY;
+      // 恢复可见 / 聚焦的立即刷新不算退避步进：完成后仍从 1s 继续。
+      void tick(false);
+    };
+
+    schedule();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      disposed = true;
+      clearTimer();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [continuityState, continuityReview, workId, chapterId, router]);
+
+  /**
    * 卸载时中止在途的连续性审阅读取。
    *
    * 序号同时自增：即使 abort 竞态导致响应先返回，迟到的响应也会被判定为
@@ -1464,6 +1630,8 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     continuityAbortRef.current?.abort();
     const controller = new AbortController();
     continuityAbortRef.current = controller;
+    // 手动读取 / 切换候选后重新从 1s 起轮询。
+    continuityDelayRef.current = CONTINUITY_POLL_INITIAL_DELAY;
     setContinuityReview(null);
     setContinuityState('loading');
     setContinuityErrorCode(null);
@@ -1509,6 +1677,10 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
       setContinuityReview(null);
       setContinuityErrorCode(caught instanceof ApiError ? caught.code : 'INTERNAL_ERROR');
       setContinuityState('error');
+    } finally {
+      if (continuityAbortRef.current === controller) {
+        continuityAbortRef.current = null;
+      }
     }
   }
 
@@ -1516,6 +1688,10 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     if (candidateLoadingId !== null) {
       return;
     }
+    // 切换候选的第一时间更新身份：旧候选的在途轮询 / 读取立即变 stale，
+    // 旧轮询循环在下次 tick 时自行退出，不再用旧候选发请求。
+    const previousCandidateId = selectedCandidateIdRef.current;
+    selectedCandidateIdRef.current = candidateId;
     setCandidateLoadingId(candidateId);
     setCandidateError('');
     try {
@@ -1526,6 +1702,7 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
       void loadReview(candidate.id);
       void loadContinuityReview(candidate.id);
     } catch (caught) {
+      selectedCandidateIdRef.current = previousCandidateId;
       if (handleSessionError(caught, router)) {
         return;
       }

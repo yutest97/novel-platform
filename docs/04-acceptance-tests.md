@@ -2704,3 +2704,39 @@ format / lint / typecheck / build / whitespace 通过。
    （2 failed / 18）；
 2. 移除 `not_found` 分支或把它并入 `error` → not_found 四态用例失败
    （1 failed / 18）。
+
+## 101. C1-D-D-D-L Continuity review 自动轮询
+
+> 对应 `docs/tasks/C1-D-D-D-L-continuity-review-polling.md`。
+> 只给 K 卡只读 UI 增加自动轮询、页面隐藏暂停、恢复可见 / 窗口聚焦立即刷新；
+> 不含 browser E2E、问题处置、重试、采纳、写回、入队、后端或 migration 改动。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-795 | task queued / processing | 任务仍在排队 / 处理中（含 `run=null`）时 `shouldPollContinuityReview=true` | `apps/web/test/continuity-review-panel.test.ts`（轮询判定 1、2） |
+| AT-WF-796 | run running | run `running` 时继续轮询；task 仍 `processing` 但 run 已终结也继续轮询 | 同上（3、6） |
+| AT-WF-797 | 终态停止 | task `succeeded / failed / cancelled` 且 `run=null` 或 run 终态时停止轮询 | 同上（4、5） |
+| AT-WF-798 | 缺失 / 非 ready | `data=null`、`idle / loading / not_found / error` 都不是轮询触发条件 | 同上（6、轮询动作 3） |
+| AT-WF-799 | 退避序列 | `nextContinuityReviewPollDelay` 按 1s → 2s → 5s 退避，初始间隔 1s | 同上（轮询退避 1） |
+| AT-WF-800 | 5s 封顶 | 5s 及更大间隔保持 5s | 同上（轮询退避 2） |
+| AT-WF-801 | 非法间隔 | 0 / 负数 / NaN / Infinity 回到 1s | 同上（轮询退避 3） |
+| AT-WF-802 | hidden 暂停 | `visibility='hidden'` 时动作为 `stop`，即使带恢复信号也不刷新 | 同上（轮询动作 1） |
+| AT-WF-803 | 恢复可见 | `visible + ready + 可轮询` 且有恢复信号时 `refresh-now`，刷新后退避重置为 1s 再调度 | 同上（轮询动作 2） |
+| AT-WF-804 | focus / disposed | 恢复信号才立即刷新；`disposed` / 终态 / 数据缺失 → `stop`；非 ready → `idle` | 同上（轮询动作 3） |
+| AT-WF-805 | 页面轮询接线 | 只有 `ready` 且可轮询时调度；切换候选 / 手动重读 / 卸载 / 终态停止旧循环；每次请求使用当前 candidate id、AbortController 与调用前单调序号，旧响应完全静默 | `apps/web/app/works/[id]/chapters/[chapterId]/page.tsx`、`continuity-review-panel.ts` |
+| AT-WF-806 | 后台轮询数据语义 | 轮询不切 `loading`、不清空已有数据；成功原子替换；失败保留最近成功数据、显示局部错误 / 重新读取并停止调度 | 同上 |
+| AT-WF-807 | 只读边界 | 轮询不改 URI、storage、candidate、chapter、review task 或任何业务状态；无处置 / 重试 / 采纳 / 写回 / 入队入口，无后端 / DTO / migration 改动 | 同上 |
+| AT-WF-808 | C1-D-D-D-L 实现与验证 | 新增 12 条纯 helper 测试；web 965 → **977**、全仓 2595 → **2607**；workflow 1303 / worker 75 不变；无 migration；两项灵敏度命中并还原；format / lint / typecheck / build 通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx` |
+
+回归数字：web 965 → **977**（新增 **12** 条纯 helper 测试），
+workflow **1303**、worker **75** 不变；全仓 2595 → **2607**。
+九段 E2E 基线仍为 **261**、空库 **25 / 35 / 40 / 121** 不变（无 migration）。
+本轮未新增 browser E2E；按任务卡「不做 browser E2E」，九段 E2E 未在本轮
+重新执行，基线数字沿用 K 卡验收结果。
+
+灵敏度（执行后还原）：
+
+1. `shouldPollContinuityReview` 恒返回 `false` → 3 条可轮询用例
+   （queued / processing / running）及 2 条依赖用例失败（5 failed / 30）；
+2. `visibility='hidden'` 仍返回 `refresh-now` → hidden 用例失败
+   （1 failed / 30）。

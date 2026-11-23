@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-L",
   "card": "docs/tasks/C1-D-D-D-L-continuity-review-polling.md",
-  "status": "trae_working",
+  "status": "ready_for_review",
   "baseCommit": "fa14f44",
   "traeCommit": null,
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-23T14:13:27.3614397+08:00",
+  "updatedAt": "2026-11-23T15:10:00+08:00",
   "nextCard": null
 }

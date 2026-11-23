@@ -13,15 +13,19 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTINUITY_ERROR_DETAIL_FALLBACK,
   CONTINUITY_MEMORY_TRUNCATED_TEXT,
+  CONTINUITY_POLL_INITIAL_DELAY,
   CONTINUITY_RUN_MISSING_TEXT,
   continuityCategoryLabel,
   continuityIssueReferenceSummary,
   continuityReviewPanelView,
+  continuityReviewPollingAction,
   continuityRunStatusLabel,
   continuitySeverityLabel,
   continuitySeverityTone,
   continuityTaskStatusLabel,
   isStaleContinuityReviewRequest,
+  nextContinuityReviewPollDelay,
+  shouldPollContinuityReview,
 } from '../src/lib/continuity-review-panel.js';
 import type {
   ContinuityReviewIssueView,
@@ -350,5 +354,145 @@ describe('请求身份', () => {
         responseCandidateId: null,
       }),
     ).toBe(true);
+  });
+});
+
+describe('轮询判定（C1-D-D-D-L）', () => {
+  it('task queued 且 run=null → 继续轮询', () => {
+    expect(
+      shouldPollContinuityReview(
+        view({ task: { status: 'queued', currentStep: null, errorCode: null }, run: null }),
+      ),
+    ).toBe(true);
+  });
+
+  it('task processing 且 run=null → 继续轮询', () => {
+    expect(
+      shouldPollContinuityReview(
+        view({
+          task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+          run: null,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('run running → 继续轮询（即使 task 仍是 processing）', () => {
+    expect(
+      shouldPollContinuityReview(
+        view({
+          task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+          run: run({ status: 'running', passed: null, finishedAt: null }),
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('task 终态且 run=null → 停止轮询', () => {
+    for (const status of ['succeeded', 'failed', 'cancelled'] as const) {
+      expect(
+        shouldPollContinuityReview(
+          view({ task: { status, currentStep: null, errorCode: null }, run: null }),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('task 终态且 run 终态 → 停止轮询', () => {
+    for (const status of ['succeeded', 'failed'] as const) {
+      expect(
+        shouldPollContinuityReview(
+          view({
+            task: { status: 'succeeded', currentStep: null, errorCode: null },
+            run: run({ status, passed: null, finishedAt: FINISHED_AT }),
+          }),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it('data=null → 停止轮询；task 仍处理中即使 run 已终结 → 继续轮询', () => {
+    expect(shouldPollContinuityReview(null)).toBe(false);
+    expect(
+      shouldPollContinuityReview(
+        view({
+          task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+          run: run({ status: 'succeeded', issueCount: 0, issues: [] }),
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('轮询退避', () => {
+  it('1s → 2s → 5s', () => {
+    const first = nextContinuityReviewPollDelay(CONTINUITY_POLL_INITIAL_DELAY);
+    const second = nextContinuityReviewPollDelay(first);
+    expect(CONTINUITY_POLL_INITIAL_DELAY).toBe(1_000);
+    expect(first).toBe(2_000);
+    expect(second).toBe(5_000);
+  });
+
+  it('5s 封顶，保持 5s', () => {
+    expect(nextContinuityReviewPollDelay(5_000)).toBe(5_000);
+    expect(nextContinuityReviewPollDelay(9_000)).toBe(5_000);
+  });
+
+  it('非法 / 负数 / NaN / Infinity → 回到 1s', () => {
+    expect(nextContinuityReviewPollDelay(0)).toBe(1_000);
+    expect(nextContinuityReviewPollDelay(-1)).toBe(1_000);
+    expect(nextContinuityReviewPollDelay(Number.NaN)).toBe(1_000);
+    expect(nextContinuityReviewPollDelay(Number.POSITIVE_INFINITY)).toBe(1_000);
+  });
+});
+
+function pollingInput(
+  overrides: Partial<Parameters<typeof continuityReviewPollingAction>[0]> = {},
+): Parameters<typeof continuityReviewPollingAction>[0] {
+  return {
+    state: 'ready',
+    data: view({
+      task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+      run: run({ status: 'running', passed: null, finishedAt: null }),
+    }),
+    visibility: 'visible',
+    focused: false,
+    disposed: false,
+    ...overrides,
+  };
+}
+
+describe('轮询动作', () => {
+  it('页面隐藏 → stop（即使有恢复信号）', () => {
+    expect(continuityReviewPollingAction(pollingInput({ visibility: 'hidden' }))).toBe('stop');
+    expect(
+      continuityReviewPollingAction(pollingInput({ visibility: 'hidden', focused: true })),
+    ).toBe('stop');
+  });
+
+  it('visible + ready + 可轮询 → 恢复信号立即刷新，随后按 1s 调度', () => {
+    expect(continuityReviewPollingAction(pollingInput({ focused: true }))).toBe('refresh-now');
+    // 刷新完成后退避重置为 1s：恢复信号走完，下一轮按 1s 调度。
+    expect(CONTINUITY_POLL_INITIAL_DELAY).toBe(1_000);
+    expect(continuityReviewPollingAction(pollingInput({ focused: false }))).toBe('schedule');
+  });
+
+  it('卸载 / 终态 / 数据缺失 → stop；非 ready 状态 → idle', () => {
+    expect(continuityReviewPollingAction(pollingInput({ disposed: true }))).toBe('stop');
+    expect(
+      continuityReviewPollingAction(
+        pollingInput({
+          data: view({
+            task: { status: 'succeeded', currentStep: null, errorCode: null },
+            run: run({ status: 'succeeded', issueCount: 0, issues: [] }),
+          }),
+          focused: true,
+        }),
+      ),
+    ).toBe('stop');
+    expect(continuityReviewPollingAction(pollingInput({ data: null, focused: true }))).toBe('stop');
+    for (const state of ['idle', 'loading', 'not_found', 'error'] as const) {
+      expect(continuityReviewPollingAction(pollingInput({ state, focused: true }))).toBe('idle');
+    }
   });
 });

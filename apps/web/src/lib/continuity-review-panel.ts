@@ -183,6 +183,79 @@ export function isStaleContinuityReviewRequest(identity: ContinuityReviewRequest
   return identity.responseCandidateId !== identity.currentCandidateId;
 }
 
+/** 轮询间隔固定序列：1s → 2s → 5s，末尾保持 5s。 */
+export const CONTINUITY_POLL_DELAYS = [1_000, 2_000, 5_000] as const;
+
+/** 首次轮询 / 恢复可见后的间隔。 */
+export const CONTINUITY_POLL_INITIAL_DELAY = CONTINUITY_POLL_DELAYS[0];
+
+/**
+ * 是否需要继续轮询连续性审阅（C1-D-D-D-L）。
+ *
+ * 只有任务仍在 `queued / processing`，或 run 仍为 `running` 时才轮询；
+ * 终态任务（含 `run=null`）、终态 run 与 `data=null` 都不再轮询。
+ */
+export function shouldPollContinuityReview(data: ContinuityReviewView | null): boolean {
+  if (data === null) {
+    return false;
+  }
+  if (data.run !== null && data.run.status === 'running') {
+    return true;
+  }
+  return data.task.status === 'queued' || data.task.status === 'processing';
+}
+
+/** 下一次轮询间隔：按固定序列退避（1s → 2s → 5s），末尾保持 5s；非法输入回到 1s。 */
+export function nextContinuityReviewPollDelay(previousMs: number): number {
+  const previous = Number.isFinite(previousMs) ? Math.max(0, previousMs) : 0;
+  for (const delay of CONTINUITY_POLL_DELAYS) {
+    if (delay > previous) {
+      return delay;
+    }
+  }
+  return CONTINUITY_POLL_DELAYS[CONTINUITY_POLL_DELAYS.length - 1]!;
+}
+
+/** 轮询循环在当前时刻应执行的动作。 */
+export type ContinuityReviewPollingAction = 'idle' | 'schedule' | 'refresh-now' | 'stop';
+
+export interface ContinuityReviewPollingInput {
+  readonly state: ContinuityReviewPanelState;
+  readonly data: ContinuityReviewView | null;
+  /** `document.visibilityState`；`hidden` 时不发起请求。 */
+  readonly visibility: 'visible' | 'hidden';
+  /**
+   * 是否由 `visibilitychange` / `focus` 恢复触发。
+   *
+   * `true` 表示立即后台刷新一次；`false` 表示按当前退避间隔调度。
+   */
+  readonly focused: boolean;
+  readonly disposed: boolean;
+}
+
+/**
+ * 由面板状态、已解析数据、页面可见性与恢复信号统一推导轮询动作。
+ *
+ * - `disposed` / 页面隐藏 → `stop`（清除 timer，不发起新请求）；
+ * - 非 `ready` 状态 → `idle`（不轮询）；
+ * - `ready` 但数据缺失 / 已终态 → `stop`；
+ * - 仍可轮询：恢复信号 → `refresh-now`，否则 → `schedule`。
+ */
+export function continuityReviewPollingAction(
+  input: ContinuityReviewPollingInput,
+): ContinuityReviewPollingAction {
+  if (input.disposed || input.visibility === 'hidden') {
+    return 'stop';
+  }
+  if (input.state !== 'ready') {
+    return 'idle';
+  }
+  if (!shouldPollContinuityReview(input.data)) {
+    return 'stop';
+  }
+  return input.focused ? 'refresh-now' : 'schedule';
+}
+
 /** 面板展示用 task 视图（只含展示字段）。 */
 export interface ContinuityReviewPanelTask {
   readonly statusLabel: string;
