@@ -2729,6 +2729,7 @@ format / lint / typecheck / build / whitespace 通过。
 | AT-WF-808 | C1-D-D-D-L 实现与验证 | 新增 16 条纯 helper 测试（12 条轮询 + 4 条后台失败保留结果）；web 965 → **981**、全仓 2595 → **2611**；workflow 1303 / worker 75 不变；无 migration；两轮共四项灵敏度命中并还原；format / lint / typecheck / build 通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx` |
 | AT-WF-809 | 后台失败不再调度 | `continuityReviewPollingAction({ state: 'error', data: 可轮询数据, … })` 仍返回 `idle`，失败后不得排下一次 timer；`not_found` 同理 | 同上（后台轮询失败的局部错误 4、轮询动作 3） |
 | AT-WF-810 | C1-D-D-D-L-REV-01 返工 | 修复“后台轮询失败清空面板”阻断项：仅改 panel helper、测试、page 与文档；新增 4 条回归用例（error 保留 task/run、error 保留 issues/结论、not_found 保留上次结果、失败态不 schedule）；目标 34/34、web **981**、workflow **1303**、worker **75**、全仓 **2611**；无 migration、无 browser E2E | 同上 |
+| AT-WF-811 | C1-D-D-D-L 本地复审通过 | Codex 独立确认轮询动作、页面生命周期、AbortController + 单调序号 + candidate id 隔离与后台失败保留数据成立；实跑目标 34/34、全仓 2611、format / lint / typecheck / build / whitespace 通过；关闭数据保留分支命中 2 条、允许 error 继续调度命中 2 条，均恢复。按卡面 browser E2E 留给 C1-D-D-D-M，L 本地复审通过 | `continuity-review-panel.ts`、`apps/web/test/continuity-review-panel.test.ts`、`page.tsx`、Codex 复审记录 |
 
 回归数字：web 965 → **981**（新增 **16** 条纯 helper 测试，其中 REV-01
 新增 **4** 条），workflow **1303**、worker **75** 不变；全仓 2595 → **2611**。

@@ -6863,3 +6863,9 @@ scene / foreshadowing / question`。
     仍 refresh、关闭 data 保留分支、允许 error 继续调度）分别命中
     5 / 1 / 3 / 2 条失败并还原。九段 E2E 基线 **261** 未在本轮重新执行，
     browser E2E 按卡面留给 C1-D-D-D-M。
+- **C1-D-D-D-L 本地复审通过**：`991e89e` 的轮询 helper、章节页接线和
+  REV-01 数据保留修复符合卡面；Codex 独立实跑目标 **34/34**、全仓
+  **2611**、format / lint / typecheck / build / whitespace 通过。关闭
+  `error / not_found + data` 保留分支命中 2 条，允许 `error` 继续调度命中
+  2 条，均恢复。按卡面未执行 browser E2E；下一步 C1-D-D-D-M 只做
+  `@continuity-review` 浏览器生命周期验收，不改业务能力。

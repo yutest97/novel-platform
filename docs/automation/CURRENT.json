@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-L",
   "card": "docs/tasks/C1-D-D-D-L-continuity-review-polling.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "fa14f44",
   "traeCommit": "991e89e",
-  "reviewCommit": null,
+  "reviewCommit": "991e89e",
   "attempt": 2,
-  "nextTask": null,
-  "updatedAt": "2026-11-23T16:40:00+08:00",
-  "nextCard": null
+  "nextTask": "C1-D-D-D-M",
+  "updatedAt": "2026-11-23T15:42:18.3729507+08:00",
+  "nextCard": "docs/tasks/C1-D-D-D-M-continuity-review-browser-e2e.md"
 }
