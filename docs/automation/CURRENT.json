@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-L",
-  "card": "docs/tasks/C1-D-D-D-L-continuity-review-polling.md",
-  "status": "passed",
-  "baseCommit": "fa14f44",
-  "traeCommit": "991e89e",
-  "reviewCommit": "991e89e",
-  "attempt": 2,
-  "nextTask": "C1-D-D-D-M",
-  "updatedAt": "2026-11-23T15:42:18.3729507+08:00",
-  "nextCard": "docs/tasks/C1-D-D-D-M-continuity-review-browser-e2e.md"
+  "taskId": "C1-D-D-D-M",
+  "card": "docs/tasks/C1-D-D-D-M-continuity-review-browser-e2e.md",
+  "status": "ready_for_trae",
+  "baseCommit": "1b327e4",
+  "traeCommit": null,
+  "reviewCommit": null,
+  "attempt": 1,
+  "nextTask": null,
+  "updatedAt": "2026-11-23T15:43:18+08:00",
+  "nextCard": null
 }
