@@ -109,7 +109,10 @@
   （web 965 / 全仓 2595 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-L Continuity review 自动轮询经 REV-01 本地复审通过
   （web 981 / 全仓 2611 / workflow 1303 / worker 75 / 无 migration）
-  下一步 C1-D-D-D-M browser E2E；问题处置、采纳与写回继续后移
+  C1-D-D-D-M Continuity review browser E2E 实现完成、待本地复审
+  （新增 10 条 @continuity-review；九段 E2E 261 → 271；web 981 /
+  全仓 2611 / workflow 1303 / worker 75 / 无 migration）
+  下一步 C1-D-D-D-M 本地复审；问题处置、采纳与写回继续后移
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1533,7 +1536,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-J | Continuity review 只读 client | 本地复审通过：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条测试，全仓 2577 / E2E 261 / 空库 25 / 35 / 40 / 121 |
 | C1-D-D-D-K | Continuity review 只读 UI | 本地复审通过：章节候选详情只读卡展示 task / run / issues 与四态；abort + 单调序号隔离；18 条测试，全仓 2595 / E2E 261 / 空库 25 / 35 / 40 / 121 |
 | C1-D-D-D-L | Continuity review 自动轮询 | 本地复审通过：queued / processing / running 轮询、1s→2s→5s 退避、hidden 暂停、visible / focus 立即刷新；后台失败保留并继续展示上次 task/run/issues，只加局部错误并停止调度；16 条测试，web 981 / 全仓 2611 / workflow 1303 / worker 75；无 migration |
-| C1-D-D-D-M | Continuity review browser E2E | 已建卡、待执行：仅补 `@continuity-review` 浏览器生命周期测试；不含问题处置、采纳或写回 |
+| C1-D-D-D-M | Continuity review browser E2E | 实现完成、待本地复审：新增 10 条 `@continuity-review` 浏览器生命周期 E2E（真实生产章节页 + `page.route` 精确控制时序，候选直种真实表，不依赖真实模型或遗留 Worker）；九段 E2E 261 → 271；web 981 / 全仓 2611 / workflow 1303 / worker 75；无 migration；两项灵敏度命中并还原 |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 

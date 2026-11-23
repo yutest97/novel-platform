@@ -6869,3 +6869,28 @@ scene / foreshadowing / question`。
   `error / not_found + data` 保留分支命中 2 条，允许 `error` 继续调度命中
   2 条，均恢复。按卡面未执行 browser E2E；下一步 C1-D-D-D-M 只做
   `@continuity-review` 浏览器生命周期验收，不改业务能力。
+- **C1-D-D-D-M 实现（待本地复审）**：新增
+  `apps/web/e2e/continuity-review-flow.spec.ts`，`@continuity-review`
+  共 **10** 条浏览器 E2E，在真实生产构建的章节页执行。真实作者 / 作品 /
+  章节经 UI 创建；两个候选与 `generation_task` / `chapter_contract` 直接
+  种入真实表，Continuity API 由 `page.route` 精确控制时序与在途 / 迟到
+  响应，因此不依赖真实模型，也不启动任何可领取任务的遗留 Worker。
+  - 自动更新：queued → processing / running → succeeded 无需手动重读；
+    后台刷新在途时保留已有内容，不切回整块 loading。
+  - 真实时序：浏览器真实时间下请求间隔为 1s → 2s → 5s，5s 后保持 5s。
+  - 页面生命周期：`hidden` 清 timer 且不请求；恢复 `visible` 立即刷新
+    一次并把退避重置为 1s；`focus` 在在途请求期间不并发，结束后立即且
+    只刷新一次。
+  - 隔离：切换候选停止旧循环，A 的迟到响应完全静默，B 从 1s 退避重新
+    开始；手动重读作废旧在途读取且不复活旧轮询。
+  - 终态与失败：task `succeeded / failed / cancelled` 与 run 终态停止
+    调度；后台 500 保留上次 task / run、停止调度、显示「重新读取」，
+    点击后恢复并再次停止。
+  - 安全边界：面板无处置 / 重试任务 / 采纳 / 写回 / 入队控件；轮询不改
+    URL、localStorage、sessionStorage 或候选正文；证据按纯文本渲染；
+    390×844 不横向溢出；continuity GET 无 query、无 body、无 prompt /
+    token / provider / model。
+  - 测试：九段 E2E 261 → **271**；web **981**、workflow **1303**、worker
+    **75**、全仓 **2611** 不变；无 migration。两项灵敏度（hidden 仍继续
+    请求、移除 error 数据保留分支）分别命中第 3 / 4 条与第 9 条失败并
+    还原，恢复后目标 **10/10**。

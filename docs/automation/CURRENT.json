@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-M",
   "card": "docs/tasks/C1-D-D-D-M-continuity-review-browser-e2e.md",
-  "status": "trae_working",
+  "status": "ready_for_review",
   "baseCommit": "1b327e4",
   "traeCommit": null,
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-23T15:43:18+08:00",
+  "updatedAt": "2026-11-23T17:05:00+08:00",
   "nextCard": null
 }

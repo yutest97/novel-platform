@@ -2747,3 +2747,41 @@ format / lint / typecheck / build / whitespace 通过。
    保留结果用例失败（3 failed / 34）；
 4. REV-01：`continuityReviewPollingAction` 允许 `error` 继续调度 → 失败态
    不调度用例与既有非 ready 用例失败（2 failed / 34）。
+
+## C1-D-D-D-M：Continuity review 浏览器 E2E
+
+L 卡已用纯 helper 覆盖轮询动作与时序，但真实浏览器里的 timer、页面生命周期、
+ABORT 语义、candidate 切换与存储副作用仍需真实页面证明。M 卡新增
+`@continuity-review` 浏览器 E2E，全部在真实生产构建的章节页执行，Continuity
+API 由 `page.route` 精确控制时序；候选直接种入真实 `chapter_candidate`
+（含 generation_task / chapter_contract），因此不依赖真实模型，也不启动任何
+可领取任务的遗留 Worker。
+
+| 编号 | 场景 | 断言 | 实现 |
+| --- | --- | --- | --- |
+| AT-WF-812 | 自动更新 | 真实章节页返回 queued → processing/running → succeeded 时无需点击「重新读取」自动收敛；后台刷新在途期间保留已有内容，不切回整块 loading | `apps/web/e2e/continuity-review-flow.spec.ts`（1） |
+| AT-WF-813 | 真实退避时序 | 浏览器真实时间下请求间隔为 1s → 2s → 5s，且 5s 后保持 5s | 同上（2） |
+| AT-WF-814 | hidden 暂停 | `document.visibilityState='hidden'` 后清除 timer，隐藏期间不产生新的 continuity GET | 同上（3） |
+| AT-WF-815 | visible 刷新与重置 | 恢复 visible 立即刷新一次，并把退避重置为 1s，不继承隐藏前的 5s | 同上（4） |
+| AT-WF-816 | focus 防并发 | 在途请求期间 focus 不并发第二个请求；请求结束后 focus 立即且只刷新一次 | 同上（5） |
+| AT-WF-817 | 候选切换隔离 | 切换候选停止旧轮询；A 的迟到响应完全静默；B 从 1s 退避重新开始 | 同上（6） |
+| AT-WF-818 | 手动重读 | 重新读取作废旧在途读取，旧响应迟到静默，且不复活旧轮询 | 同上（7） |
+| AT-WF-819 | 终态停止 | task `succeeded / failed / cancelled` 与 run 终态均不再调度 | 同上（8） |
+| AT-WF-820 | 后台失败与重试 | 后台 500 保留上次 task / run、停止调度、显示「重新读取」；点击后恢复并再次停止 | 同上（9） |
+| AT-WF-821 | 只读与安全边界 | 面板无处置 / 重试任务 / 采纳 / 写回 / 入队控件；轮询不改 URL / localStorage / sessionStorage / 候选正文；证据按纯文本渲染；390×844 不横向溢出；continuity GET 无 query、无 body、无 prompt / token / provider / model | 同上（10） |
+| AT-WF-822 | C1-D-D-D-M 实现与验证 | 新增 **10** 条 `@continuity-review` 浏览器 E2E；九段 E2E 261 → **271**；web **981**、workflow **1303**、worker **75**、全仓 **2611** 不变；无 migration；两项灵敏度命中并还原 | `apps/web/e2e/continuity-review-flow.spec.ts` |
+
+回归数字：九段 E2E 261 → **271**（新增 **10** 条 `@continuity-review`，
+在 pass A 的真实生产构建中执行）；web **981**、workflow **1303**、worker
+**75**、全仓 **2611** 不变；空库 **25 / 35 / 40 / 121** 不变（无 migration）。
+
+灵敏度（执行后还原）：
+
+1. 移除 `tick` 与 `onVisible` 的 hidden 保护，让 hidden 仍继续请求 →
+   第 3 条（Expected 1 / Received 2）与第 4 条（Expected 3 / Received 4）
+   失败；
+2. 移除 `continuityReviewPanelView('error', data, …)` 的「保留上次成功结果」
+   分支 → 第 9 条失败（收到「连续性审阅读取失败」而非「后台刷新失败，
+   显示上次结果」）。
+
+两项恢复后目标 10/10。
