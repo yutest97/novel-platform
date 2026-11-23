@@ -6869,7 +6869,7 @@ scene / foreshadowing / question`。
   `error / not_found + data` 保留分支命中 2 条，允许 `error` 继续调度命中
   2 条，均恢复。按卡面未执行 browser E2E；下一步 C1-D-D-D-M 只做
   `@continuity-review` 浏览器生命周期验收，不改业务能力。
-- **C1-D-D-D-M 实现（待本地复审）**：新增
+- **C1-D-D-D-M 实现（本地复审通过）**：新增
   `apps/web/e2e/continuity-review-flow.spec.ts`，`@continuity-review`
   共 **10** 条浏览器 E2E，在真实生产构建的章节页执行。真实作者 / 作品 /
   章节经 UI 创建；两个候选与 `generation_task` / `chapter_contract` 直接
@@ -6894,3 +6894,10 @@ scene / foreshadowing / question`。
     **75**、全仓 **2611** 不变；无 migration。两项灵敏度（hidden 仍继续
     请求、移除 error 数据保留分支）分别命中第 3 / 4 条与第 9 条失败并
     还原，恢复后目标 **10/10**。
+- **C1-D-D-D-M 本地复审通过**：`f0cb4ef` 只新增
+  `@continuity-review` 浏览器 E2E、测试夹具和文档，不修改生产源码。
+  Codex 独立复跑目标 **10/10**、全仓 **2611**、完整九段 E2E **271**
+  （整脚本 exit 0）与 format / lint / typecheck / build / whitespace；
+  hidden 与后台失败保留数据两项灵敏度均命中并恢复。下一步
+  C1-D-D-D-N 增加作者显式 POST 入队 API 与严格 client：provider / model
+  只取服务端配置，不自动入队、不提前做 UI。

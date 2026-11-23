@@ -109,10 +109,11 @@
   （web 965 / 全仓 2595 / 九段 E2E 261 / 空库 25 / 35 / 40 / 121）
   C1-D-D-D-L Continuity review 自动轮询经 REV-01 本地复审通过
   （web 981 / 全仓 2611 / workflow 1303 / worker 75 / 无 migration）
-  C1-D-D-D-M Continuity review browser E2E 实现完成、待本地复审
+  C1-D-D-D-M Continuity review browser E2E 本地复审通过
   （新增 10 条 @continuity-review；九段 E2E 261 → 271；web 981 /
   全仓 2611 / workflow 1303 / worker 75 / 无 migration）
-  下一步 C1-D-D-D-M 本地复审；问题处置、采纳与写回继续后移
+  C1-D-D-D-N Continuity review 显式入队 API / client 已建卡、待执行
+  下一步 C1-D-D-D-N；问题处置、采纳与写回继续后移
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1536,7 +1537,8 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-J | Continuity review 只读 client | 本地复审通过：严格解析 task / run / issues 与状态不变量，可选 signal 的只读 fetch；404 稳定码保留，未知形状收敛 INTERNAL_ERROR；22 条测试，全仓 2577 / E2E 261 / 空库 25 / 35 / 40 / 121 |
 | C1-D-D-D-K | Continuity review 只读 UI | 本地复审通过：章节候选详情只读卡展示 task / run / issues 与四态；abort + 单调序号隔离；18 条测试，全仓 2595 / E2E 261 / 空库 25 / 35 / 40 / 121 |
 | C1-D-D-D-L | Continuity review 自动轮询 | 本地复审通过：queued / processing / running 轮询、1s→2s→5s 退避、hidden 暂停、visible / focus 立即刷新；后台失败保留并继续展示上次 task/run/issues，只加局部错误并停止调度；16 条测试，web 981 / 全仓 2611 / workflow 1303 / worker 75；无 migration |
-| C1-D-D-D-M | Continuity review browser E2E | 实现完成、待本地复审：新增 10 条 `@continuity-review` 浏览器生命周期 E2E（真实生产章节页 + `page.route` 精确控制时序，候选直种真实表，不依赖真实模型或遗留 Worker）；九段 E2E 261 → 271；web 981 / 全仓 2611 / workflow 1303 / worker 75；无 migration；两项灵敏度命中并还原 |
+| C1-D-D-D-M | Continuity review browser E2E | 本地复审通过：新增 10 条 `@continuity-review` 浏览器生命周期 E2E；Codex 独立复跑完整 E2E 271（整脚本 exit 0）、全仓 2611；无 migration |
+| C1-D-D-D-N | Continuity review 显式入队 API 与 client | 已建卡、待执行：作者显式 POST + 严格 client，服务端配置 provider / model，201/200 幂等与安全 404/409；不自动入队、不含 UI |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
@@ -2669,6 +2671,13 @@ C1-D-D-D-K 卡：
   5 / 1 / 3 / 2 条失败并还原。Codex 独立实跑目标 **34/34**、全仓
   **2611** 与静态 / build 通过；按卡面不做 browser E2E，九段 E2E 未在本轮
   重新执行，留待 C1-D-D-D-M；M 卡已创建并准备派发；
+- `C1-D-D-D-M` 本地复审通过：新增 10 条 `@continuity-review` 浏览器
+  E2E，覆盖自动更新、真实退避、hidden / visible / focus、candidate 切换与
+  手动重读隔离、终态停止、后台失败保留结果、只读 / 安全 / 移动端边界。
+  Codex 独立复跑目标 **10/10**、全仓 **2611**、完整 E2E **271** 且整脚本
+  exit 0；`format` / `lint` / `typecheck` / `build` / whitespace 通过。
+  下一步 `C1-D-D-D-N`：补作者显式请求审阅的 POST API 与严格 client；
+  provider / model 只取服务端配置，不自动入队，UI / 浏览器 E2E 留到后续；
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3647,11 +3656,15 @@ C1-D-D-D-K 完成后的当前收集基线：
      停止旧循环。首次复审发现后台轮询失败会把整块面板替换成空错误态，
      REV-01 已改为保留上一份 task / run / issues，只加局部失败提示与
      「重新读取」，并保持失败后不调度。Codex 独立实跑全仓 2611 与两项
-     灵敏度后通过。仍未做 browser E2E（留给
-     C1-D-D-D-M），也没有问题处置、重试、采纳、写回或入队入口。
+     灵敏度后通过。M 卡已补 browser E2E 并通过。仍没有 HTTP / UI 入队入口
+     （N 卡补 API / client）、问题处置、重试、采纳或写回入口。
 110. Continuity review 卡只展示候选**最近一次** task / run：重复审阅会覆盖
      旧结论，当前没有审阅历史视图；问题证据是正文原句，沿用只读接口的
      作者隔离（管理员 403），将来开放编辑 / 读者角色时需重新评估暴露边界。
+111. （C1-D-D-D-N 待实现）Continuity review 目前只有服务层入队函数、Worker
+     和只读结果 UI，生产作者没有 HTTP / UI 入口创建 `continuity.review`
+     任务；M 的浏览器 E2E 用 `page.route` 证明生命周期，但没有证明真实
+     入队。N 卡必须补作者显式 POST 与严格 client，并保持“不自动入队”。
 
 ---
 
@@ -4187,6 +4200,12 @@ D-144 后台轮询失败必须**保留并继续渲染上一份成功结果**。�
       task=null、run=null、issues=[] 的空错误态。`data=null` 的初次读取失败
       仍保持完整错误 / 信息态。失败态对轮询动作恒为 idle，停止排下一次
       timer；不得用「保留 state 但 UI 清空」冒充保留数据。
+D-145 Continuity review 默认由**作者显式请求**，不在候选生成后自动入队：
+      POST 只接受 `{ requestId }`，作者、Work、Chapter、Candidate 全部来自
+      会话与路径；provider / model 只取服务端配置，客户端不得覆盖。
+      首次创建 201，同 requestId / 同 fingerprint 200，异 fingerprint 409；
+      安全 404 不泄漏跨作者 / 跨章节存在性。API 只创建 generation task，
+      不调用 Provider、不建 review run / issue；UI 按钮与浏览器 E2E 另卡完成。
 ```
 
 ---

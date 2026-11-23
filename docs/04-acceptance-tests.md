@@ -2770,6 +2770,7 @@ API 由 `page.route` 精确控制时序；候选直接种入真实 `chapter_cand
 | AT-WF-820 | 后台失败与重试 | 后台 500 保留上次 task / run、停止调度、显示「重新读取」；点击后恢复并再次停止 | 同上（9） |
 | AT-WF-821 | 只读与安全边界 | 面板无处置 / 重试任务 / 采纳 / 写回 / 入队控件；轮询不改 URL / localStorage / sessionStorage / 候选正文；证据按纯文本渲染；390×844 不横向溢出；continuity GET 无 query、无 body、无 prompt / token / provider / model | 同上（10） |
 | AT-WF-822 | C1-D-D-D-M 实现与验证 | 新增 **10** 条 `@continuity-review` 浏览器 E2E；九段 E2E 261 → **271**；web **981**、workflow **1303**、worker **75**、全仓 **2611** 不变；无 migration；两项灵敏度命中并还原 | `apps/web/e2e/continuity-review-flow.spec.ts` |
+| AT-WF-823 | C1-D-D-D-M 本地复审通过 | Codex 独立复跑 `@continuity-review` 10/10、全仓 2611、完整九段 E2E 271（整脚本 exit 0）、format / lint / typecheck / build / whitespace；两项灵敏度命中并还原，未发现阻断项。按显式授权进入下一张“作者显式请求审阅” API / client 卡 | 同上、Codex 复审记录 |
 
 回归数字：九段 E2E 261 → **271**（新增 **10** 条 `@continuity-review`，
 在 pass A 的真实生产构建中执行）；web **981**、workflow **1303**、worker
