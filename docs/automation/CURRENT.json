@@ -3,7 +3,7 @@
   "card": "docs/tasks/C1-D-D-D-L-continuity-review-polling.md",
   "status": "ready_for_review",
   "baseCommit": "fa14f44",
-  "traeCommit": null,
+  "traeCommit": "c00c5b2",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
