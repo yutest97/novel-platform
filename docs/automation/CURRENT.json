@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-K",
-  "card": "docs/tasks/C1-D-D-D-K-continuity-review-read-ui.md",
-  "status": "passed",
-  "baseCommit": "de1a1b6",
-  "traeCommit": "7932c85",
-  "reviewCommit": "7932c85",
+  "taskId": "C1-D-D-D-L",
+  "card": "docs/tasks/C1-D-D-D-L-continuity-review-polling.md",
+  "status": "trae_working",
+  "baseCommit": "fa14f44",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-22T23:14:04.8000537+08:00",
+  "updatedAt": "2026-11-23T14:13:27.3614397+08:00",
   "nextCard": null
 }
