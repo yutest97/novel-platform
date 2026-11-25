@@ -6982,3 +6982,33 @@ scene / foreshadowing / question`。
   typecheck / build / whitespace；M 原 10 条保留，新增显式入队 12 条；
   两项灵敏度命中并恢复。按用户要求 O 后暂停，问题处置 / 采纳 / 写回 /
   自动入队与后续高级能力均未开始。
+- **C1-D-D-D-P 真实 Worker 全链浏览器 E2E（实现完成、待本地复审）**：
+  只新增 `apps/web/e2e/continuity-review-real-flow.spec.ts`，不修改任何
+  生产源码、route / client / enqueue 契约、DB / migration。
+  - 接线真实度：作者会话创建 Work（`POST /api/works`）→ 绑定夹具写入正式
+    completed planning run、binding 与 Story Bible v1 → UI 创建 Chapter →
+    真实 `chapter.draft` Worker（`CHAPTER_MOCK_MODE=mock-c1-chapters`）生成
+    候选；Continuity 全程不使用 `page.route`，GET / POST 都由真实路由处理。
+  - 成功链：点击「请求连续性审阅」恰好一次真实 POST（201、`created=true`），
+    任务类型 `continuity.review`、snapshot 恰为 `{ candidateId }`；Worker 从
+    `generation_tasks` 领取并以 `novel.continuity@1.0.0` 身份执行，写入
+    run + 1 条 issue；页面靠真实 GET 轮询自动推进到 task / run 已完成、
+    问题证据与 DB 完全一致，`llm_call_logs` 只有 1 条 continuity 调用。
+  - 幂等：已有终态审阅时入口与「重新读取」都消失；刷新页面只读取同一
+    task / run，静默窗口内不新增 task、run、issue 或 Provider 调用。
+  - 失败隔离：既有夹具把 Story Bible 当前版本漂移到不存在 → Worker 输入
+    装配失败，页面显示局部「连续性审阅失败」+ `WORKFLOW_INTERNAL_ERROR`，
+    run 缺失；候选正文 / 字数 / 状态、Reviewer、章节状态、Story Bible 版本
+    与采纳入口都不变；终态后不再产生新尝试、任务、run 或 Provider 调用，
+    刷新仍读取同一条失败任务。
+  - 已知边界（未修改）：Worker 内核把非 `WorkflowError` 的步骤异常按可重试
+    处理，故该失败按既有队列 `maxAttempts` 上限尝试后终态；终态失败按 O 的
+    已验收语义没有卡内「重新读取」按钮，显式重读通过刷新页面完成。
+  - 测试：新增 **3** 条 `@c1-writing` E2E；web **1012** / workflow
+    **1303** / worker **75** / 全仓 **2642** 不变；九段 E2E **283** →
+    **286**；空库 **25 / 35 / 40 / 121**（无 migration）。
+  - 灵敏度：移除 Worker continuity workflow 注册 → 第 1 条失败；Mock 改为
+    `passed=true, issues=[]` → 第 1 条读到「未发现连续性问题」失败；两项
+    恢复后 3/3 全绿。
+  - 明确不做：不自动入队；不做问题处置 / 任务重试 / 采纳 / 写回；不改
+    continuity Agent / Schema / Workflow 业务语义；不新增测试开关。

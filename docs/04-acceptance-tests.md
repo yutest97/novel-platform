@@ -2851,3 +2851,37 @@ O 卡只在 404「暂无连续性审阅记录」信息态增加作者显式请�
    `Expected 1 / Received 2`，同 tick 双击实际发出 2 次 POST。
 
 两项恢复后目标单测 46/46、`@continuity-review` 22/22。
+
+## C1-D-D-D-P：真实 Worker 全链连续性审阅浏览器 E2E
+
+P 卡不改任何生产契约，只新增 `@c1-writing` 浏览器 E2E
+（`apps/web/e2e/continuity-review-real-flow.spec.ts`，3 条）。与 M / O 的
+`page.route` 方案不同，本卡全程使用真实生产 Web、真实作者会话、真实
+`POST /api/works`、真实章节生成、真实 `continuity.review` generation task
+与 `CHAPTER_MOCK_MODE=mock-c1-chapters` Worker；Continuity GET / POST 一律
+不拦截、不伪造。
+
+| 编号 | 场景 | 断言 | 实现 |
+| --- | --- | --- | --- |
+| AT-WF-845 | 真实成功链 | 作者会话创建 Work → 绑定夹具 Story Bible v1 → 真实 `chapter.draft` 生成候选；点击前 `continuity.review` 任务数为 0；点击「请求连续性审阅」只发一次真实 POST（201、`created=true`）；DB 任务类型固定、snapshot 恰为 `{ candidateId }`；Worker 执行后页面由真实 GET 轮询自动推进到 task / run 已完成、1 条 issue、证据与 DB 完全一致；`llm_call_logs` 仅 1 条 `agent:novel.continuity@1.0.0`；候选正文 / 字数 / 状态、章节状态、正式版本与采纳入口均不变 | `apps/web/e2e/continuity-review-real-flow.spec.ts` |
+| AT-WF-846 | 幂等 / 入口消失 | 已有终态审阅后重新打开同一候选：入口与「重新读取」都不出现，真实 GET 返回同一 task / run；在多个轮询间隔的静默窗口内不新增 task、run、issue 或 Provider 调用；POST 次数为 0 | 同上 |
+| AT-WF-847 | Worker 失败隔离 | 用既有夹具把 Story Bible 当前版本漂移到不存在（不新增测试开关、不改生产代码）→ Worker 输入装配失败：页面显示局部「连续性审阅失败」与 `WORKFLOW_INTERNAL_ERROR`、run 缺失、无「重新读取」按钮；任务重试受既有队列 `maxAttempts` 上限约束，终态后不再产生新尝试 / 新任务 / 新 run / Provider 调用；候选正文、Reviewer、章节状态、Story Bible 版本与采纳入口全部不变；浏览器刷新仍读取同一条失败任务 | 同上 |
+| AT-WF-848 | C1-D-D-D-P Trae 实现与验证 | 新增 **3** 条 `@c1-writing` 真实全链 E2E；九段 E2E 283 → **286**；web **1012**、workflow **1303**、worker **75**、全仓 **2642** 不变；无 migration；两项灵敏度命中并还原 | 同上 |
+
+回归数字：web **1012**、workflow **1303**、worker **75**、全仓 **2642**
+不变（只新增 E2E）；九段 E2E **283** → **286**；空库
+**25 / 35 / 40 / 121** 不变（无 migration）。
+
+灵敏度（执行后还原）：
+
+1. 临时移除 Worker runtime 的 continuity workflow 注册 →
+   第 1 条在 45s 内停在「等待连续性审阅…」并最终失败（1 failed）；
+2. 临时让 `createNovelContinuityMockProvider` 返回
+   `passed=true, issues=[]` → 第 1 条读到「未发现连续性问题」，
+   证明页面回显来自真实 Worker 输出（1 failed）。
+
+已知边界：Worker 内核把非 `WorkflowError` 的步骤异常按可重试处理，
+因此本卡的输入装配失败会按既有队列策略最多尝试 `maxAttempts` 次后终态；
+P 不修改该策略，只断言终态后不再重试、不新建任务 / 运行、Provider 调用为 0。
+终态失败的连续性卡片按 O 的既有语义没有「重新读取」按钮，显式重读通过
+刷新页面完成；若产品需要卡内重读按钮，应另建 UI 卡。
