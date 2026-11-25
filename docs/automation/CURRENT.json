@@ -1,7 +1,7 @@
 {
   "taskId": "C1-D-D-D-O",
   "card": "docs/tasks/C1-D-D-D-O-continuity-review-enqueue-ui.md",
-  "status": "ready_for_trae",
+  "status": "trae_working",
   "baseCommit": "90d1caa",
   "traeCommit": null,
   "reviewCommit": null,
