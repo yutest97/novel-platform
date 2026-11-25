@@ -2894,3 +2894,36 @@ Agent 输入），因此本卡断言的是 1 条 failed run（0 issue），而�
 typecheck / build / whitespace；另确认源码没有 Continuity
 `page.route` 伪造，失败态 `attemptCount=1`、Provider 0 次，重读只发
 GET。问题处置仍未开始，等待用户确定产品语义。
+
+## 84. C1-D-D-D-Q-A Continuity 问题处置核心
+
+> 对应 `docs/tasks/C1-D-D-D-Q-A-continuity-issue-disposition-core.md`。
+> 只新增 migration、处置服务与真实 PostgreSQL 测试；不接 API / client / UI，
+> 不生成修订候选，不改正文 / 候选 / 正式版本 / Story Bible / Entity /
+> WorkSetting，不改既有 Agent / Worker / Queue 契约。
+
+迁移 `20261125120000_c1d_ddd_qa_continuity_issue_disposition` 新增
+`novel_continuity_issue_dispositions`（`issue_id` 主键、五列复合外键、
+`works(id, author_id)` 归属外键、`decision` CHECK、INSERT 时间点 guard、
+UPDATE / DELETE 全拒），并给 issues 补身份唯一键供复合外键引用。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-849 | 首次处置 | `handled` / `ignored` 各写入一行，归属、run、decision、数据库时间正确；`deduplicated=false` | `packages/workflow/test/novel-continuity-issue-disposition-service.test.ts`（1–2） |
+| AT-WF-850 | 幂等与改判 | 同 issue + 同 decision 幂等，`decidedAt` 不变且只有一行；不同 decision 稳定 `CONTINUITY_ISSUE_DISPOSITION_CONFLICT` 409，不翻转 | 同上（3–4） |
+| AT-WF-851 | 归属 404 矩阵 | 跨作者、错误 work / chapter / candidate / run / issue、run 不是候选最新一次，统一 `CONTINUITY_ISSUE_NOT_FOUND` 404；畸形 UUID / 非法 decision 为 `VALIDATION_FAILED`；全部零写入 | 同上（5–7、6a） |
+| AT-WF-852 | 数据库兜底 | 非 `succeeded` / `passed=true` run 的绕过写入被 guard 拒绝；非法 decision 被 CHECK 拒绝；直接 UPDATE / DELETE 被 append-only 触发器拒绝；直接 SQL 跨作者被复合外键拒绝、旧 run 被 guard 拒绝 | 同上（8–10、13） |
+| AT-WF-853 | 并发与零副作用 | 并发同 decision 只落一行、返回同一 `decidedAt`；失败前后 run / issue / task / candidate / chapter / 版本数量完全不变 | 同上（11–12） |
+| AT-WF-854 | C1-D-D-D-Q-A 实现与验证 | 新增 **14** 条真实 PostgreSQL 测试；workflow 1303 → **1317**、全仓 2643 → **2657**、web **1013** / worker **75** 不变；九段 E2E **286**；空库 **26 / 36 / 42 / 122**；三项可恢复灵敏度命中并还原 | 同上 |
+
+灵敏度（执行后还原）：
+
+1. 临时去掉“不同 decision”分支 → 第 4 条失败（期望 409，实际返回既有行）；
+2. 临时移除服务的 latest-run `NOT EXISTS` → 第 7 条失败（旧 run 触发数据库
+   guard，未按契约返回 404）；
+3. 临时把迁移 INSERT guard 的 `passed` 条件删掉 → 第 8 条 `passed=true` 分支
+   失败（绕过写入成功）；恢复后 14/14 全绿。
+
+明确不做：不接 API / client / UI；不生成修订候选；不改正文、候选、正式版本、
+Story Bible、Entity、WorkSetting、run、issue、task、chapter；不自动采纳 /
+重试 / 写回；不修改已验收 migration。

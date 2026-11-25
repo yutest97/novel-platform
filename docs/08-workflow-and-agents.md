@@ -7025,3 +7025,33 @@ scene / foreshadowing / question`。
     源码无 Continuity `page.route` 伪造；实跑目标 E2E **3/3**、全仓
     **2643**、完整九段 E2E **286**（九段 exit 0）与静态 / build 全绿。
     问题处置的处置方式仍未确定，交用户做产品决策。
+
+### C1-D-D-D-Q-A Continuity 问题处置核心（服务层，未接 API / UI）
+
+- 新增 `packages/workflow/src/novel/continuity-issue-disposition-service.ts`：
+  `decideNovelContinuityIssueDisposition` / `...InTx`。产品语义固定为作者对**当前
+  最新 succeeded + passed=false run** 的**单条 issue** 做一次 `handled / ignored`
+  处置；不生成修订候选，不改正文 / 候选 / 正式版本 / Story Bible / Entity /
+  WorkSetting，也不自动重试 / 采纳 / 写回。
+- 事务顺序：开事务 → `lockWork`（作品级 advisory lock）→ 事务内重读 Work
+  归属、候选归属、run 同源与最新性、issue 归属 → 幂等 / 冲突判断 → 首次插入。
+  同一作品的处置串行化，并发同 decision 只落一行。
+- 错误契约：同 decision 幂等（`deduplicated=true`，不刷新 `decidedAt`）；不同
+  decision 稳定 `CONTINUITY_ISSUE_DISPOSITION_CONFLICT` 409；issue 不存在、跨作者、
+  错误 work / chapter / candidate / run、非最新 run、issue 不属于
+  succeeded + passed=false run 统一 `CONTINUITY_ISSUE_NOT_FOUND` 404；非法
+  decision / 畸形 UUID 为 `VALIDATION_FAILED`。所有失败零写入。
+- 数据库兜底：`issue_id` 主键（一 issue 一处置）；五列复合外键钉死 issue / run /
+  candidate / chapter / work 同源；`(work_id, author_id) → works(id, author_id)`
+  钉死作者；INSERT guard 拒绝非 succeeded / passed=true / 非最新 run；CHECK 只允许
+  两个 decision；UPDATE / DELETE 全部拒绝（append-only）。
+- 测试：新增 14 条真实 PostgreSQL 测试，覆盖首次写入、幂等、409、404 矩阵、
+  并发、失败零副作用、数据库绕过与 append-only。workflow 1303 → **1317**、全仓
+  2643 → **2657**、web **1013** / worker **75** 不变；九段 E2E **286**；空库
+  **26 / 36 / 42 / 122**。
+- 灵敏度（均还原）：去掉不同 decision 分支 → 第 4 条失败；去掉服务 latest-run
+  条件 → 第 7 条失败；去掉迁移 guard 的 `passed` 条件 → 第 8 条失败。恢复后
+  14/14。
+- 明确不做：不新增 API / route / client / UI；不生成修订候选；不修改 run /
+  issue / task / candidate / chapter / 正式版本 / Story Bible / Entity /
+  WorkSetting；不自动重试或采纳；不修改已验收 migration。

@@ -1509,6 +1509,41 @@ Provider / 输入 / 输出错误与非 `succeeded` 同 digest 行都零写入并
 错误，不覆盖旧结论。服务不改候选、章节、任务、Story Bible、Entity、
 WorkSetting，也不写 `audit_logs` / `task_contexts` / `llm_call_logs`。
 
+### 3.18 novel_continuity_issue_dispositions（C1-D-D-D-Q-A）
+
+作者对单条 Continuity 问题的**首次且不可变**处置。迁移
+`20261125120000_c1d_ddd_qa_continuity_issue_disposition` 新增；只记录
+`handled / ignored`，不生成修订候选、不改正文 / 候选 / 正式版本 /
+Story Bible / Entity / WorkSetting。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| issue_id | uuid PK | 一条 issue 最多一条处置 |
+| run_id / work_id / chapter_id / candidate_id | uuid | 复合外键绑定到 issue，五者必须一致 |
+| author_id | uuid | 必须等于 Work 的 author |
+| decision | text | 只允许 `handled / ignored` |
+| decided_at | timestamptz | 数据库 `clock_timestamp()`；幂等重试不刷新 |
+
+约束：
+
+- `UNIQUE(id, run_id, chapter_id, candidate_id, work_id)`（新增于
+  `novel_continuity_review_issues`）供处置的五列复合外键引用；
+- 复合外键 `(issue_id, run_id, chapter_id, candidate_id, work_id)` →
+  `novel_continuity_review_issues`；`(work_id, author_id)` → `works(id, author_id)`；
+- INSERT guard：目标 run 必须是 `succeeded` 且 `passed=false`，且是该 candidate
+  当前**最近一次** run（`created_at DESC, id DESC` 口径）；否则拒绝；
+- `CHECK decision IN ('handled','ignored')`；
+- `UPDATE / DELETE` 一律由触发器拒绝（append-only，不提供撤销 / 改判）。
+
+**C1-D-D-D-Q-A 服务口径**：`decideNovelContinuityIssueDisposition` /
+`...InTx` 固定“开事务 → `lockWork` → 事务内重读 Work / 候选 / run / issue →
+幂等 / 冲突判断 → 首次插入”。issue 不存在、跨作者、错误 Work / Chapter /
+Candidate / run、run 非最新、issue 不属于 succeeded + passed=false run 统一
+`CONTINUITY_ISSUE_NOT_FOUND` 404；同 decision 幂等返回既有 `decidedAt`，
+不同 decision 稳定 `CONTINUITY_ISSUE_DISPOSITION_CONFLICT` 409；非法 decision /
+畸形 UUID 为 `VALIDATION_FAILED`。失败零写入，不接 API / client / UI，不自动
+采纳 / 重试 / 写回。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

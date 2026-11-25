@@ -1007,3 +1007,12 @@ export {
   type NovelContinuityReviewRunView,
   type NovelContinuityReviewTaskView,
 } from './novel/continuity-review-read.js';
+
+export {
+  NOVEL_CONTINUITY_ISSUE_DISPOSITIONS,
+  decideNovelContinuityIssueDisposition,
+  decideNovelContinuityIssueDispositionInTx,
+  type DecideNovelContinuityIssueDispositionInput,
+  type NovelContinuityIssueDispositionDecision,
+  type NovelContinuityIssueDispositionRecord,
+} from './novel/continuity-issue-disposition-service.js';

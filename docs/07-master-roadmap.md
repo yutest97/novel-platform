@@ -127,7 +127,7 @@
 | **C1-C-G-REV-01** | C1 Worker 计量与上下文追溯 | 每次 Composer / Writer 实际调用安全计量；C1 task_contexts 反映 StoryBible / outline / refs / 摘要，legacy 保持不变 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | **C1-C-G-REV-02** | Agent 校验边界计量 | 以完整 AgentRunner + 业务 accepted 校验为计量边界；Schema / 语义 / 正文校验失败写 failure，保留 callMetadata | 本地复审通过：30 条 C1 tests |
 | **C1-C-H** | 绑定作品章节写作 E2E | 现有章节工作台触发绑定 Work 的 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy | 本地复审通过：10 条 `@c1-writing`；九段 E2E 261 |
-| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | C1-D-A～C1-D-D-D-P 的 Continuity 读取、Worker、API、只读 UI、轮询、E2E、显式入队与真实 Worker 全链均本地复审通过；问题处置、写回与高级能力待产品决定 |
+| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | C1-D-A～C1-D-D-D-P 的 Continuity 读取、Worker、API、只读 UI、轮询、E2E、显式入队与真实 Worker 全链均本地复审通过；C1-D-D-D-Q-A 已完成问题首次处置核心（待复审）；写回与高级能力待产品决定 |
 | **C1-D-A** | Story Memory 只读快照 | 统一读取 Story Bible 当前版本、current summaries、accepted current-version facts 与 source revisions；稳定排序、显式截断、零写入 | 首次复审不通过：accepted fact 被摘要存在性错误过滤 |
 | **C1-D-A-REV-01** | facts / summaries 解耦 | eligible finalized chapters、当前摘要投影、accepted current-version facts 使用独立集合；截断同时反映章节与 facts 上限 | 本地复审通过：19 条真实 PostgreSQL；workflow 1042 / 全量 2268 / 九段 E2E 261 |
 | **C1-D-B** | Continuity Agent 契约 | `novel.continuity@1.0.0` 只消费章节候选与安全 Story Memory 投影，输出七类连续性结构问题；严格 Schema / 语义校验 + 确定性 Mock | 首次复审不通过：输入 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError 而非稳定 `AGENT_INPUT_INVALID` |
@@ -162,6 +162,7 @@
 | **C1-D-D-D-N** | Continuity review 显式入队 API 与 client | 为已有入队服务补作者显式 POST 与严格客户端；provider / model 仅服务端配置，201/200 幂等与安全 404/409；不自动入队、不含 UI | 本地复审通过：route 11 + client 8；web **1000** / 全仓 **2630** / E2E **271**；无 migration。按用户要求 N 后暂停，待恢复后再做 UI / 浏览器 E2E |
 | **C1-D-D-D-O** | Continuity review 显式入队 UI 与 E2E | 在“暂无审阅”信息态显示作者显式请求按钮；接 N 的 POST/client，防双击、409 / 404 / 配置错误与切换隔离；补真实浏览器闭环 | 本地复审通过：helper 12 + 浏览器 12；web **1012** / 全仓 **2642** / E2E **283**；无 migration。按用户要求 O 后暂停 |
 | **C1-D-D-D-P** | Continuity review 真实入队与 Worker E2E | 用真实 POST、generation task、`mock-c1-chapters` continuity Worker 和真实页面验证按钮 → run / issues → 轮询回显；不使用 Continuity route stub | 本地复审通过：3 条 `@c1-writing` 真实全链；Codex 独立复跑目标 E2E 3/3、全仓 **2643**、完整 E2E **286** 与静态 / build；失败隔离为 `AgentInputInvalidError` 非重试路径（attemptCount=1、Provider 0、1 条 failed run 0 issue），终态失败「重新读取」只 GET；无 migration |
+| **C1-D-D-D-Q-A** | Continuity 问题处置核心 | 新增 migration + 服务：作者只做首次 `handled / ignored` 不可变处置；作品级锁、事务内重读、作者 / 最新 run 归属、复合外键与数据库 guard；同 decision 幂等、不同 decision 409、其余 404；不接 API / UI、不生成修订候选 | 本地实现完成（待复审）：14 条真实 PostgreSQL 测试；workflow **1317** / 全仓 **2657** / E2E **286** / 空库 **26 / 36 / 42 / 122**；三项可恢复灵敏度 |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
 | **M2-B4** | 资源余额流水 | 表、API、UI、E2E | **暂停**（不删除） |
