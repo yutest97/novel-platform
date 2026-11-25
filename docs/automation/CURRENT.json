@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-Q-B",
-  "card": "docs/tasks/C1-D-D-D-Q-B-continuity-issue-disposition-api-client.md",
-  "status": "passed",
-  "baseCommit": "d5a7c7c",
-  "traeCommit": "f5309fb",
-  "reviewCommit": "696740e",
+  "taskId": "C1-D-D-D-Q-C",
+  "card": "docs/tasks/C1-D-D-D-Q-C-continuity-issue-disposition-ui-e2e.md",
+  "status": "ready_for_trae",
+  "baseCommit": "3bc56e9",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-25T23:33:31+08:00",
+  "updatedAt": "2026-11-25T23:39:19+08:00",
   "nextCard": null
 }
