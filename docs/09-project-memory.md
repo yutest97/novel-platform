@@ -125,13 +125,13 @@
   1 条 failed run 0 issue；终态失败提供「重新读取」且只 GET 同一 task/run）
   卡内代码、真实 Worker 全链与独立完整 E2E 均已收口；下一步必须由用户
   决定连续性问题如何处置，问题处置、自动重试、采纳、写回与自动入队继续后移
-  C1-D-D-D-Q-A Continuity 问题处置核心实现完成、待本地复审
+  C1-D-D-D-Q-A Continuity 问题处置核心本地复审通过
   （新增 migration + 处置服务 + 14 条真实 PostgreSQL 测试；
   workflow 1303 → 1317 / 全仓 2643 → 2657 / web 1013 / worker 75 /
   九段 E2E 286 / 空库 25 / 35 / 40 / 121 → 26 / 36 / 42 / 122；
   仅 handled / ignored 首次不可变处置，未接 API / client / UI，
   不生成修订候选、不改正文 / 候选 / 正式版本 / Story Bible / Entity /
-  WorkSetting、不自动重试或采纳）
+  WorkSetting、不自动重试或采纳；下一步 Q-B HTTP API / client）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2727,7 +2727,7 @@ C1-D-D-D-K 卡：
   请求按钮门禁、POST 单次、成功 GET 接管、错误分支和迟到隔离均成立。
   两项灵敏度命中并恢复。按用户要求在 O 后暂停，不创建下一张卡；
 
-- `C1-D-D-D-Q-A` 实现完成、待本地复审：新增 migration
+- `C1-D-D-D-Q-A` 本地复审通过：新增 migration
   `20261125120000_c1d_ddd_qa_continuity_issue_disposition` 与
   `continuity-issue-disposition-service.ts`。只允许作者对当前最新
   `succeeded + passed=false` run 的单条 issue 首次做 `handled / ignored`

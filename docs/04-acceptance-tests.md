@@ -2914,7 +2914,7 @@ UPDATE / DELETE 全拒），并给 issues 补身份唯一键供复合外键引�
 | AT-WF-851 | 归属 404 矩阵 | 跨作者、错误 work / chapter / candidate / run / issue、run 不是候选最新一次，统一 `CONTINUITY_ISSUE_NOT_FOUND` 404；畸形 UUID / 非法 decision 为 `VALIDATION_FAILED`；全部零写入 | 同上（5–7、6a） |
 | AT-WF-852 | 数据库兜底 | 非 `succeeded` / `passed=true` run 的绕过写入被 guard 拒绝；非法 decision 被 CHECK 拒绝；直接 UPDATE / DELETE 被 append-only 触发器拒绝；直接 SQL 跨作者被复合外键拒绝、旧 run 被 guard 拒绝 | 同上（8–10、13） |
 | AT-WF-853 | 并发与零副作用 | 并发同 decision 只落一行、返回同一 `decidedAt`；失败前后 run / issue / task / candidate / chapter / 版本数量完全不变 | 同上（11–12） |
-| AT-WF-854 | C1-D-D-D-Q-A 实现与验证 | 新增 **14** 条真实 PostgreSQL 测试；workflow 1303 → **1317**、全仓 2643 → **2657**、web **1013** / worker **75** 不变；九段 E2E **286**；空库 **26 / 36 / 42 / 122**；三项可恢复灵敏度命中并还原 | 同上 |
+| AT-WF-854 | C1-D-D-D-Q-A 的独立复审 | 新增 **14** 条真实 PostgreSQL 测试；Codex 独立复跑 workflow **1317**、全仓 **2657**、九段 E2E **286**、空库 **26 / 36 / 42 / 122** 与静态 / build 均通过；三项可恢复灵敏度命中并还原。首轮全仓只出现既有 `novel-world-runtime` 跨文件抢占 flake，单文件 9/9 后全仓重跑 2657/2657 | 同上 |
 
 灵敏度（执行后还原）：
 

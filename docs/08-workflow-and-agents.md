@@ -7026,7 +7026,7 @@ scene / foreshadowing / question`。
     **2643**、完整九段 E2E **286**（九段 exit 0）与静态 / build 全绿。
     问题处置的处置方式仍未确定，交用户做产品决策。
 
-### C1-D-D-D-Q-A Continuity 问题处置核心（服务层，未接 API / UI）
+### C1-D-D-D-Q-A Continuity 问题处置核心（本地复审通过）
 
 - 新增 `packages/workflow/src/novel/continuity-issue-disposition-service.ts`：
   `decideNovelContinuityIssueDisposition` / `...InTx`。产品语义固定为作者对**当前
@@ -7052,6 +7052,10 @@ scene / foreshadowing / question`。
 - 灵敏度（均还原）：去掉不同 decision 分支 → 第 4 条失败；去掉服务 latest-run
   条件 → 第 7 条失败；去掉迁移 guard 的 `passed` 条件 → 第 8 条失败。恢复后
   14/14。
+- 独立复审：Codex 实跑目标 **14/14**、全仓 **2657**、九段 E2E **286**、
+  空库 **26 / 36 / 42 / 122** 与 format / lint / typecheck / build /
+  whitespace；首轮既有 `novel-world-runtime` 跨文件 flake 单跑 9/9 后全仓
+  重跑全绿。下一步只做 HTTP API / client，仍不做 UI 或正文改写。
 - 明确不做：不新增 API / route / client / UI；不生成修订候选；不修改 run /
   issue / task / candidate / chapter / 正式版本 / Story Bible / Entity /
   WorkSetting；不自动重试或采纳；不修改已验收 migration。

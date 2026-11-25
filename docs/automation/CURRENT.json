@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-Q-A",
   "card": "docs/tasks/C1-D-D-D-Q-A-continuity-issue-disposition-core.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "7b13db8",
   "traeCommit": "903e850",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-25T21:30:00+08:00",
+  "updatedAt": "2026-11-25T20:39:09+08:00",
   "nextCard": null
 }
