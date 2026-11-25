@@ -6938,7 +6938,7 @@ scene / foreshadowing / question`。
   format / lint / typecheck / build / whitespace；两项灵敏度命中并恢复。
   显式入队 API / client 边界成立。按用户要求 N 后暂停，显式入队 UI、
   新增 browser E2E、问题处置 / 采纳 / 写回和自动入队均未开始。
-- **C1-D-D-D-O 404 信息态显式入队 UI / 浏览器 E2E（本地实现完成，待复审）**：
+- **C1-D-D-D-O 404 信息态显式入队 UI / 浏览器 E2E（本地复审通过）**：
   只改章节候选详情的「连续性审阅」卡、pure helper、单测与
   `@continuity-review` E2E；不改 N 的 client / route / service / Worker /
   Provider / DB / migration。
@@ -6977,3 +6977,8 @@ scene / foreshadowing / question`。
     两项均恢复后目标测试重新通过。
   - 明确不做：不自动入队；不做问题处置 / 任务重试 / 采纳 / 写回；不改
     continuity 任务、run、issue 的服务层语义；不新增 migration。
+- **C1-D-D-D-O 本地复审通过**：Codex 独立复跑 web **1012**、全仓
+  **2642**、完整九段 E2E **283**（九段 exit 0）与 format / lint /
+  typecheck / build / whitespace；M 原 10 条保留，新增显式入队 12 条；
+  两项灵敏度命中并恢复。按用户要求 O 后暂停，问题处置 / 采纳 / 写回 /
+  自动入队与后续高级能力均未开始。

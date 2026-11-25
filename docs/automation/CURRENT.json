@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-O",
   "card": "docs/tasks/C1-D-D-D-O-continuity-review-enqueue-ui.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "90d1caa",
   "traeCommit": "ff7e674",
-  "reviewCommit": null,
+  "reviewCommit": "ff7e67441c8ce7089259a4874b690d991466b5e8",
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-25T14:45:00+08:00",
+  "updatedAt": "2026-11-25T15:20:00+08:00",
   "nextCard": null
 }
