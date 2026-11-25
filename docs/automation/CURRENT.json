@@ -3,7 +3,7 @@
   "card": "docs/tasks/C1-D-D-D-P-continuity-review-real-worker-e2e.md",
   "status": "ready_for_review",
   "baseCommit": "b60614c",
-  "traeCommit": null,
+  "traeCommit": "677114b",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
