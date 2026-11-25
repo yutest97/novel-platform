@@ -48,6 +48,7 @@ import {
   messageOf,
   requestContinuityReview,
   restoreChapterVersion,
+  saveContinuityIssueDisposition,
   saveHumanChapterVersion,
   startChapterGeneration,
   type ChapterCandidateDetail,
@@ -157,6 +158,9 @@ import {
   CONTINUITY_POLL_INITIAL_DELAY,
   CONTINUITY_RUN_MISSING_TEXT,
   canRequestContinuityReview,
+  continuityIssueDispositionActions,
+  continuityIssueDispositionFailure,
+  continuityIssueDispositionTarget,
   continuityReviewEnqueueControl,
   continuityReviewEnqueueFailure,
   continuityReviewPanelView,
@@ -164,6 +168,7 @@ import {
   isStaleContinuityReviewRequest,
   nextContinuityReviewPollDelay,
   shouldPollContinuityReview,
+  type ContinuityIssueDispositionFailureKind,
   type ContinuityReviewPanelState,
 } from '@/lib/continuity-review-panel';
 import { handleSessionError } from '@/lib/session-errors';
@@ -302,6 +307,28 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   const continuityEnqueueAbortRef = useRef<AbortController | null>(null);
   /** in-flight 用 ref 判定：同一 tick 的多次点击必须在 state 生效前就被挡住。 */
   const continuityEnqueueInFlightRef = useRef(false);
+
+  // 逐条问题处置（C1-D-D-D-Q-C）：同 issue 在途只锁该 issue；错误按 issue 局部。
+  const [continuityDispositionIssueIds, setContinuityDispositionIssueIds] = useState<
+    readonly string[]
+  >([]);
+  const [continuityDispositionErrors, setContinuityDispositionErrors] = useState<
+    Readonly<
+      Record<
+        string,
+        { readonly kind: ContinuityIssueDispositionFailureKind; readonly text: string }
+      >
+    >
+  >({});
+  /**
+   * 处置请求身份：单调 epoch + 候选 id。
+   *
+   * 切换候选 / 重新读取 / 卸载都会自增 epoch 并 abort 全部在途请求；迟到的
+   * 成功或失败响应都静默，不得写状态、不得让按钮重新出现，也不得覆盖新候选。
+   */
+  const continuityDispositionEpochRef = useRef(0);
+  const continuityDispositionAbortRef = useRef<Set<AbortController>>(new Set());
+  const continuityDispositionInFlightRef = useRef<Set<string>>(new Set());
 
   const [adoptTargetId, setAdoptTargetId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -1246,6 +1273,11 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
       continuityEnqueueSeqRef.current += 1;
       continuityEnqueueAbortRef.current?.abort();
       continuityEnqueueAbortRef.current = null;
+      continuityDispositionEpochRef.current += 1;
+      for (const controller of continuityDispositionAbortRef.current) {
+        controller.abort();
+      }
+      continuityDispositionAbortRef.current.clear();
     };
   }, []);
 
@@ -1649,6 +1681,8 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   async function loadContinuityReview(candidateId: string): Promise<void> {
     const seq = ++continuitySeqRef.current;
     continuityAbortRef.current?.abort();
+    // 新的读取身份出现：作废在途处置，迟到响应不得落到新结果上。
+    cancelContinuityDisposition();
     const controller = new AbortController();
     continuityAbortRef.current = controller;
     // 手动读取 / 切换候选后重新从 1s 起轮询。
@@ -1717,6 +1751,130 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     continuityEnqueueInFlightRef.current = false;
     setContinuityEnqueueing(false);
     setContinuityEnqueueError('');
+  }
+
+  /**
+   * 中止全部在途的问题处置请求并让迟到响应静默（切换候选 / 重新读取 / 卸载）。
+   *
+   * epoch 自增是关键：即使 abort 未及时生效，响应也会因 epoch 不符被丢弃；
+   * 同时清空局部错误与 in-flight 集合，避免按钮永久禁用。
+   */
+  function cancelContinuityDisposition(): void {
+    continuityDispositionEpochRef.current += 1;
+    for (const controller of continuityDispositionAbortRef.current) {
+      controller.abort();
+    }
+    continuityDispositionAbortRef.current.clear();
+    continuityDispositionInFlightRef.current.clear();
+    setContinuityDispositionIssueIds([]);
+    setContinuityDispositionErrors({});
+  }
+
+  /** 单个 issue 的处置结束：只清理自己的 in-flight 标记。 */
+  function finishContinuityDisposition(issueId: string, controller: AbortController): void {
+    continuityDispositionInFlightRef.current.delete(issueId);
+    continuityDispositionAbortRef.current.delete(controller);
+    setContinuityDispositionIssueIds((previous) =>
+      previous.includes(issueId) ? previous.filter((id) => id !== issueId) : previous,
+    );
+  }
+
+  /**
+   * 作者处置一条 Continuity 问题（C1-D-D-D-Q-C）。
+   *
+   * - decision 只由所点按钮固定；请求参数只取当前 run / issue 的 id；
+   * - 同 issue 同 tick 双击只发 **1** 次 POST（ref 集合判定，先于 state 生效）；
+   *   在途只锁当前 issue，其它 issue 仍可操作；
+   * - 成功不乐观伪造状态：立即真实 GET，由现有面板 / 轮询接管；
+   * - 409 / 404 固定文案并重新 GET；403 固定权限文案；401 走会话处理；
+   *   其它失败只显示本 issue 局部提示，问题内容与按钮保留可重试；
+   * - 切换候选 / 重新读取 / 卸载后旧响应完全静默。
+   */
+  async function submitContinuityIssueDisposition(
+    issueId: string,
+    decision: 'handled' | 'ignored',
+  ): Promise<void> {
+    if (continuityDispositionInFlightRef.current.has(issueId)) {
+      return;
+    }
+    const candidate = selectedCandidate;
+    if (candidate === null) {
+      return;
+    }
+    const target = continuityIssueDispositionTarget({
+      candidateId: selectedCandidateIdRef.current,
+      reviewCandidateId: candidate.id,
+      state: continuityState,
+      data: continuityReview,
+      issueId,
+    });
+    if (target === null) {
+      return;
+    }
+    const candidateId = candidate.id;
+    const epoch = continuityDispositionEpochRef.current;
+    const controller = new AbortController();
+    continuityDispositionInFlightRef.current.add(issueId);
+    continuityDispositionAbortRef.current.add(controller);
+    setContinuityDispositionIssueIds((previous) =>
+      previous.includes(issueId) ? previous : [...previous, issueId],
+    );
+    setContinuityDispositionErrors((previous) => {
+      if (!(issueId in previous)) {
+        return previous;
+      }
+      const next = { ...previous };
+      delete next[issueId];
+      return next;
+    });
+
+    const isStale = (): boolean =>
+      controller.signal.aborted ||
+      epoch !== continuityDispositionEpochRef.current ||
+      selectedCandidateIdRef.current !== candidateId;
+
+    try {
+      await saveContinuityIssueDisposition({
+        workId,
+        chapterId,
+        candidateId,
+        issueId: target.issueId,
+        runId: target.runId,
+        decision,
+        signal: controller.signal,
+      });
+      if (isStale()) {
+        return;
+      }
+      // 成功：先清理本地在途态，再立即真实 GET（不写乐观结果）。
+      finishContinuityDisposition(issueId, controller);
+      await loadContinuityReview(candidateId);
+    } catch (caught) {
+      if (isStale()) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      const failure = continuityIssueDispositionFailure(
+        caught instanceof ApiError ? caught.code : null,
+      );
+      if (failure.kind === 'conflict' || failure.kind === 'not_found') {
+        // 先重读，再显示固定提示：重读会清理旧错误，提示必须在之后落地。
+        await loadContinuityReview(candidateId);
+        if (selectedCandidateIdRef.current !== candidateId) {
+          return;
+        }
+      }
+      setContinuityDispositionErrors((previous) => ({
+        ...previous,
+        [issueId]: { kind: failure.kind, text: failure.text },
+      }));
+    } finally {
+      if (epoch === continuityDispositionEpochRef.current) {
+        finishContinuityDisposition(issueId, controller);
+      }
+    }
   }
 
   /**
@@ -1897,6 +2055,13 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     reviewPresent: continuityReview !== null,
     inFlight: continuityEnqueueing,
   });
+  // issue 因 404 / 新 run 消失时，处置提示移到面板层，避免静默丢失。
+  const orphanDispositionError =
+    continuityPanel.issues.length === 0
+      ? (Object.values(continuityDispositionErrors)[0] ?? null)
+      : (Object.entries(continuityDispositionErrors).find(
+          ([issueId]) => !continuityPanel.issues.some((issue) => issue.id === issueId),
+        )?.[1] ?? null);
   const summaryPanel = summaryPanelView({ state: summaryState, errorText: summaryError });
   // 事实区（A2-E）：提取入口的"为什么不能提取"与两种空态文案都由纯函数推导。
   const factsHint = factsExtractHint({
@@ -2431,64 +2596,148 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
 
                 {continuityPanel.issues.length === 0 ? null : (
                   <ol className="review__issues" data-testid="continuity-review-issues">
-                    {continuityPanel.issues.map((issue) => (
-                      <li
-                        className="review__issue"
-                        key={issue.ordinal}
-                        data-testid="continuity-review-issue"
-                      >
-                        <p className="review__issue-meta">
-                          <span
-                            className={`badge badge--${issue.severityTone}`}
-                            data-testid="continuity-review-issue-severity"
+                    {continuityPanel.issues.map((issue) => {
+                      const dispositionActions = continuityIssueDispositionActions({
+                        canDispose: issue.disposition.canDispose,
+                        inFlight: continuityDispositionIssueIds.includes(issue.id),
+                      });
+                      const dispositionError = continuityDispositionErrors[issue.id] ?? null;
+                      return (
+                        <li
+                          className="review__issue"
+                          key={issue.id}
+                          data-testid="continuity-review-issue"
+                        >
+                          <p className="review__issue-meta">
+                            <span
+                              className={`badge badge--${issue.severityTone}`}
+                              data-testid="continuity-review-issue-severity"
+                            >
+                              {issue.severityLabel}
+                            </span>
+                            <span className="badge" data-testid="continuity-review-issue-category">
+                              {issue.categoryLabel}
+                            </span>
+                          </p>
+                          {/* 纯文本渲染：证据来自正文原句，可能包含 <、> 或 HTML 片段 */}
+                          <p
+                            className="review__issue-text"
+                            data-testid="continuity-review-issue-evidence"
                           >
-                            {issue.severityLabel}
-                          </span>
-                          <span className="badge" data-testid="continuity-review-issue-category">
-                            {issue.categoryLabel}
-                          </span>
-                        </p>
-                        {/* 纯文本渲染：证据来自正文原句，可能包含 <、> 或 HTML 片段 */}
-                        <p
-                          className="review__issue-text"
-                          data-testid="continuity-review-issue-evidence"
-                        >
-                          {issue.evidence}
-                        </p>
-                        <p
-                          className="review__issue-text"
-                          data-testid="continuity-review-issue-explanation"
-                        >
-                          说明：{issue.explanation}
-                        </p>
-                        <p
-                          className="review__issue-text review__issue-suggestion"
-                          data-testid="continuity-review-issue-suggestion"
-                        >
-                          建议：{issue.suggestion}
-                        </p>
-                        {issue.references.hasAny ? (
-                          <div className="hint" data-testid="continuity-review-issue-refs">
-                            {issue.references.factIds.length === 0 ? null : (
-                              <p data-testid="continuity-review-issue-ref-facts">
-                                相关事实：{issue.references.factIds.join('、')}
-                              </p>
-                            )}
-                            {issue.references.nodeKeys.length === 0 ? null : (
-                              <p data-testid="continuity-review-issue-ref-nodes">
-                                相关设定：{issue.references.nodeKeys.join('、')}
-                              </p>
-                            )}
-                            {issue.references.chapterLabels.length === 0 ? null : (
-                              <p data-testid="continuity-review-issue-ref-chapters">
-                                相关章节：{issue.references.chapterLabels.join('、')}
-                              </p>
-                            )}
-                          </div>
-                        ) : null}
-                      </li>
-                    ))}
+                            {issue.evidence}
+                          </p>
+                          <p
+                            className="review__issue-text"
+                            data-testid="continuity-review-issue-explanation"
+                          >
+                            说明：{issue.explanation}
+                          </p>
+                          <p
+                            className="review__issue-text review__issue-suggestion"
+                            data-testid="continuity-review-issue-suggestion"
+                          >
+                            建议：{issue.suggestion}
+                          </p>
+                          {issue.references.hasAny ? (
+                            <div className="hint" data-testid="continuity-review-issue-refs">
+                              {issue.references.factIds.length === 0 ? null : (
+                                <p data-testid="continuity-review-issue-ref-facts">
+                                  相关事实：{issue.references.factIds.join('、')}
+                                </p>
+                              )}
+                              {issue.references.nodeKeys.length === 0 ? null : (
+                                <p data-testid="continuity-review-issue-ref-nodes">
+                                  相关设定：{issue.references.nodeKeys.join('、')}
+                                </p>
+                              )}
+                              {issue.references.chapterLabels.length === 0 ? null : (
+                                <p data-testid="continuity-review-issue-ref-chapters">
+                                  相关章节：{issue.references.chapterLabels.join('、')}
+                                </p>
+                              )}
+                            </div>
+                          ) : null}
+                          {issue.disposition.decided ? (
+                            <p
+                              className="review__issue-disposition"
+                              data-testid="continuity-review-issue-disposition"
+                            >
+                              <span
+                                className="badge"
+                                data-testid="continuity-review-issue-disposition-badge"
+                              >
+                                {issue.disposition.badgeLabel}
+                              </span>
+                              {issue.disposition.decidedAt === null ? null : (
+                                <span
+                                  className="hint"
+                                  data-testid="continuity-review-issue-disposition-time"
+                                >
+                                  {formatDateTime(issue.disposition.decidedAt)}
+                                </span>
+                              )}
+                            </p>
+                          ) : dispositionActions.visible ? (
+                            <div
+                              className="review__issue-actions"
+                              data-testid="continuity-review-issue-actions"
+                            >
+                              <button
+                                type="button"
+                                className="btn-secondary btn-small"
+                                onClick={() => {
+                                  void submitContinuityIssueDisposition(issue.id, 'handled');
+                                }}
+                                disabled={dispositionActions.disabled}
+                                aria-busy={dispositionActions.busy}
+                                data-testid="continuity-review-issue-handle"
+                              >
+                                {dispositionActions.handleLabel}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-small"
+                                onClick={() => {
+                                  void submitContinuityIssueDisposition(issue.id, 'ignored');
+                                }}
+                                disabled={dispositionActions.disabled}
+                                aria-busy={dispositionActions.busy}
+                                data-testid="continuity-review-issue-ignore"
+                              >
+                                {dispositionActions.ignoreLabel}
+                              </button>
+                              <span
+                                className="hint"
+                                data-testid="continuity-review-issue-disposition-hint"
+                              >
+                                {dispositionActions.hint}
+                              </span>
+                            </div>
+                          ) : null}
+                          {dispositionError === null ? null : (
+                            <p
+                              className="alert alert--warn"
+                              role="alert"
+                              data-testid="continuity-review-issue-disposition-error"
+                            >
+                              {dispositionError.text}
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ol>
+                )}
+
+                {/* 404 / 新 run 会让原 issue 消失，记录变化提示需留在面板层。 */}
+                {orphanDispositionError === null ? null : (
+                  <p
+                    className="alert alert--warn"
+                    role="alert"
+                    data-testid="continuity-review-disposition-error"
+                  >
+                    {orphanDispositionError.text}
+                  </p>
                 )}
 
                 {continuityPanel.tone === 'ok' || continuityPanel.tone === 'warn' ? (

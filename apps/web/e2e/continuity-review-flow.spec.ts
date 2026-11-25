@@ -954,12 +954,18 @@ test.describe('@continuity-review 连续性审阅轮询浏览器生命周期', (
     );
     expect(executed).toBeUndefined();
 
-    // 无处置 / 重试任务 / 采纳 / 写回 / 入队入口。
-    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(0);
+    // 无处置以外的动作入口：只剩逐条问题的两个处置按钮与不可撤销提示。
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(2);
+    await expect(page.getByTestId('continuity-review-issue-handle')).toHaveText('标记已处理');
+    await expect(page.getByTestId('continuity-review-issue-ignore')).toHaveText('忽略');
+    await expect(page.getByTestId('continuity-review-issue-disposition-hint')).toHaveText(
+      '首次决定不可撤销',
+    );
     await expect(page.locator('[data-testid="continuity-review-panel"] a')).toHaveCount(0);
     await expect(page.locator('[data-testid="continuity-review-panel"] input')).toHaveCount(0);
     const panelText = await page.getByTestId('continuity-review-panel').innerText();
-    expect(panelText).not.toMatch(/重试任务|写回|入队|处置/);
+    // 允许「首次决定不可撤销」提示，但不得出现撤销处置 / 改判 / 写回 / 入队入口。
+    expect(panelText).not.toMatch(/撤销处理|改判|重试任务|写回|入队/);
 
     // 轮询不改变 URL、storage、候选正文。
     expect(page.url()).toBe(urlBefore);

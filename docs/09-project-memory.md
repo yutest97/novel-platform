@@ -141,6 +141,15 @@
   worker **75** / 九段 E2E **286** / 空库 **26 / 36 / 42 / 122**；
   不加页面按钮、不生成修订候选、不改正文 / 候选 / 版本 / Story Bible /
   Entity / WorkSetting、不改 Q-A schema / 触发器 / 服务语义、无 migration）
+  C1-D-D-D-Q-C Continuity 问题处置 UI / 浏览器 E2E 本地复审通过
+  （未处置 issue 显示「标记已处理 / 忽略」与一次性「首次决定不可撤销」；
+  已处置只显示徽标与时间；只调 Q-B `saveContinuityIssueDisposition`，
+  成功立即真实 GET、不乐观伪造；同 tick 双击 1 次 POST；
+  409 / 404 固定提示并重读、5xx / 网络局部重试、切换 / 重新读取 / 卸载
+  abort 与迟到隔离；web 1039 → **1046** / 全仓 2683 → **2690** /
+  workflow **1317** / worker **75** / 九段 E2E 286 → **296** /
+  空库 **26 / 36 / 42 / 122**；无 migration、无 workflow / worker /
+  Coordinator 变更；不自动采纳 / 写回、不生成修订候选、不加撤销 / 改判）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持

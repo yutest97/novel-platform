@@ -7094,3 +7094,42 @@ scene / foreshadowing / question`。
   空库 **26 / 36 / 42 / 122** 与静态 / build 全通过。九段整跑首轮仅在
   Chromium `newPage` 崩溃；随后同一构建在全新库重跑 `admin-flow +
   chapter-workbench` **70/70**，其余八段 exit 0，286 条覆盖闭合。
+
+### C1-D-D-D-Q-C Continuity 问题处置 UI 与浏览器 E2E（本地复审通过）
+
+- `continuity-review-panel.ts` 新增纯视图模型：每条 issue 带
+  `disposition { decided, decision, badgeLabel, decidedAt, canDispose }`；
+  `canDispose` 只在面板 `ready`、`run.status='succeeded'` 且 `passed=false`
+  且 issue 未处置时为 true；后台失败 / not_found 保留旧数据时由
+  `localFailureView` 统一压回 false。
+- 新增纯 helper：
+  `continuityIssueDispositionActions`（按钮可见 / disabled / `aria-busy` /
+  固定标签与「首次决定不可撤销」提示）、
+  `continuityIssueDispositionFailure`（session / forbidden / conflict /
+  not_found / local）、`continuityIssueDispositionTarget`（候选镜像 id、
+  已加载候选 id、面板四态、run 状态与 issue 归属的本地门禁；不匹配返回
+  `null`，页面零请求）。所有失败文案固定，不回显响应正文。
+- 章节工作台状态机：
+  - 未处置 → 两个按钮；点击只调 Q-B `saveContinuityIssueDisposition`，
+    body 只含当前 run / issue id 与所点按钮固定的 decision；
+  - 同 issue 的 in-flight 用 ref 判定，同 tick 双击只发 1 次 POST；
+    在途时该 issue 两个按钮同时 disabled 且 `aria-busy`;
+  - 成功**不写乐观状态**：立即调用既有 `loadContinuityReview` 发真实 GET，
+    由面板 / 轮询接管；按钮在服务端 disposition 回显后消失；
+  - 409 固定「该问题已做出不同处置，已重新读取」、404 固定
+    「审阅记录已变化，已重新读取」，两者都触发 GET；404 导致 issue 消失时
+    提示留在面板层；403 固定权限文案；401 走 `handleSessionError`；
+  - 5xx / 网络 / 畸形响应只写本 issue 局部错误，保留证据与两个按钮可重试；
+  - 切换候选、手动重新读取、卸载都会自增处置序号并 abort 在途 POST；
+    迟到成功 / 失败因序号或候选不符完全静默，不写状态、不复活按钮。
+- 边界：不渲染撤销 / 改判 / 批量处置 / 修订候选 / 采纳 / 写回入口；
+  不写 URL / localStorage / sessionStorage / 日志；问题与证据继续按纯文本渲染。
+  只改 panel helper、章节页、panel 单测与 continuity E2E；不改 Q-A / Q-B
+  后端、route、client、DB / migration / Worker / Coordinator，无 migration。
+- 测试：panel / helper 单测新增 7 条（54 条总计）；真实 Worker E2E 在既有
+  3 条 `@c1-writing` 中扩展 handled 落库与回显；新增
+  `continuity-review-disposition-ui.spec.ts` **10** 条 `@continuity-review`
+  浏览器用例（ignored、双击、200 幂等、409、404、500 / 网络、已有处置、
+  候选切换迟到、390×844、URL / storage）。九段 E2E 286 → **296**。
+- 灵敏度（均恢复）：`canDispose` 忽略 `disposition !== null` → 已处置无按钮
+  用例失败；移除单 issue in-flight 早退 → 双击用例出现 2 次 POST。

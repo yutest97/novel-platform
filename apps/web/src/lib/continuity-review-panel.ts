@@ -395,8 +395,38 @@ export interface ContinuityReviewPanelRun {
   readonly errorCode: string | null;
 }
 
+/* -------------------------------------------------------------------------- */
+/* 作者处置单条 Continuity 问题（C1-D-D-D-Q-C）                                 */
+/* -------------------------------------------------------------------------- */
+
+export const CONTINUITY_DISPOSITION_HANDLE_LABEL = '标记已处理';
+export const CONTINUITY_DISPOSITION_IGNORE_LABEL = '忽略';
+export const CONTINUITY_DISPOSITION_HANDLED_BADGE = '已处理';
+export const CONTINUITY_DISPOSITION_IGNORED_BADGE = '已忽略';
+/** 按钮旁的一次性提示：首次决定不可撤销。 */
+export const CONTINUITY_DISPOSITION_HINT = '首次决定不可撤销';
+export const CONTINUITY_DISPOSITION_CONFLICT_TEXT = '该问题已做出不同处置，已重新读取';
+export const CONTINUITY_DISPOSITION_NOT_FOUND_TEXT = '审阅记录已变化，已重新读取';
+export const CONTINUITY_DISPOSITION_FORBIDDEN_TEXT = '当前账号没有处置该问题的权限。';
+export const CONTINUITY_DISPOSITION_LOCAL_FAILURE_TEXT = '处置失败，请稍后重试。';
+
+/** 单条问题的处置展示状态（页面只按这里的字段渲染）。 */
+export interface ContinuityReviewPanelIssueDisposition {
+  /** 是否已处置；已处置永远不显示操作按钮。 */
+  readonly decided: boolean;
+  readonly decision: 'handled' | 'ignored' | null;
+  /** 已处置徽标文案（未处置为空字符串）。 */
+  readonly badgeLabel: string;
+  /** 已处置时间（ISO 字符串，由页面格式化）；未处置为 null。 */
+  readonly decidedAt: string | null;
+  /** 只有当前 run 成功且未通过时才可能出现操作按钮。 */
+  readonly canDispose: boolean;
+}
+
 /** 面板展示用问题视图。 */
 export interface ContinuityReviewPanelIssue {
+  /** 服务端 issue id（处置目标；同 run 内唯一）。 */
+  readonly id: string;
   /** 服务端顺序的 1-based 序号（稳定 React key）。 */
   readonly ordinal: number;
   readonly severityLabel: string;
@@ -406,6 +436,131 @@ export interface ContinuityReviewPanelIssue {
   readonly explanation: string;
   readonly suggestion: string;
   readonly references: ContinuityIssueReferenceSummary;
+  readonly disposition: ContinuityReviewPanelIssueDisposition;
+}
+
+/** 处置按钮视图模型。 */
+export interface ContinuityIssueDispositionActionState {
+  /** 是否渲染两个操作按钮（与徽标互斥）。 */
+  readonly visible: boolean;
+  readonly disabled: boolean;
+  /** 与 disabled 同值，页面直接用于 `aria-busy`。 */
+  readonly busy: boolean;
+  readonly handleLabel: string;
+  readonly ignoreLabel: string;
+  readonly hint: string;
+}
+
+/**
+ * 由面板给出的一次性门禁 + 本 issue 是否在途推导按钮状态。
+ *
+ * - 已处置 / 面板不可操作 / run 非成功或已通过 → 不渲染按钮；
+ * - 在途只锁当前 issue：`inFlight` 由调用方按 issue id 计算，
+ *   其它 issue 的按钮保持可用。
+ */
+export function continuityIssueDispositionActions(input: {
+  readonly canDispose: boolean;
+  readonly inFlight: boolean;
+}): ContinuityIssueDispositionActionState {
+  const busy = input.canDispose && input.inFlight;
+  return {
+    visible: input.canDispose,
+    disabled: busy,
+    busy,
+    handleLabel: CONTINUITY_DISPOSITION_HANDLE_LABEL,
+    ignoreLabel: CONTINUITY_DISPOSITION_IGNORE_LABEL,
+    hint: CONTINUITY_DISPOSITION_HINT,
+  };
+}
+
+/** 处置失败的处置类别。 */
+export type ContinuityIssueDispositionFailureKind =
+  'session' | 'forbidden' | 'conflict' | 'not_found' | 'local';
+
+export interface ContinuityIssueDispositionFailure {
+  readonly kind: ContinuityIssueDispositionFailureKind;
+  /** 页面展示的固定文案；`session` 由页面跳转处理，文案为空。 */
+  readonly text: string;
+}
+
+/**
+ * 由稳定错误码推导处置失败处置（C1-D-D-D-Q-C）。
+ *
+ * - 会话类（401 等）交给 `handleSessionError`，这里只标记类别；
+ * - 403 固定权限文案；
+ * - 409 固定冲突文案并触发 GET；
+ * - 404 固定变化文案并触发 GET；
+ * - 其它（5xx / 网络 / 畸形响应）局部可重试，保留问题与按钮。
+ *
+ * 任何分支都不回显响应正文。
+ */
+export function continuityIssueDispositionFailure(
+  code: string | null,
+): ContinuityIssueDispositionFailure {
+  if (
+    code === 'UNAUTHENTICATED' ||
+    code === 'ACCOUNT_DISABLED' ||
+    code === 'PASSWORD_CHANGE_REQUIRED'
+  ) {
+    return { kind: 'session', text: '' };
+  }
+  if (code === 'FORBIDDEN') {
+    return { kind: 'forbidden', text: CONTINUITY_DISPOSITION_FORBIDDEN_TEXT };
+  }
+  if (code === 'CONTINUITY_ISSUE_DISPOSITION_CONFLICT') {
+    return { kind: 'conflict', text: CONTINUITY_DISPOSITION_CONFLICT_TEXT };
+  }
+  if (code === 'CONTINUITY_ISSUE_NOT_FOUND' || code === 'NOT_FOUND') {
+    return { kind: 'not_found', text: CONTINUITY_DISPOSITION_NOT_FOUND_TEXT };
+  }
+  return { kind: 'local', text: CONTINUITY_DISPOSITION_LOCAL_FAILURE_TEXT };
+}
+
+/** 提交处置前需要同时成立的本地身份条件。 */
+export interface ContinuityIssueDispositionTargetInput {
+  /** 同步镜像的当前候选 id（切换候选时最先更新）。 */
+  readonly candidateId: string | null;
+  /** 已加载候选详情的 id（切换候选、详情尚未返回时与上面不一致）。 */
+  readonly reviewCandidateId: string | null;
+  readonly state: ContinuityReviewPanelState;
+  readonly data: ContinuityReviewView | null;
+  readonly issueId: string;
+}
+
+export interface ContinuityIssueDispositionTarget {
+  readonly candidateId: string;
+  readonly runId: string;
+  readonly issueId: string;
+}
+
+/**
+ * 计算一次处置请求的本地目标；任一身份不匹配都返回 null（页面零请求）。
+ *
+ * - 候选 id 必须非空且与已加载候选一致；
+ * - 面板必须 `ready`，run 必须 `succeeded` 且 `passed=false`；
+ * - issue 必须属于当前 run 且尚未处置。
+ */
+export function continuityIssueDispositionTarget(
+  input: ContinuityIssueDispositionTargetInput,
+): ContinuityIssueDispositionTarget | null {
+  if (input.candidateId === null || input.reviewCandidateId === null) {
+    return null;
+  }
+  if (input.candidateId !== input.reviewCandidateId) {
+    return null;
+  }
+  if (input.state !== 'ready' || input.data === null || input.data.run === null) {
+    return null;
+  }
+  const run = input.data.run;
+  if (run.status !== 'succeeded' || run.passed !== false) {
+    return null;
+  }
+  const issue = run.issues.find((entry) => entry.id === input.issueId);
+  if (issue === undefined || issue.disposition !== null) {
+    return null;
+  }
+  return { candidateId: input.candidateId, runId: run.id, issueId: issue.id };
 }
 
 export interface ContinuityReviewPanelView {
@@ -470,8 +625,14 @@ function toPanelRun(run: NonNullable<ContinuityReviewView['run']>): ContinuityRe
   };
 }
 
-function toPanelIssue(issue: ContinuityReviewIssueView, index: number): ContinuityReviewPanelIssue {
+function toPanelIssue(
+  issue: ContinuityReviewIssueView,
+  index: number,
+  runAllowsDisposition: boolean,
+): ContinuityReviewPanelIssue {
+  const decided = issue.disposition !== null;
   return {
+    id: issue.id,
     ordinal: index + 1,
     severityLabel: continuitySeverityLabel(issue.severity),
     severityTone: continuitySeverityTone(issue.severity),
@@ -480,6 +641,18 @@ function toPanelIssue(issue: ContinuityReviewIssueView, index: number): Continui
     explanation: issue.explanation,
     suggestion: issue.suggestion,
     references: continuityIssueReferenceSummary(issue),
+    disposition: {
+      decided,
+      decision: issue.disposition?.decision ?? null,
+      badgeLabel:
+        issue.disposition === null
+          ? ''
+          : issue.disposition.decision === 'handled'
+            ? CONTINUITY_DISPOSITION_HANDLED_BADGE
+            : CONTINUITY_DISPOSITION_IGNORED_BADGE,
+      decidedAt: issue.disposition?.decidedAt ?? null,
+      canDispose: !decided && runAllowsDisposition,
+    },
   };
 }
 
@@ -570,6 +743,11 @@ function localFailureView(
     tone: 'warn',
     canReload: true,
     errorCode,
+    // 后台失败 / 记录变化时保留上一份结果，但不得继续操作处置。
+    issues: base.issues.map((issue) => ({
+      ...issue,
+      disposition: { ...issue.disposition, canDispose: false },
+    })),
   };
 }
 
@@ -582,7 +760,9 @@ function readyReviewPanelView(data: ContinuityReviewView): ContinuityReviewPanel
 
   const run = data.run;
   const runView = toPanelRun(run);
-  const issues = run.issues.map(toPanelIssue);
+  // 只有成功且未通过的 run 才允许作者逐条处置；其余状态一律不可操作。
+  const runAllowsDisposition = run.status === 'succeeded' && run.passed === false;
+  const issues = run.issues.map((issue, index) => toPanelIssue(issue, index, runAllowsDisposition));
 
   if (run.status === 'running') {
     return panel(

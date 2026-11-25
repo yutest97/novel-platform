@@ -2967,3 +2967,35 @@ strict client **11/11**、全仓 **2683**、空库 **26 / 36 / 42 / 122** 与
 format / lint / typecheck / build 全通过。九段整跑首轮仅出现一次 Chromium
 `newPage: Target crashed`，随后用同一生产构建在全新库重跑
 `admin-flow + chapter-workbench` **70/70**，其余七段均 exit 0，286 条覆盖闭合。
+
+### C1-D-D-D-Q-C：Continuity 问题处置 UI 与浏览器 E2E
+
+只把 Q-B 的严格 client 接到现有 Continuity 只读卡：未处置 issue 显示
+「标记已处理 / 忽略」两个按钮和一次性提示「首次决定不可撤销」；已处置 issue
+只显示徽标（已处理 / 已忽略）与决定时间，**永不**再显示操作按钮。按钮只在
+`run.status='succeeded' && passed=false` 且面板 `ready` 时出现；loading /
+error / not_found / 后台失败保留旧结果 / 其它 run 状态一律不可操作。
+
+不做撤销 / 改判 / 批量处置 / 修订候选 / 采纳 / 写回 / 自动重试；
+不改 Q-A / Q-B 后端、route、client、DB / migration / Worker / Coordinator。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-866 | 未处置 issue 的两个操作 | `disposition=null` 时显示「标记已处理」「忽略」与不可撤销提示；两个按钮标签固定 | `apps/web/test/continuity-review-panel.test.ts` |
+| AT-WF-867 | 已处置只读徽标 | handled / ignored 显示正确徽标与 `decidedAt`，`canDispose=false`；loading / error / not_found / 非成功或 passed=true 一律不显示操作 | 同上 |
+| AT-WF-868 | 单 issue 在途隔离 | 一个 issue 在途只禁用该 issue 的两个按钮（`aria-busy=true`），其它 issue 仍可操作；同 tick 双击只发 1 次 POST | 同上；`apps/web/e2e/continuity-review-disposition-ui.spec.ts`（2） |
+| AT-WF-869 | 本地身份门禁 | 候选镜像 id 与已加载候选不一致、面板非 ready、run 缺失 / 非成功 / passed=true、issue 不属于当前 run 或已处置时返回 `null`，页面零请求 | `apps/web/test/continuity-review-panel.test.ts` |
+| AT-WF-870 | 真实 Worker handled 全链 | 真实候选 → 真实审阅 1 条 issue → 点击「标记已处理」→ 真实 POST 201 → DB disposition 恰一行 handled → 立即真实 GET 回显徽标与时间 → 两个按钮消失；issue / run / candidate / chapter / 正式版本 / 采纳入口不变 | `apps/web/e2e/continuity-review-real-flow.spec.ts`（1–2） |
+| AT-WF-871 | ignored / 幂等 / 409 / 404 | ignored 201 后以 GET 为准且无乐观徽标；POST 200 `deduplicated=true` 接受；409 固定「该问题已做出不同处置，已重新读取」并重读；404 固定「审阅记录已变化，已重新读取」并重读，issue 消失时提示留在面板层 | `apps/web/e2e/continuity-review-disposition-ui.spec.ts`（1、3、4、5） |
+| AT-WF-872 | 局部失败与重试 | 500 / 网络失败只显示本 issue 局部提示，原证据与两个按钮保留且可再次点击成功；响应正文不进页面 | 同上（6） |
+| AT-WF-873 | 已处置无按钮 / 切换隔离 | 已有 disposition 只显示徽标与时间、零 POST；切换候选 abort 旧 POST，迟到成功与失败都静默且不污染新候选 | 同上（7、8） |
+| AT-WF-874 | 移动端与安全边界 | 390×844 两个按钮完整可见、面板不横向撑破；成功处置不改变 URL / storage / 候选正文，POST 只带 `{ runId, decision }` | 同上（9、10） |
+
+灵敏度（执行后还原）：
+
+1. 让 `canDispose` 忽略 `disposition !== null` → AT-WF-867 失败（已处置仍可操作）；
+2. 移除页面单 issue in-flight 早退门禁 → AT-WF-868 出现 2 次 POST，方向失败。
+
+明确不做：撤销 / 改判 / 历史 decision；基于问题生成修订候选；自动采纳 /
+自动处置 / 自动重试；正文、Story Bible、Entity、WorkSetting 写回；
+后端 / DB / migration / Worker / Coordinator 改动；推送远端。

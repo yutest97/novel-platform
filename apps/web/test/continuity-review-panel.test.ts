@@ -11,6 +11,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CONTINUITY_DISPOSITION_CONFLICT_TEXT,
+  CONTINUITY_DISPOSITION_FORBIDDEN_TEXT,
+  CONTINUITY_DISPOSITION_HANDLED_BADGE,
+  CONTINUITY_DISPOSITION_HANDLE_LABEL,
+  CONTINUITY_DISPOSITION_HINT,
+  CONTINUITY_DISPOSITION_IGNORED_BADGE,
+  CONTINUITY_DISPOSITION_IGNORE_LABEL,
+  CONTINUITY_DISPOSITION_LOCAL_FAILURE_TEXT,
+  CONTINUITY_DISPOSITION_NOT_FOUND_TEXT,
   CONTINUITY_ENQUEUE_CONFLICT_TEXT,
   CONTINUITY_ENQUEUE_FORBIDDEN_TEXT,
   CONTINUITY_ENQUEUE_LABEL,
@@ -22,6 +31,9 @@ import {
   CONTINUITY_RUN_MISSING_TEXT,
   canRequestContinuityReview,
   continuityCategoryLabel,
+  continuityIssueDispositionActions,
+  continuityIssueDispositionFailure,
+  continuityIssueDispositionTarget,
   continuityIssueReferenceSummary,
   continuityReviewEnqueueControl,
   continuityReviewEnqueueFailure,
@@ -690,6 +702,240 @@ describe('作者显式请求连续性审阅门禁（C1-D-D-D-O）', () => {
       CONTINUITY_ENQUEUE_LOCAL_FAILURE_TEXT,
     ]) {
       expect(text).not.toMatch(/prompt|token|provider|api[_ ]?key|服务端正文/i);
+    }
+  });
+});
+
+describe('问题逐条处置（C1-D-D-D-Q-C）', () => {
+  const DECIDED_AT = '2026-11-25T02:00:00.000Z';
+
+  function issueWithDisposition(
+    disposition: ContinuityReviewIssueView['disposition'],
+    id = '77777777-7777-4777-8777-777777777777',
+  ): ContinuityReviewIssueView {
+    return issue({ id, disposition });
+  }
+
+  function panelWithIssues(
+    issues: readonly ContinuityReviewIssueView[],
+    overrides: Partial<ContinuityReviewRunView> = {},
+  ) {
+    return continuityReviewPanelView(
+      'ready',
+      view({
+        task: { status: 'succeeded', currentStep: 'execute_continuity_review', errorCode: null },
+        run: run({
+          status: 'succeeded',
+          passed: false,
+          issueCount: issues.length,
+          issues,
+          ...overrides,
+        }),
+      }),
+      null,
+    );
+  }
+
+  it('未处置问题只显示两个操作按钮与一次性提示', () => {
+    const panel = panelWithIssues([issue()]);
+    const disposition = panel.issues[0]!.disposition;
+    expect(disposition).toEqual({
+      decided: false,
+      decision: null,
+      badgeLabel: '',
+      decidedAt: null,
+      canDispose: true,
+    });
+
+    const actions = continuityIssueDispositionActions({
+      canDispose: disposition.canDispose,
+      inFlight: false,
+    });
+    expect(actions).toEqual({
+      visible: true,
+      disabled: false,
+      busy: false,
+      handleLabel: '标记已处理',
+      ignoreLabel: '忽略',
+      hint: '首次决定不可撤销',
+    });
+    expect(actions.handleLabel).toBe(CONTINUITY_DISPOSITION_HANDLE_LABEL);
+    expect(actions.ignoreLabel).toBe(CONTINUITY_DISPOSITION_IGNORE_LABEL);
+    expect(actions.hint).toBe(CONTINUITY_DISPOSITION_HINT);
+  });
+
+  it('已处置问题显示徽标与时间且永不再显示按钮', () => {
+    const handled = panelWithIssues([
+      issueWithDisposition({ decision: 'handled', decidedAt: DECIDED_AT }),
+    ]);
+    expect(handled.issues[0]!.disposition).toEqual({
+      decided: true,
+      decision: 'handled',
+      badgeLabel: CONTINUITY_DISPOSITION_HANDLED_BADGE,
+      decidedAt: DECIDED_AT,
+      canDispose: false,
+    });
+    expect(
+      continuityIssueDispositionActions({
+        canDispose: handled.issues[0]!.disposition.canDispose,
+        inFlight: false,
+      }).visible,
+    ).toBe(false);
+
+    const ignored = panelWithIssues([
+      issueWithDisposition({ decision: 'ignored', decidedAt: DECIDED_AT }),
+    ]);
+    expect(ignored.issues[0]!.disposition.badgeLabel).toBe(CONTINUITY_DISPOSITION_IGNORED_BADGE);
+    expect(ignored.issues[0]!.disposition.decidedAt).toBe(DECIDED_AT);
+    expect(ignored.issues[0]!.disposition.canDispose).toBe(false);
+  });
+
+  it('loading / error / stale / not_found / 非成功或已通过的 run 都不显示操作', () => {
+    expect(
+      continuityReviewPanelView('loading', null, null).issues.every(
+        (item) => !item.disposition.canDispose,
+      ),
+    ).toBe(true);
+    expect(
+      continuityReviewPanelView('error', null, 'INTERNAL_ERROR').issues.every(
+        (item) => !item.disposition.canDispose,
+      ),
+    ).toBe(true);
+    expect(
+      continuityReviewPanelView('not_found', null, null).issues.every(
+        (item) => !item.disposition.canDispose,
+      ),
+    ).toBe(true);
+
+    // 后台失败 / 记录变化保留旧数据时，问题仍可见但不可操作。
+    for (const state of ['error', 'not_found'] as const) {
+      const panel = continuityReviewPanelView(
+        state,
+        view({
+          task: { status: 'succeeded', currentStep: 'execute_continuity_review', errorCode: null },
+          run: run({ status: 'succeeded', passed: false, issueCount: 1, issues: [issue()] }),
+        }),
+        state === 'error' ? 'INTERNAL_ERROR' : null,
+      );
+      expect(panel.issues).toHaveLength(1);
+      expect(panel.issues[0]!.disposition.canDispose).toBe(false);
+    }
+
+    for (const status of ['running', 'failed'] as const) {
+      const panel = continuityReviewPanelView(
+        'ready',
+        view({
+          task: { status: 'processing', currentStep: 'execute_continuity_review', errorCode: null },
+          run: run({
+            status,
+            passed: null,
+            issueCount: 0,
+            issues: [],
+            finishedAt: status === 'failed' ? FINISHED_AT : null,
+          }),
+        }),
+        null,
+      );
+      expect(panel.issues).toEqual([]);
+    }
+
+    const passed = panelWithIssues([issue()], { passed: true });
+    expect(passed.issues[0]!.disposition.canDispose).toBe(false);
+  });
+
+  it('单个 issue 在途只锁当前 issue，其它问题仍可操作', () => {
+    const firstId = '11111111-1111-4111-8111-111111111111';
+    const secondId = '22222222-2222-4222-8222-222222222222';
+    const panel = panelWithIssues([
+      issueWithDisposition(null, firstId),
+      issueWithDisposition(null, secondId),
+    ]);
+    const first = continuityIssueDispositionActions({
+      canDispose: panel.issues[0]!.disposition.canDispose,
+      inFlight: true,
+    });
+    const second = continuityIssueDispositionActions({
+      canDispose: panel.issues[1]!.disposition.canDispose,
+      inFlight: false,
+    });
+    expect(first).toMatchObject({ visible: true, disabled: true, busy: true });
+    expect(second).toMatchObject({ visible: true, disabled: false, busy: false });
+  });
+
+  it('按钮标签、aria-busy 与不可撤销提示稳定且不含敏感措辞', () => {
+    const busy = continuityIssueDispositionActions({ canDispose: true, inFlight: true });
+    expect(busy.handleLabel).toBe('标记已处理');
+    expect(busy.ignoreLabel).toBe('忽略');
+    expect(busy.hint).toBe('首次决定不可撤销');
+    expect(busy.busy).toBe(true);
+    for (const text of [busy.handleLabel, busy.ignoreLabel, busy.hint]) {
+      expect(text).not.toMatch(/prompt|token|provider|api[_ ]?key|撤销处理|改判/i);
+    }
+    // 未处置问题永远没有「撤销 / 改判」入口。
+    expect(busy.handleLabel).not.toMatch(/撤销|改判/);
+    expect(busy.ignoreLabel).not.toMatch(/撤销|改判/);
+  });
+
+  it('候选 / run / issue 身份不匹配时无本地目标（零请求）', () => {
+    const panel = panelWithIssues([issue()]);
+    const data = view({
+      task: { status: 'succeeded', currentStep: 'execute_continuity_review', errorCode: null },
+      run: run({ status: 'succeeded', passed: false, issueCount: 1, issues: [issue()] }),
+    });
+    const base = {
+      candidateId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      reviewCandidateId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      state: 'ready' as const,
+      data,
+      issueId: '77777777-7777-4777-8777-777777777777',
+    };
+
+    expect(continuityIssueDispositionTarget(base)).toEqual({
+      candidateId: base.candidateId,
+      runId: '44444444-4444-4444-8444-444444444444',
+      issueId: base.issueId,
+    });
+
+    const rejected = [
+      { ...base, candidateId: null },
+      { ...base, reviewCandidateId: null },
+      { ...base, reviewCandidateId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
+      { ...base, state: 'loading' as const },
+      { ...base, state: 'error' as const },
+      { ...base, data: null },
+      { ...base, data: { task: data.task, run: null } },
+      { ...base, issueId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' },
+    ];
+    for (const input of rejected) {
+      expect(continuityIssueDispositionTarget(input)).toBeNull();
+    }
+
+    expect(panel.issues[0]!.disposition.canDispose).toBe(true);
+  });
+
+  it('409 / 404 / 403 / 401 / 5xx 的处置失败文案稳定', () => {
+    expect(continuityIssueDispositionFailure('CONTINUITY_ISSUE_DISPOSITION_CONFLICT')).toEqual({
+      kind: 'conflict',
+      text: CONTINUITY_DISPOSITION_CONFLICT_TEXT,
+    });
+    for (const code of ['CONTINUITY_ISSUE_NOT_FOUND', 'NOT_FOUND']) {
+      expect(continuityIssueDispositionFailure(code)).toEqual({
+        kind: 'not_found',
+        text: CONTINUITY_DISPOSITION_NOT_FOUND_TEXT,
+      });
+    }
+    expect(continuityIssueDispositionFailure('FORBIDDEN')).toEqual({
+      kind: 'forbidden',
+      text: CONTINUITY_DISPOSITION_FORBIDDEN_TEXT,
+    });
+    for (const code of ['UNAUTHENTICATED', 'ACCOUNT_DISABLED', 'PASSWORD_CHANGE_REQUIRED']) {
+      expect(continuityIssueDispositionFailure(code)).toEqual({ kind: 'session', text: '' });
+    }
+    for (const code of ['INTERNAL_ERROR', 'BAD_GATEWAY', 'NETWORK_ERROR', null]) {
+      expect(continuityIssueDispositionFailure(code)).toEqual({
+        kind: 'local',
+        text: CONTINUITY_DISPOSITION_LOCAL_FAILURE_TEXT,
+      });
     }
   });
 });

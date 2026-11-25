@@ -41,6 +41,10 @@ const CONTINUITY_TASK_TYPE = 'continuity.review';
 const CONTINUITY_ENDPOINT =
   /\/api\/works\/[^/]+\/chapters\/[^/]+\/candidates\/[^/]+\/continuity-review$/;
 
+/** `.../continuity-review/issues/:issueId/disposition`（真实处置 POST）。 */
+const DISPOSITION_ENDPOINT =
+  /\/api\/works\/[^/]+\/chapters\/[^/]+\/candidates\/[^/]+\/continuity-review\/issues\/[^/]+\/disposition$/;
+
 /** 与 `continuity-review-panel.ts` 同集合的展示文案（只用于断言 UI 与 DB 一致）。 */
 const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   realm: '境界',
@@ -74,11 +78,19 @@ interface ContinuityRunRow {
 }
 
 interface ContinuityIssueRow {
+  readonly id: string;
   readonly severity: string;
   readonly category: string;
   readonly evidence: string;
   readonly explanation: string;
   readonly suggestion: string;
+}
+
+interface ContinuityDispositionRow {
+  readonly issueId: string;
+  readonly runId: string;
+  readonly decision: string;
+  readonly decidedAt: Date;
 }
 
 let authorId = '';
@@ -98,6 +110,8 @@ let mainCandidateContent = '';
 let mainCandidateWordCount = 0;
 let mainEvidence = '';
 let mainContinuityTaskId = '';
+let mainRunId = '';
+let mainIssueId = '';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -208,7 +222,7 @@ function trackContinuityRequests(target: Page): {
     } catch {
       return;
     }
-    if (!CONTINUITY_ENDPOINT.test(pathname)) {
+    if (!CONTINUITY_ENDPOINT.test(pathname) && !DISPOSITION_ENDPOINT.test(pathname)) {
       return;
     }
     entries.push({ method: response.request().method(), status: response.status() });
@@ -265,11 +279,20 @@ async function readContinuityRuns(candidateId: string): Promise<ContinuityRunRow
 
 async function readContinuityIssues(runId: string): Promise<ContinuityIssueRow[]> {
   return db.$queryRawUnsafe<ContinuityIssueRow[]>(
-    `SELECT "severity", "category", "evidence", "explanation", "suggestion"
+    `SELECT "id", "severity", "category", "evidence", "explanation", "suggestion"
        FROM "novel_continuity_review_issues"
       WHERE "run_id" = $1::uuid
       ORDER BY "ordinal" ASC`,
     runId,
+  );
+}
+
+async function readDispositions(issueId: string): Promise<ContinuityDispositionRow[]> {
+  return db.$queryRawUnsafe<ContinuityDispositionRow[]>(
+    `SELECT "issue_id" AS "issueId", "run_id" AS "runId", "decision", "decided_at" AS "decidedAt"
+       FROM "novel_continuity_issue_dispositions"
+      WHERE "issue_id" = $1::uuid`,
+    issueId,
   );
 }
 
@@ -373,8 +396,13 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     await expect(page.getByTestId('continuity-review-reload')).toHaveCount(0);
     await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
 
-    // 只读卡片：没有任何处置 / 采纳 / 写回按钮。
-    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(0);
+    // 只读结果已回显；处置按钮此时才出现（真实 run 成功 + 未通过）。
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(2);
+    await expect(page.getByTestId('continuity-review-issue-handle')).toHaveText('标记已处理');
+    await expect(page.getByTestId('continuity-review-issue-ignore')).toHaveText('忽略');
+    await expect(page.getByTestId('continuity-review-issue-disposition-hint')).toHaveText(
+      '首次决定不可撤销',
+    );
 
     const task = await db.generationTask.findUniqueOrThrow({
       where: { id: mainContinuityTaskId },
@@ -394,6 +422,8 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     const issues = await readContinuityIssues(run.id);
     expect(issues).toHaveLength(1);
     const issue = issues[0]!;
+    mainRunId = run.id;
+    mainIssueId = issue.id;
     expect(issue.evidence).toBe(mainEvidence);
     await expect(page.getByTestId('continuity-review-issue-category')).toHaveText(
       CATEGORY_LABELS[issue.category] ?? '其它问题',
@@ -401,6 +431,64 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     await expect(page.getByTestId('continuity-review-issue-severity')).toHaveText(
       SEVERITY_LABELS[issue.severity] ?? '未标注严重度',
     );
+
+    // 处置前：数据库没有任何处置记录，页面只有两个操作按钮。
+    expect(await readDispositions(mainIssueId)).toEqual([]);
+
+    // 点击「标记已处理」→ 真实 POST → DB 行 → 立即真实 GET 回显。
+    const dispositionHttp = trackContinuityRequests(page);
+    const dispositionPost = page.waitForResponse(
+      (response) =>
+        DISPOSITION_ENDPOINT.test(new URL(response.url()).pathname) &&
+        response.request().method() === 'POST',
+    );
+    await page.getByTestId('continuity-review-issue-handle').click();
+    const postResponse = await dispositionPost;
+    expect(postResponse.status()).toBe(201);
+    const postBody = (await postResponse.json()) as Record<string, unknown>;
+    expect(Object.keys(postBody).sort()).toEqual([
+      'decidedAt',
+      'decision',
+      'deduplicated',
+      'issueId',
+      'runId',
+    ]);
+    expect(postBody['issueId']).toBe(mainIssueId);
+    expect(postBody['runId']).toBe(mainRunId);
+    expect(postBody['decision']).toBe('handled');
+    expect(postBody['deduplicated']).toBe(false);
+
+    const dispositions = await readDispositions(mainIssueId);
+    expect(dispositions).toHaveLength(1);
+    expect(dispositions[0]!.decision).toBe('handled');
+    expect(dispositions[0]!.runId).toBe(mainRunId);
+
+    // 不乐观伪造：成功后按钮消失，徽标与时间来自真实 GET。
+    await expect(page.getByTestId('continuity-review-issue-disposition-badge')).toHaveText(
+      '已处理',
+    );
+    await expect(page.getByTestId('continuity-review-issue-disposition-time')).not.toHaveText('');
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(0);
+    await expect(page.getByTestId('continuity-review-issue-handle')).toHaveCount(0);
+    await expect(page.getByTestId('continuity-review-issue-ignore')).toHaveCount(0);
+    expect(dispositionHttp.entries.filter((entry) => entry.method === 'POST')).toHaveLength(1);
+    expect(
+      dispositionHttp.entries.filter((entry) => entry.method === 'GET' && entry.status === 200)
+        .length,
+    ).toBeGreaterThan(0);
+    // 回显确认后再停止监听（GET 由 POST 成功后异步触发）。
+    dispositionHttp.stop();
+
+    // 处置只新增一行 disposition：issue / run / 候选 / 章节 / 正式版本 / 采纳入口不变。
+    const issuesAfter = await readContinuityIssues(mainRunId);
+    expect(issuesAfter.map((entry) => entry.id)).toEqual([mainIssueId]);
+    expect(issuesAfter[0]!.evidence).toBe(mainEvidence);
+    const runsAfter = await readContinuityRuns(mainCandidateId);
+    expect(runsAfter.map((entry) => entry.id)).toEqual([mainRunId]);
+    expect(await continuityTaskCount(mainWorkId, mainChapterId)).toBe(1);
+    expect(await db.chapterVersion.count({ where: { chapterId: mainChapterId } })).toBe(0);
+    await expect(page.getByTestId('chapter-status')).toHaveText('待定稿');
+    await expect(page.getByTestId('candidate-adopt')).toBeVisible();
 
     // 真实 Provider 调用只有 continuity Agent 一次。
     const logs = await db.llmCallLog.findMany({
@@ -465,6 +553,13 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
 
     await expect(page.getByTestId('continuity-review-issue-evidence')).toHaveText(mainEvidence);
     await expect(page.getByTestId('continuity-review-attempt-no')).toHaveText('1');
+    // 已处置状态由服务端回显：徽标 + 时间，且永远不再出现操作按钮。
+    await expect(page.getByTestId('continuity-review-issue-disposition-badge')).toHaveText(
+      '已处理',
+    );
+    await expect(page.getByTestId('continuity-review-issue-disposition-time')).not.toHaveText('');
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(0);
+    expect(await readDispositions(mainIssueId)).toHaveLength(1);
     await expect(page.getByTestId('continuity-review-task-status')).toHaveText('已完成');
     await expect(page.getByTestId('chapter-status')).toHaveText('待定稿');
   });
