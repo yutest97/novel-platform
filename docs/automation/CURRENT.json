@@ -3,7 +3,7 @@
   "card": "docs/tasks/C1-D-D-D-Q-A-continuity-issue-disposition-core.md",
   "status": "ready_for_review",
   "baseCommit": "7b13db8",
-  "traeCommit": null,
+  "traeCommit": "903e850",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
