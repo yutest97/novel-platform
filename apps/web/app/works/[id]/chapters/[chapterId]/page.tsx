@@ -2455,7 +2455,7 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                 ) : null}
               </section>
 
-              {/* 连续性审阅（C1-D-D-D-K）：只读展示，无处置 / 采纳 / 写回入口 */}
+              {/* 连续性审阅（C1-D-D-D-K/Q-C）：只读结果与逐条一次性处置；无采纳 / 写回 / 修订入口 */}
               <section
                 className={`review review--${continuityPanel.tone}`}
                 data-testid="continuity-review-panel"

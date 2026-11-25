@@ -33,7 +33,7 @@ import { ORIGIN, readAuthorCredentials } from './shared-credentials.js';
  * Reviewer / 章节 / 采纳入口），以及终态失败下「重新读取」只发真实 GET 重读
  * 同一 task / run。
  *
- * 只读边界：本卡不自动入队、不处置问题、不重试、不采纳、不写回，也不改
+ * 处置边界：本卡只写入问题 disposition；不自动入队、不重试、不采纳、不写回，也不改
  * 已验收的 route / client / enqueue 契约与 DB / migration。
  */
 
