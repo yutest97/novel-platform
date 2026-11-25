@@ -127,7 +127,7 @@
 | **C1-C-G-REV-01** | C1 Worker 计量与上下文追溯 | 每次 Composer / Writer 实际调用安全计量；C1 task_contexts 反映 StoryBible / outline / refs / 摘要，legacy 保持不变 | 首次复审不通过；task_contexts 已通过，计量由 REV-02 修复 |
 | **C1-C-G-REV-02** | Agent 校验边界计量 | 以完整 AgentRunner + 业务 accepted 校验为计量边界；Schema / 语义 / 正文校验失败写 failure，保留 callMetadata | 本地复审通过：30 条 C1 tests |
 | **C1-C-H** | 绑定作品章节写作 E2E | 现有章节工作台触发绑定 Work 的 C1 合同 / Writer / candidate / Reviewer 链路，并回归未绑定 legacy | 本地复审通过：10 条 `@c1-writing`；九段 E2E 261 |
-| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | C1-D-A～C1-D-D-D-N 的 Continuity 读取、Worker、API、只读 UI、轮询、E2E 与显式入队链均本地复审通过；按用户要求在 N 后暂停，显式入队 UI 及后续高级能力待恢复 |
+| **C1-D** | 连续性与故事记忆 | Continuity、设定审查、文风审查、伏笔、Librarian 受控写回、故事一致性投影；作者确认事实后的资料更新 | C1-D-A～C1-D-D-D-N 的 Continuity 读取、Worker、API、只读 UI、轮询、E2E 与显式入队链均本地复审通过；O 卡补显式入队 UI，后续高级能力待恢复 |
 | **C1-D-A** | Story Memory 只读快照 | 统一读取 Story Bible 当前版本、current summaries、accepted current-version facts 与 source revisions；稳定排序、显式截断、零写入 | 首次复审不通过：accepted fact 被摘要存在性错误过滤 |
 | **C1-D-A-REV-01** | facts / summaries 解耦 | eligible finalized chapters、当前摘要投影、accepted current-version facts 使用独立集合；截断同时反映章节与 facts 上限 | 本地复审通过：19 条真实 PostgreSQL；workflow 1042 / 全量 2268 / 九段 E2E 261 |
 | **C1-D-B** | Continuity Agent 契约 | `novel.continuity@1.0.0` 只消费章节候选与安全 Story Memory 投影，输出七类连续性结构问题；严格 Schema / 语义校验 + 确定性 Mock | 首次复审不通过：输入 Schema 校验前先解引用 Story Memory，缺失 / `null` 输入抛 TypeError 而非稳定 `AGENT_INPUT_INVALID` |
@@ -160,6 +160,7 @@
 | **C1-D-D-D-L** | Continuity review 自动轮询 | 在 K 卡只读卡上补 queued / processing / running 轮询、1s→2s→5s 退避、hidden 暂停与 visible / focus 立即刷新；后台失败保留上次结果并停止调度；仍不含问题处置、采纳或写回 | 本地复审通过：纯 helper + 章节页接线，16 条测试；web 981 / 全仓 2611 / workflow 1303 / worker 75；无 migration |
 | **C1-D-D-D-M** | Continuity review browser E2E | 仅为 L 的轮询 / 可见性刷新补浏览器 E2E；不含问题处置、采纳或写回 | 本地复审通过：新增 **10** 条 `@continuity-review` 浏览器 E2E；Codex 独立复跑完整 E2E **271**、全仓 **2611**、整脚本 exit 0；无 migration |
 | **C1-D-D-D-N** | Continuity review 显式入队 API 与 client | 为已有入队服务补作者显式 POST 与严格客户端；provider / model 仅服务端配置，201/200 幂等与安全 404/409；不自动入队、不含 UI | 本地复审通过：route 11 + client 8；web **1000** / 全仓 **2630** / E2E **271**；无 migration。按用户要求 N 后暂停，待恢复后再做 UI / 浏览器 E2E |
+| **C1-D-D-D-O** | Continuity review 显式入队 UI 与 E2E | 在“暂无审阅”信息态显示作者显式请求按钮；接 N 的 POST/client，防双击、409 / 404 / 配置错误与切换隔离；补真实浏览器闭环 | 已建卡，待执行 |
 | **C1-E** | 高级可选能力 | 多稿 Writer、质量裁定、文风 Skill 包、跨卷伏笔视图、批量记忆维护；按真实痛点启用 | 可选，待 C1-D |
 | **A3** | 检索与图谱（可选） | 设定检索、RAG、关系图；按个人版实际痛点决定是否引入 | 待评估 |
 | **M2-B4** | 资源余额流水 | 表、API、UI、E2E | **暂停**（不删除） |
