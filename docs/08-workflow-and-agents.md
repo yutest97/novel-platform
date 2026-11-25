@@ -6982,9 +6982,10 @@ scene / foreshadowing / question`。
   typecheck / build / whitespace；M 原 10 条保留，新增显式入队 12 条；
   两项灵敏度命中并恢复。按用户要求 O 后暂停，问题处置 / 采纳 / 写回 /
   自动入队与后续高级能力均未开始。
-- **C1-D-D-D-P 真实 Worker 全链浏览器 E2E（实现完成、待本地复审）**：
+- **C1-D-D-D-P 真实 Worker 全链浏览器 E2E（REV-01 返工完成、待本地复审）**：
   只新增 `apps/web/e2e/continuity-review-real-flow.spec.ts`，不修改任何
-  生产源码、route / client / enqueue 契约、DB / migration。
+  生产 route / client / enqueue 契约、DB / migration 或 continuity Agent /
+  Schema / Workflow 业务语义。
   - 接线真实度：作者会话创建 Work（`POST /api/works`）→ 绑定夹具写入正式
     completed planning run、binding 与 Story Bible v1 → UI 创建 Chapter →
     真实 `chapter.draft` Worker（`CHAPTER_MOCK_MODE=mock-c1-chapters`）生成
@@ -6996,19 +6997,26 @@ scene / foreshadowing / question`。
     问题证据与 DB 完全一致，`llm_call_logs` 只有 1 条 continuity 调用。
   - 幂等：已有终态审阅时入口与「重新读取」都消失；刷新页面只读取同一
     task / run，静默窗口内不新增 task、run、issue 或 Provider 调用。
-  - 失败隔离：既有夹具把 Story Bible 当前版本漂移到不存在 → Worker 输入
-    装配失败，页面显示局部「连续性审阅失败」+ `WORKFLOW_INTERNAL_ERROR`，
-    run 缺失；候选正文 / 字数 / 状态、Reviewer、章节状态、Story Bible 版本
-    与采纳入口都不变；终态后不再产生新尝试、任务、run 或 Provider 调用，
-    刷新仍读取同一条失败任务。
-  - 已知边界（未修改）：Worker 内核把非 `WorkflowError` 的步骤异常按可重试
-    处理，故该失败按既有队列 `maxAttempts` 上限尝试后终态；终态失败按 O 的
-    已验收语义没有卡内「重新读取」按钮，显式重读通过刷新页面完成。
-  - 测试：新增 **3** 条 `@c1-writing` E2E；web **1012** / workflow
-    **1303** / worker **75** / 全仓 **2642** 不变；九段 E2E **283** →
-    **286**；空库 **25 / 35 / 40 / 121**（无 migration）。
-  - 灵敏度：移除 Worker continuity workflow 注册 → 第 1 条失败；Mock 改为
-    `passed=true, issues=[]` → 第 1 条读到「未发现连续性问题」失败；两项
-    恢复后 3/3 全绿。
-  - 明确不做：不自动入队；不做问题处置 / 任务重试 / 采纳 / 写回；不改
-    continuity Agent / Schema / Workflow 业务语义；不新增测试开关。
+  - 失败隔离（REV-01）：夹具在 Story Bible v1 插入一条标题 201 字的
+    concept 节点 → 输入通过 `prepare` 后在 Agent 输入 Schema 边界稳定抛
+    `AgentInputInvalidError`（`WorkflowError`、不可重试）：页面显示局部
+    「连续性审阅失败」+ `AGENT_INPUT_INVALID`，保留 1 条 failed run
+    （0 issue）；`attemptCount=1`、Provider 0 次、任务数不变，无自动重试；
+    候选正文 / 字数 / 状态、Reviewer、章节状态、Story Bible 版本与采纳入口
+    都不变。
+  - 终态失败重读（REV-01）：failed task / failed run 时 `canReload=true`，
+    页面复用既有「重新读取」按钮；点击只发真实 GET 重读同一 task / run，
+    不新建 POST / task / run / Provider；成功终态仍不出现该按钮。
+  - 实现说明：`AgentInputInvalidError` 发生在 run 创建之后
+    （`startNovelContinuityReviewAttemptFromPrepared` 先建 running run，再
+    校验 Agent 输入），因此断言 1 条 failed run（0 issue）而非 run 0；
+    这是既有生命周期语义，本卡未修改。
+  - 测试：新增 **3** 条 `@c1-writing` E2E + **1** 条失败终态「重新读取」
+    单测；web **1012** → **1013**、全仓 **2642** → **2643**，workflow
+    **1303** / worker **75** 不变；九段 E2E **283** → **286**；空库
+    **25 / 35 / 40 / 121**（无 migration）。
+  - 灵敏度：failed 分支 `canReload` 改回 false → 第 3 条可见性断言失败；
+    `AgentInputInvalidError` 临时可重试 → 第 3 条错误码断言失败且 DB
+    `attempt_count=2`；两项恢复后 3/3 全绿。
+  - 明确不做：不自动入队；不做问题处置 / 任务重试 / 采纳 / 写回；不新增
+    测试开关。

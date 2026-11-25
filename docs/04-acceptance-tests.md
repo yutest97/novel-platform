@@ -2854,8 +2854,11 @@ O 卡只在 404「暂无连续性审阅记录」信息态增加作者显式请�
 
 ## C1-D-D-D-P：真实 Worker 全链连续性审阅浏览器 E2E
 
-P 卡不改任何生产契约，只新增 `@c1-writing` 浏览器 E2E
-（`apps/web/e2e/continuity-review-real-flow.spec.ts`，3 条）。与 M / O 的
+P-REV-01 只改两处：新增 `@c1-writing` 浏览器 E2E
+（`apps/web/e2e/continuity-review-real-flow.spec.ts`，3 条），并让
+failed task / failed run 的只读面板提供既有「重新读取」按钮（只发真实
+GET 重读同一 task / run）。不改 route / client / enqueue 契约、DB /
+migration 或 continuity Agent / Schema / Workflow 业务语义。与 M / O 的
 `page.route` 方案不同，本卡全程使用真实生产 Web、真实作者会话、真实
 `POST /api/works`、真实章节生成、真实 `continuity.review` generation task
 与 `CHAPTER_MOCK_MODE=mock-c1-chapters` Worker；Continuity GET / POST 一律
@@ -2865,23 +2868,25 @@ P 卡不改任何生产契约，只新增 `@c1-writing` 浏览器 E2E
 | --- | --- | --- | --- |
 | AT-WF-845 | 真实成功链 | 作者会话创建 Work → 绑定夹具 Story Bible v1 → 真实 `chapter.draft` 生成候选；点击前 `continuity.review` 任务数为 0；点击「请求连续性审阅」只发一次真实 POST（201、`created=true`）；DB 任务类型固定、snapshot 恰为 `{ candidateId }`；Worker 执行后页面由真实 GET 轮询自动推进到 task / run 已完成、1 条 issue、证据与 DB 完全一致；`llm_call_logs` 仅 1 条 `agent:novel.continuity@1.0.0`；候选正文 / 字数 / 状态、章节状态、正式版本与采纳入口均不变 | `apps/web/e2e/continuity-review-real-flow.spec.ts` |
 | AT-WF-846 | 幂等 / 入口消失 | 已有终态审阅后重新打开同一候选：入口与「重新读取」都不出现，真实 GET 返回同一 task / run；在多个轮询间隔的静默窗口内不新增 task、run、issue 或 Provider 调用；POST 次数为 0 | 同上 |
-| AT-WF-847 | Worker 失败隔离 | 用既有夹具把 Story Bible 当前版本漂移到不存在（不新增测试开关、不改生产代码）→ Worker 输入装配失败：页面显示局部「连续性审阅失败」与 `WORKFLOW_INTERNAL_ERROR`、run 缺失、无「重新读取」按钮；任务重试受既有队列 `maxAttempts` 上限约束，终态后不再产生新尝试 / 新任务 / 新 run / Provider 调用；候选正文、Reviewer、章节状态、Story Bible 版本与采纳入口全部不变；浏览器刷新仍读取同一条失败任务 | 同上 |
-| AT-WF-848 | C1-D-D-D-P Trae 实现与验证 | 新增 **3** 条 `@c1-writing` 真实全链 E2E；九段 E2E 283 → **286**；web **1012**、workflow **1303**、worker **75**、全仓 **2642** 不变；无 migration；两项灵敏度命中并还原 | 同上 |
+| AT-WF-847 | Worker 非重试失败隔离 | 在既有夹具的 Story Bible v1 插入一条标题 201 字的 concept 节点（不新增测试开关、不改生产代码）→ continuity 输入通过 `prepare` 后在 Agent 输入 Schema 边界稳定抛 `AgentInputInvalidError`（`WorkflowError`、不可重试）：页面显示局部「连续性审阅失败」与 `AGENT_INPUT_INVALID`，保留 1 条失败 run（0 issue）；`task.attemptCount=1`、Provider 调用 0 次、无自动重试；终态失败出现「重新读取」按钮，点击只发真实 GET 重读同一 task / run，不新建 POST / task / run / Provider；候选正文、Reviewer、章节状态、Story Bible 版本与采纳入口全部不变 | 同上 |
+| AT-WF-848 | C1-D-D-D-P-REV-01 Trae 实现与验证 | 新增 **3** 条 `@c1-writing` 真实全链 E2E；九段 E2E 283 → **286**；web 1012 → **1013**、workflow **1303**、worker **75**、全仓 2642 → **2643**；无 migration；两项灵敏度命中并还原 | 同上 |
 
-回归数字：web **1012**、workflow **1303**、worker **75**、全仓 **2642**
-不变（只新增 E2E）；九段 E2E **283** → **286**；空库
-**25 / 35 / 40 / 121** 不变（无 migration）。
+回归数字：web **1012** → **1013**（+1 失败终态「重新读取」单测）、
+workflow **1303**、worker **75**、全仓 **2642** → **2643**；九段 E2E
+**283** → **286**；空库 **25 / 35 / 40 / 121** 不变（无 migration）。
 
 灵敏度（执行后还原）：
 
-1. 临时移除 Worker runtime 的 continuity workflow 注册 →
-   第 1 条在 45s 内停在「等待连续性审阅…」并最终失败（1 failed）；
-2. 临时让 `createNovelContinuityMockProvider` 返回
-   `passed=true, issues=[]` → 第 1 条读到「未发现连续性问题」，
-   证明页面回显来自真实 Worker 输出（1 failed）。
+1. 把 failed task / failed run 分支的 `canReload` 临时改回 `false` →
+   第 3 条在「重新读取」可见性断言处失败（element not found）；
+2. 临时让 `AgentInputInvalidError` 可重试 → 第 3 条在任务错误码断言处
+   失败，DB 显示同一任务 `attempt_count=2` 且 `WORKFLOW_STEP_FAILED`，
+   证明失败会被既有队列自动重试；恢复后两项均重新通过（3/3）。
 
-已知边界：Worker 内核把非 `WorkflowError` 的步骤异常按可重试处理，
-因此本卡的输入装配失败会按既有队列策略最多尝试 `maxAttempts` 次后终态；
-P 不修改该策略，只断言终态后不再重试、不新建任务 / 运行、Provider 调用为 0。
+实现说明：`AgentInputInvalidError` 发生在 run 创建之后
+（`startNovelContinuityReviewAttemptFromPrepared` 先建 running run，再校验
+Agent 输入），因此本卡断言的是 1 条 failed run（0 issue），而不是 run 0；
+这是既有生命周期语义，本卡未修改。成功终态仍不出现「重新读取」按钮，
+只有 failed task / failed run 才提供，且点击只发真实 GET。
 终态失败的连续性卡片按 O 的既有语义没有「重新读取」按钮，显式重读通过
 刷新页面完成；若产品需要卡内重读按钮，应另建 UI 卡。

@@ -415,7 +415,7 @@ export interface ContinuityReviewPanelView {
   /** 补充说明（可为空字符串）。 */
   readonly detail: string;
   readonly tone: ContinuityReviewPanelTone;
-  /** 是否展示「重新读取」：只有本地读取失败 / 异常响应才需要。 */
+  /** 是否展示「重新读取」：本地读取失败 / 异常响应 / 已读到终态失败时提供。 */
   readonly canReload: boolean;
   /** 错误态下的稳定错误码（可能为 null）；不回显响应正文。 */
   readonly errorCode: string | null;
@@ -532,12 +532,14 @@ function readyWithoutRunView(task: ContinuityReviewView['task']): ContinuityRevi
       [],
     );
   }
+  // 任务失败已确认终态：给作者显式「重新读取」入口（只 GET 同一 task/run，
+  // 不重新入队、不重试），与后台刷新失败的处理方式保持一致。
   return panel(
     'ready',
     '连续性审阅失败',
     task.errorCode === null ? '请稍后重新读取。' : `错误码：${task.errorCode}`,
     'warn',
-    false,
+    true,
     null,
     taskView,
     null,
@@ -624,12 +626,13 @@ function readyReviewPanelView(data: ContinuityReviewView): ContinuityReviewPanel
       issues,
     );
   }
+  // run 失败已确认终态：同样提供显式「重新读取」，只重读同一 task/run。
   return panel(
     'ready',
     '连续性审阅失败',
     run.errorCode === null ? '请稍后重新读取。' : `错误码：${run.errorCode}`,
     'warn',
-    false,
+    true,
     null,
     taskView,
     runView,

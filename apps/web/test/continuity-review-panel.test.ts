@@ -210,6 +210,8 @@ describe('ready 视图', () => {
     expect(panel.run?.passedLabel).toBe('通过');
     expect(panel.run?.issueCount).toBe(0);
     expect(panel.issues).toEqual([]);
+    // 成功终态没有可重读的必要。
+    expect(panel.canReload).toBe(false);
   });
 
   it('succeeded + passed=false：问题按服务端顺序展示', () => {
@@ -237,6 +239,7 @@ describe('ready 视图', () => {
     expect(panel.issues.map((item) => item.severityLabel)).toEqual(['低', '高']);
     expect(panel.issues.map((item) => item.severityTone)).toEqual(['muted', 'danger']);
     expect(panel.issues.map((item) => item.evidence)).toEqual(['第一条证据。', '第二条证据。']);
+    expect(panel.canReload).toBe(false);
   });
 
   it('failed + 稳定错误码：task 与 run 都保留且不显示结论', () => {
@@ -261,6 +264,27 @@ describe('ready 视图', () => {
     expect(panel.run?.statusLabel).toBe('失败');
     expect(panel.run?.errorCode).toBe('LEASE_EXPIRED');
     expect(panel.run?.passedLabel).toBeNull();
+    expect(panel.issues).toEqual([]);
+    // 已从数据读到终态失败：恢复卡面「重新读取」入口（只 GET 同一 task/run）。
+    expect(panel.canReload).toBe(true);
+    expect(panel.runMissing).toBe(false);
+  });
+
+  it('failed task + run=null：说明失败并同样提供重新读取', () => {
+    const panel = continuityReviewPanelView(
+      'ready',
+      view({
+        task: { status: 'failed', currentStep: null, errorCode: 'AGENT_INPUT_INVALID' },
+        run: null,
+      }),
+      null,
+    );
+    expect(panel.text).toBe('连续性审阅失败');
+    expect(panel.detail).toBe('错误码：AGENT_INPUT_INVALID');
+    expect(panel.task?.statusLabel).toBe('失败');
+    expect(panel.run).toBeNull();
+    expect(panel.runMissing).toBe(true);
+    expect(panel.canReload).toBe(true);
     expect(panel.issues).toEqual([]);
   });
 

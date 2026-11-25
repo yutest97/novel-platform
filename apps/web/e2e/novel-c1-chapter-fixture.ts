@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { PrismaClient } from '@novel/db';
 
 import {
@@ -13,10 +15,11 @@ import {
  * - Work 仍由作者经正式 `POST /api/works` 创建；
  * - 七类 approved 链、completed run、正式 binding 与 Story Bible v1 全部复用
  *   `novel-binding-fixture.ts` 的正式服务调用，不复制业务规则；
- * - 本文件只做三件测试侧动作：
+ * - 本文件只做四件测试侧动作：
  *   1. 从 approved Chapter Outline 读取章节号 / 标题，供浏览器创建同号 Chapter；
  *   2. 把**已成功**的同一 task 重新置为 queued，模拟既有重试入口（不新增任务）；
  *   3. 显式关闭 append-only 触发器，构造 Story Bible 当前版本漂移的失败场景；
+ *   4. 插入一条标题超限的 Story Bible 节点，触发 AgentInputInvalidError 失败；
  * - 不新增生产测试后门，不写正文 / Entity / WorkSetting。
  */
 
@@ -144,5 +147,33 @@ export async function driftStoryBibleCurrentVersion(
       }
     },
     { maxWait: 15_000, timeout: 30_000 },
+  );
+}
+
+/**
+ * 构造一条标题超限的 Story Bible 节点（仅测试库），用于 Worker 侧失败隔离。
+ *
+ * continuity prepare 只校验 Story Bible / candidate / 来源存在，不校验节点
+ * 标题长度；`novel.continuity` 的输入 schema 限制 title ≤ 200。因此 201 字
+ * 的节点标题会让任务稳定停在 `AgentInputInvalidError` 边界：
+ * `WorkflowError`、不可重试、Provider 0 次、`attemptCount = 1`。
+ *
+ * 节点表只对 UPDATE / DELETE 加 append-only 触发器，直接 INSERT 一条节点
+ * 仍属于测试侧事实构造，不新增生产测试后门，也不改任何业务代码。
+ */
+export async function seedOversizedStoryBibleNodeTitle(
+  db: PrismaClient,
+  storyBibleId: string,
+): Promise<void> {
+  await db.$executeRawUnsafe(
+    `INSERT INTO "story_bible_nodes"
+       ("id", "story_bible_id", "version_no", "node_type", "node_key",
+        "parent_key", "ordinal", "title", "body", "metadata")
+     VALUES ($1::uuid, $2::uuid, 1, 'concept', $3, NULL, 999999, $4, $5, '{}'::jsonb)`,
+    randomUUID(),
+    storyBibleId,
+    `fixture:oversized-title:${randomUUID()}`,
+    't'.repeat(201),
+    'continuity agent input boundary fixture',
   );
 }

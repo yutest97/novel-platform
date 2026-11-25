@@ -4,11 +4,11 @@ import type { PrismaClient } from '@novel/db';
 import { expect, test, type BrowserContext, type Page, type Response } from '@playwright/test';
 
 import {
-  driftStoryBibleCurrentVersion,
   latestDraftTask,
   openE2EDatabase,
   readFirstOutlineChapter,
   seedBoundPlanningRun,
+  seedOversizedStoryBibleNodeTitle,
   type BoundPlanningRunFixture,
 } from './novel-c1-chapter-fixture.js';
 import { ORIGIN, readAuthorCredentials } from './shared-credentials.js';
@@ -28,9 +28,10 @@ import { ORIGIN, readAuthorCredentials } from './shared-credentials.js';
  * - 页面用真实 GET 轮询回显 task → run → issues，全程不手工刷新。
  *
  * 覆盖：真实成功链、已有审阅时入口消失且刷新后读取同一 task / run（幂等，
- * 不新增任务 / Provider 调用）、Worker 侧失败隔离（本地失败、重试受既有
- * 队列上限约束且终态后不再重试、不新建任务 / 运行、不改候选 / Reviewer /
- * 章节 / 采纳入口）。
+ * 不新增任务 / Provider 调用）、Worker 侧非重试失败隔离（AgentInputInvalidError
+ * 边界：attemptCount=1、终态 failed、Provider 0 次、不新建任务、不改候选 /
+ * Reviewer / 章节 / 采纳入口），以及终态失败下「重新读取」只发真实 GET 重读
+ * 同一 task / run。
  *
  * 只读边界：本卡不自动入队、不处置问题、不重试、不采纳、不写回，也不改
  * 已验收的 route / client / enqueue 契约与 DB / migration。
@@ -468,7 +469,7 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     await expect(page.getByTestId('chapter-status')).toHaveText('待定稿');
   });
 
-  test('3. Worker 失败隔离：局部失败、不新建任务 / 运行、不改候选 / Reviewer / 章节 / 采纳入口', async () => {
+  test('3. Worker 非重试失败隔离：attemptCount=1、Provider 0 次、「重新读取」只重读同一失败任务', async () => {
     const { workId, fixture } = await seedBoundWork();
     const chapterId = await createChapterInBrowser(
       page,
@@ -496,8 +497,10 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
       where: { storyBibleId: fixture.storyBibleId },
     });
 
-    // 真实 Worker 侧失败：Story Bible 当前版本漂移 → 输入装配失败（既有夹具，无新开关）。
-    await driftStoryBibleCurrentVersion(db, fixture.storyBibleId);
+    // 真实 Worker 侧非重试失败：插入一条标题超 200 字的 Story Bible 节点。
+    // prepare 只校验来源存在，Agent 输入 schema 校验失败 → AgentInputInvalidError
+    // （WorkflowError、不可重试）：attemptCount=1、Provider 0 次。
+    await seedOversizedStoryBibleNodeTitle(db, fixture.storyBibleId);
 
     await expect(page.getByTestId('continuity-review-enqueue')).toBeVisible();
 
@@ -510,14 +513,19 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
       });
       await expect(page.getByTestId('continuity-review-task-status')).toHaveText('失败');
       await expect(page.getByTestId('continuity-review-task-error-code')).toHaveText(
-        'WORKFLOW_INTERNAL_ERROR',
+        'AGENT_INPUT_INVALID',
       );
-      await expect(page.getByTestId('continuity-review-run')).toHaveCount(0);
-      await expect(page.getByTestId('continuity-review-run-missing')).toBeVisible();
-      // 终态失败没有「重新读取」按钮：产品语义只在读取失败时提供。
-      await expect(page.getByTestId('continuity-review-reload')).toHaveCount(0);
+      // 输入校验失败发生在 run 创建之后：保留一条失败 run，但没有结论 / 问题。
+      await expect(page.getByTestId('continuity-review-run-status')).toHaveText('失败');
+      await expect(page.getByTestId('continuity-review-run-error-code')).toHaveText(
+        'AGENT_INPUT_INVALID',
+      );
+      await expect(page.getByTestId('continuity-review-run-passed')).toHaveCount(0);
+      await expect(page.getByTestId('continuity-review-issue-count')).toHaveText('0');
+      await expect(page.getByTestId('continuity-review-issue')).toHaveCount(0);
       await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
-      // 静默窗口覆盖多个轮询间隔：终态后不再重试、不再自动入队。
+      // 已读到终态失败：出现「重新读取」，且不自动重试。
+      await expect(page.getByTestId('continuity-review-reload')).toBeVisible();
       await page.waitForTimeout(3_000);
     } finally {
       http.stop();
@@ -528,13 +536,16 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     const task = await db.generationTask.findUniqueOrThrow({ where: { id: enqueued.taskId } });
     expect(task.taskType).toBe(CONTINUITY_TASK_TYPE);
     expect(task.status).toBe('failed');
-    expect(task.errorCode).toBe('WORKFLOW_INTERNAL_ERROR');
-    // 既有队列策略：未分类的步骤异常按可重试处理，最多 maxAttempts 次后终态。
-    // P 不修改该既有策略，只确认重试有上限、终态后不再重试。
-    expect(task.maxAttempts).toBeGreaterThanOrEqual(1);
-    expect(task.attemptCount).toBeGreaterThanOrEqual(1);
-    expect(task.attemptCount).toBeLessThanOrEqual(task.maxAttempts);
-    expect(await readContinuityRuns(candidate.id)).toHaveLength(0);
+    expect(task.errorCode).toBe('AGENT_INPUT_INVALID');
+    // 非重试失败：只尝试一次，不再进入既有队列重试。
+    expect(task.attemptCount).toBe(1);
+    const failedRuns = await readContinuityRuns(candidate.id);
+    expect(failedRuns).toHaveLength(1);
+    const failedRun = failedRuns[0]!;
+    expect(failedRun.status).toBe('failed');
+    expect(failedRun.errorCode).toBe('AGENT_INPUT_INVALID');
+    expect(failedRun.issueCount).toBe(0);
+    expect(await readContinuityIssues(failedRun.id)).toHaveLength(0);
     expect(await db.llmCallLog.count({ where: { taskId: enqueued.taskId } })).toBe(0);
     expect(await continuityTaskCount(workId, chapterId)).toBe(1);
 
@@ -545,8 +556,8 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
       select: { status: true, attemptCount: true },
     });
     expect(settled.status).toBe('failed');
-    expect(settled.attemptCount).toBe(task.attemptCount);
-    expect(await readContinuityRuns(candidate.id)).toHaveLength(0);
+    expect(settled.attemptCount).toBe(1);
+    expect((await readContinuityRuns(candidate.id)).map((run) => run.id)).toEqual([failedRun.id]);
     expect(await db.llmCallLog.count({ where: { taskId: enqueued.taskId } })).toBe(0);
     expect(await continuityTaskCount(workId, chapterId)).toBe(1);
 
@@ -568,13 +579,29 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     await expect(page.getByTestId('candidate-word-count')).toHaveText(String(wordCountBefore));
     await expect(page.getByTestId('candidate-adopt')).toBeVisible();
 
-    // 作者显式重新读取：刷新页面仍读取同一条失败任务，不新建任务 / run / 调用。
-    await page.reload();
-    await page.getByTestId('candidate-preview').first().click();
-    await expect(page.getByTestId('continuity-review-status')).toHaveText('连续性审阅失败');
-    await expect(page.getByTestId('continuity-review-task-status')).toHaveText('失败');
-    expect(await continuityTaskCount(workId, chapterId)).toBe(1);
-    expect(await readContinuityRuns(candidate.id)).toHaveLength(0);
+    // 作者显式点击「重新读取」：只发真实 GET，读回同一失败 task / run，
+    // 不新建 POST / task / run，也不产生 Provider 调用。
+    const reloadHttp = trackContinuityRequests(page);
+    try {
+      await page.getByTestId('continuity-review-reload').click();
+      await expect(page.getByTestId('continuity-review-status')).toHaveText('连续性审阅失败');
+      await expect(page.getByTestId('continuity-review-task-status')).toHaveText('失败');
+      await page.waitForTimeout(500);
+    } finally {
+      reloadHttp.stop();
+    }
+    expect(reloadHttp.entries.filter((entry) => entry.method === 'POST')).toHaveLength(0);
+    expect(
+      reloadHttp.entries.filter((entry) => entry.method === 'GET' && entry.status === 200).length,
+    ).toBeGreaterThan(0);
+    const reloadedTask = await db.generationTask.findUniqueOrThrow({
+      where: { id: enqueued.taskId },
+      select: { status: true, attemptCount: true },
+    });
+    expect(reloadedTask.status).toBe('failed');
+    expect(reloadedTask.attemptCount).toBe(1);
+    expect((await readContinuityRuns(candidate.id)).map((run) => run.id)).toEqual([failedRun.id]);
     expect(await db.llmCallLog.count({ where: { taskId: enqueued.taskId } })).toBe(0);
+    expect(await continuityTaskCount(workId, chapterId)).toBe(1);
   });
 });

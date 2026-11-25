@@ -118,10 +118,11 @@
   C1-D-D-D-O Continuity review 显式入队 UI 与浏览器 E2E 本地复审通过
   （web 1012 / 全仓 2642 / workflow 1303 / worker 75 / E2E 283 /
   空库 25 / 35 / 40 / 121 / 无 migration）
-  C1-D-D-D-P 真实 Worker 全链 E2E 实现完成、待本地复审
-  （新增 3 条 @c1-writing；E2E 283 → 286；web 1012 / 全仓 2642 /
-  workflow 1303 / worker 75 不变；无 migration；终态失败沿用 O 语义无
-  卡内「重新读取」按钮，队列对未分类步骤异常按既有 maxAttempts 重试）
+  C1-D-D-D-P 真实 Worker 全链 E2E 返工完成、待本地复审
+  （新增 3 条 @c1-writing；E2E 283 → 286；web 1013 / 全仓 2643 /
+  workflow 1303 / worker 75；无 migration；失败隔离走
+  AgentInputInvalidError 非重试路径，attemptCount=1、Provider 0、
+  1 条 failed run 0 issue；终态失败提供「重新读取」且只 GET 同一 task/run）
   下一步 C1-D-D-D-P 本地复审；问题处置、采纳、写回与自动入队继续后移
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
@@ -1549,7 +1550,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-M | Continuity review browser E2E | 本地复审通过：新增 10 条 `@continuity-review` 浏览器生命周期 E2E；Codex 独立复跑完整 E2E 271（整脚本 exit 0）、全仓 2611；无 migration |
 | C1-D-D-D-N | Continuity review 显式入队 API 与 client | 本地复审通过：作者显式 POST + 严格 client，服务端配置 provider / model，201/200 幂等与安全 404/409；route 11 + client 8；全仓 2630 / E2E 271；不自动入队、不含 UI |
 | C1-D-D-D-O | Continuity review 显式入队 UI 与 E2E | 本地复审通过：404 信息态按钮、POST 防双击、成功重读并接管轮询、409/404/配置错误、candidate 切换隔离；helper 12 + 浏览器 12；web 1012 / 全仓 2642 / E2E 283 |
-| C1-D-D-D-P | Continuity review 真实入队与 Worker E2E | 实现完成、待本地复审：真实 POST + generation task + mock-c1-chapters continuity Worker + 真实页面轮询回显；新增 3 条 `@c1-writing`；E2E 283 → 286；不使用 route stub；无 migration |
+| C1-D-D-D-P | Continuity review 真实入队与 Worker E2E | 返工完成、待本地复审：真实 POST + generation task + mock-c1-chapters continuity Worker + 真实页面轮询回显；失败隔离走 AgentInputInvalidError 非重试路径（attemptCount=1、Provider 0、1 条 failed run 0 issue）；终态失败提供「重新读取」且只 GET；新增 3 条 `@c1-writing` + 1 条 panel 单测；web 1013 / 全仓 2643 / E2E 286；无 migration |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
