@@ -6,7 +6,7 @@
   "traeCommit": "ff7e674",
   "reviewCommit": "ff7e67441c8ce7089259a4874b690d991466b5e8",
   "attempt": 1,
-  "nextTask": null,
-  "updatedAt": "2026-11-25T15:20:00+08:00",
-  "nextCard": null
+  "nextTask": "C1-D-D-D-P",
+  "updatedAt": "2026-11-25T15:24:00+08:00",
+  "nextCard": "docs/tasks/C1-D-D-D-P-continuity-review-real-worker-e2e.md"
 }

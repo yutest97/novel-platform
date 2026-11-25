@@ -118,7 +118,8 @@
   C1-D-D-D-O Continuity review 显式入队 UI 与浏览器 E2E 本地复审通过
   （web 1012 / 全仓 2642 / workflow 1303 / worker 75 / E2E 283 /
   空库 25 / 35 / 40 / 121 / 无 migration）
-  按用户要求 O 后暂停；问题处置、采纳、写回与自动入队继续后移
+  C1-D-D-D-P 真实入队与 Worker E2E 已建卡、待执行
+  下一步 C1-D-D-D-P；问题处置、采纳、写回与自动入队继续后移
   事实写回与高级审阅门禁后移
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
@@ -1545,6 +1546,7 @@ Runtime 负责校验、门禁、工具执行、落库和状态推进
 | C1-D-D-D-M | Continuity review browser E2E | 本地复审通过：新增 10 条 `@continuity-review` 浏览器生命周期 E2E；Codex 独立复跑完整 E2E 271（整脚本 exit 0）、全仓 2611；无 migration |
 | C1-D-D-D-N | Continuity review 显式入队 API 与 client | 本地复审通过：作者显式 POST + 严格 client，服务端配置 provider / model，201/200 幂等与安全 404/409；route 11 + client 8；全仓 2630 / E2E 271；不自动入队、不含 UI |
 | C1-D-D-D-O | Continuity review 显式入队 UI 与 E2E | 本地复审通过：404 信息态按钮、POST 防双击、成功重读并接管轮询、409/404/配置错误、candidate 切换隔离；helper 12 + 浏览器 12；web 1012 / 全仓 2642 / E2E 283 |
+| C1-D-D-D-P | Continuity review 真实入队与 Worker E2E | 已建卡、待执行：真实 POST + generation task + mock-c1-chapters continuity Worker + 真实页面轮询回显；不使用 route stub |
 | C1-E | 高级可选能力 | 待 C1-D：多稿、质量裁定、文风 Skill、跨卷伏笔与批量记忆 |
 | A3 | Consistency Agent、检索/图谱 | 待评估 |
 
