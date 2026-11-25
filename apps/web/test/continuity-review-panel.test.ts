@@ -11,12 +11,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CONTINUITY_ENQUEUE_CONFLICT_TEXT,
+  CONTINUITY_ENQUEUE_FORBIDDEN_TEXT,
+  CONTINUITY_ENQUEUE_LABEL,
+  CONTINUITY_ENQUEUE_LOCAL_FAILURE_TEXT,
+  CONTINUITY_ENQUEUE_PENDING_LABEL,
   CONTINUITY_ERROR_DETAIL_FALLBACK,
   CONTINUITY_MEMORY_TRUNCATED_TEXT,
   CONTINUITY_POLL_INITIAL_DELAY,
   CONTINUITY_RUN_MISSING_TEXT,
+  canRequestContinuityReview,
   continuityCategoryLabel,
   continuityIssueReferenceSummary,
+  continuityReviewEnqueueControl,
+  continuityReviewEnqueueFailure,
   continuityReviewPanelView,
   continuityReviewPollingAction,
   continuityRunStatusLabel,
@@ -560,5 +568,102 @@ describe('后台轮询失败的局部错误', () => {
         disposed: false,
       }),
     ).toBe('idle');
+  });
+});
+
+describe('作者显式请求连续性审阅门禁（C1-D-D-D-O）', () => {
+  const gate = {
+    candidateStatus: 'candidate',
+    continuityState: 'not_found' as const,
+    reviewPresent: false,
+    inFlight: false,
+  };
+
+  it('候选可审阅、GET 404、无数据、无在途请求时显示按钮', () => {
+    expect(canRequestContinuityReview(gate)).toBe(true);
+    expect(continuityReviewEnqueueControl(gate)).toEqual({
+      visible: true,
+      disabled: false,
+      label: CONTINUITY_ENQUEUE_LABEL,
+    });
+  });
+
+  it('已采纳候选不显示按钮', () => {
+    expect(canRequestContinuityReview({ ...gate, candidateStatus: 'adopted' })).toBe(false);
+    expect(continuityReviewEnqueueControl({ ...gate, candidateStatus: 'adopted' }).visible).toBe(
+      false,
+    );
+  });
+
+  it('没有选中候选时不显示按钮', () => {
+    expect(continuityReviewEnqueueControl({ ...gate, candidateStatus: null }).visible).toBe(false);
+  });
+
+  it('continuity 处于 ready / loading / error / idle 时都不显示按钮', () => {
+    for (const state of ['idle', 'loading', 'ready', 'error'] as const) {
+      expect(canRequestContinuityReview({ ...gate, continuityState: state })).toBe(false);
+      expect(continuityReviewEnqueueControl({ ...gate, continuityState: state }).visible).toBe(
+        false,
+      );
+    }
+  });
+
+  it('后台刷新失败保留旧数据时，即使 state 是 not_found 也不显示按钮', () => {
+    expect(canRequestContinuityReview({ ...gate, reviewPresent: true })).toBe(false);
+    expect(continuityReviewEnqueueControl({ ...gate, reviewPresent: true }).visible).toBe(false);
+  });
+
+  it('同候选请求在途时按钮可见但禁用并显示请求中文案', () => {
+    expect(canRequestContinuityReview({ ...gate, inFlight: true })).toBe(false);
+    expect(continuityReviewEnqueueControl({ ...gate, inFlight: true })).toEqual({
+      visible: true,
+      disabled: true,
+      label: CONTINUITY_ENQUEUE_PENDING_LABEL,
+    });
+  });
+
+  it('401 会话错误归类为 session，由页面跳转处理', () => {
+    for (const code of ['UNAUTHENTICATED', 'ACCOUNT_DISABLED', 'PASSWORD_CHANGE_REQUIRED']) {
+      expect(continuityReviewEnqueueFailure(code)).toEqual({ kind: 'session', text: '' });
+    }
+  });
+
+  it('403 显示固定权限文案', () => {
+    expect(continuityReviewEnqueueFailure('FORBIDDEN')).toEqual({
+      kind: 'forbidden',
+      text: CONTINUITY_ENQUEUE_FORBIDDEN_TEXT,
+    });
+  });
+
+  it('404 恢复信息态且不产生错误文案', () => {
+    for (const code of ['NOT_FOUND', 'CHAPTER_CANDIDATE_NOT_FOUND']) {
+      expect(continuityReviewEnqueueFailure(code)).toEqual({ kind: 'not_found', text: '' });
+    }
+  });
+
+  it('409 使用固定冲突文案', () => {
+    expect(continuityReviewEnqueueFailure('TASK_REQUEST_CONFLICT')).toEqual({
+      kind: 'conflict',
+      text: CONTINUITY_ENQUEUE_CONFLICT_TEXT,
+    });
+  });
+
+  it('500 / 502 / 网络 / 畸形响应都归为局部可重试，不回显正文', () => {
+    for (const code of ['INTERNAL_ERROR', 'BAD_GATEWAY', 'NETWORK_ERROR', null]) {
+      expect(continuityReviewEnqueueFailure(code)).toEqual({
+        kind: 'local',
+        text: CONTINUITY_ENQUEUE_LOCAL_FAILURE_TEXT,
+      });
+    }
+  });
+
+  it('固定文案不包含服务端正文或敏感措辞', () => {
+    for (const text of [
+      CONTINUITY_ENQUEUE_CONFLICT_TEXT,
+      CONTINUITY_ENQUEUE_FORBIDDEN_TEXT,
+      CONTINUITY_ENQUEUE_LOCAL_FAILURE_TEXT,
+    ]) {
+      expect(text).not.toMatch(/prompt|token|provider|api[_ ]?key|服务端正文/i);
+    }
   });
 });

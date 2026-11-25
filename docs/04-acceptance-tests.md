@@ -2821,3 +2821,32 @@ migration、无 UI 改动）。
    被错误接受；
 2. 移除 enqueue 服务的 Candidate `status='candidate'` 与 Work / Chapter 归属
    条件 → adopted 与跨章节用例失败（2 failed / 11），并实际创建了任务。
+
+## C1-D-D-D-O：404 信息态的作者显式「请求连续性审阅」
+
+O 卡只在 404「暂无连续性审阅记录」信息态增加作者显式请求入口，接 N 的
+`requestContinuityReview`；不自动入队，不做问题处置 / 重试 / 采纳 / 写回，
+也不改 N 的 client / route / service / Worker / Provider / DB / migration。
+
+| 编号 | 场景 | 断言 | 实现 |
+| --- | --- | --- | --- |
+| AT-WF-838 | 入口门禁 | 仅当当前候选已加载且 `status='candidate'`、continuity 为 `not_found`、无已解析数据、无在途请求时显示唯一按钮；adopted / 无候选 / loading / error / ready / idle / 后台失败保留旧数据均不显示 | `apps/web/src/lib/continuity-review-panel.ts`（`canRequestContinuityReview` / `continuityReviewEnqueueControl`）、`apps/web/app/works/[id]/chapters/[chapterId]/page.tsx` |
+| AT-WF-839 | 单次 POST 与自动接管 | 点击只发一次 POST，body 恰好 `{ requestId }`（UUID，仅内存生成，不进 URL / storage / 日志）；成功 201 / 200 后立即 GET，由既有 1s→2s→5s 轮询推进到终态，不写回、不伪造状态 | 同上、`apps/web/e2e/continuity-review-flow.spec.ts`（12 条） |
+| AT-WF-840 | 双击与在途防抖 | 同 tick 多次点击只产生 1 个 POST；在途按钮禁用并显示「正在请求…」，响应结束前不重复发送 | 同上 |
+| AT-WF-841 | 幂等 200 | 同 requestId 命中既有任务返回 200 `created=false` 时，重读 GET 展示既有 queued / running 任务，不新建本地状态 | 同上 |
+| AT-WF-842 | 失败处置与脱敏 | 401 走会话跳转；403 固定权限文案；404 恢复信息态；409 固定冲突文案并重读 continuity；500 / 502 / 网络显示局部可重试文案；所有分支不回显服务端正文 | 同上 |
+| AT-WF-843 | 迟到隔离与只读边界 | 切换候选 / 手动重读 / 卸载 abort 在途 POST 并自增序号，迟到响应完全静默且不改新候选；URL / storage / 正文不变；390×844 不横向溢出；无问题处置 / 重试 / 采纳 / 写回入口 | 同上 |
+
+回归数字：web **1000** → **1012**（+12）、workflow **1303**、worker **75**、
+全仓 **2630** → **2642**；九段 E2E **271** → **283**（M 原 10 条原断言
+保留 + 新增 12 条）；空库 **25 / 35 / 40 / 121** 不变（无 migration）。
+
+灵敏度（执行后还原）：
+
+1. 移除 `canRequestContinuityReview` / `continuityReviewEnqueueControl` 中的
+   `continuityState === 'not_found'` 条件 → 目标单测中 loading / ready /
+   error / idle 用例失败（Expected false / Received true）；
+2. 移除按钮 `disabled` 绑定与 handler 的 in-flight 判定 → 第 13 条
+   `Expected 1 / Received 2`，同 tick 双击实际发出 2 次 POST。
+
+两项恢复后目标单测 46/46、`@continuity-review` 22/22。

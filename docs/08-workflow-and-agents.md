@@ -6938,3 +6938,42 @@ scene / foreshadowing / question`。
   format / lint / typecheck / build / whitespace；两项灵敏度命中并恢复。
   显式入队 API / client 边界成立。按用户要求 N 后暂停，显式入队 UI、
   新增 browser E2E、问题处置 / 采纳 / 写回和自动入队均未开始。
+- **C1-D-D-D-O 404 信息态显式入队 UI / 浏览器 E2E（本地实现完成，待复审）**：
+  只改章节候选详情的「连续性审阅」卡、pure helper、单测与
+  `@continuity-review` E2E；不改 N 的 client / route / service / Worker /
+  Provider / DB / migration。
+  - 入口门禁收敛到 `canRequestContinuityReview` / `continuityReviewEnqueueControl`：
+    当前候选已加载且 `status='candidate'`、continuity GET 已完成且停在
+    `not_found`、没有任何已解析数据、没有同候选请求在途，四个条件同时满足
+    才显示唯一按钮「请求连续性审阅」。已有任何任务（queued / processing /
+    running / succeeded / failed / cancelled）、后台失败保留的旧结果、
+    loading / error、adopted 候选都不显示入口。
+  - 点击只由作者触发：`crypto.randomUUID()` 生成 `requestId`，POST body 恰好
+    `{ requestId }`，不写 URL / storage / 日志 / 审计；in-flight 用 ref 在
+    state 生效前拦截同 tick 多次点击，按钮同时禁用并显示「正在请求…」，
+    全流程只发 **1** 次 POST。
+  - 成功（201 / 200）后立即用既有 `loadContinuityReview` 重读 GET，不伪造
+    任务状态；之后继续由 M 的轮询（1s→2s→5s、hidden 暂停、visible 立刷）
+    推进，不新增任何自动入队或自动重试。
+  - 失败处置：401 会话类交给 `handleSessionError`；403 固定权限文案；
+    404 恢复「暂无连续性审阅记录」信息态；409 `TASK_REQUEST_CONFLICT`
+    固定冲突文案并重读 continuity；500 / 502 / 网络 / 畸形响应显示局部
+    可重试文案。所有分支都不回显服务端正文。
+  - 切换候选、手动重读、卸载都会自增入队序号并 abort 在途 POST；迟到响应
+    因序号或候选不符完全静默，不写状态、不写错误、不触发 GET，也不影响
+    新候选的独立门禁。
+  - 测试：新增 **12** 条纯 helper 单测（门禁 / 视图模型 / 失败映射 /
+    文案不含敏感标记）与 **12** 条 `@continuity-review` 浏览器 E2E
+    （404 唯一入口、恰好一次 POST 与自动 GET 收敛、同 tick 双击防抖、
+    200 幂等重读、409 固定提示并重读、404 恢复信息态、502 / 500 局部
+    失败重试、已有任务无入口、候选切换迟到隔离、URL / storage / 正文不变、
+    390×844 不溢出、adopted 无入口），M 原 10 条原断言保留；
+    web **1000** → **1012**、全仓 **2630** → **2642**，workflow **1303** /
+    worker **75** 不变；九段 E2E **271** → **283**；空库
+    **25 / 35 / 40 / 121**（无 migration）。
+  - 灵敏度：移除门禁中的 `continuityState === 'not_found'` 条件 → 目标
+    单测中 loading / ready / error / idle 用例失败；移除按钮 `disabled` 与
+    handler 的 in-flight 判定 → 第 13 条双击用例 `Expected 1 / Received 2`；
+    两项均恢复后目标测试重新通过。
+  - 明确不做：不自动入队；不做问题处置 / 任务重试 / 采纳 / 写回；不改
+    continuity 任务、run、issue 的服务层语义；不新增 migration。

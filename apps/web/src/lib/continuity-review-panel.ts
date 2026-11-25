@@ -256,6 +256,124 @@ export function continuityReviewPollingAction(
   return input.focused ? 'refresh-now' : 'schedule';
 }
 
+/* -------------------------------------------------------------------------- */
+/* 作者显式请求连续性审阅（C1-D-D-D-O）                                         */
+/* -------------------------------------------------------------------------- */
+
+/** 入队按钮默认文案。 */
+export const CONTINUITY_ENQUEUE_LABEL = '请求连续性审阅';
+
+/** 请求在途时的按钮文案。 */
+export const CONTINUITY_ENQUEUE_PENDING_LABEL = '正在请求…';
+
+/** 409 `TASK_REQUEST_CONFLICT` 的固定提示（不回显服务端正文）。 */
+export const CONTINUITY_ENQUEUE_CONFLICT_TEXT =
+  '已有同一次审阅请求但参数不一致，已重新读取当前审阅状态。';
+
+/** 403 的固定提示。 */
+export const CONTINUITY_ENQUEUE_FORBIDDEN_TEXT = '当前账号没有请求该审阅的权限。';
+
+/** 其它失败（含 500 / 502 / 网络）的局部可重试提示。 */
+export const CONTINUITY_ENQUEUE_LOCAL_FAILURE_TEXT = '请求连续性审阅失败，请稍后重试。';
+
+/** 门禁输入：候选状态、GET 四态、是否已有数据、是否有入队请求在途。 */
+export interface ContinuityReviewEnqueueGateInput {
+  /** 当前选中候选的状态；`null` 表示没有选中候选。 */
+  readonly candidateStatus: string | null;
+  readonly continuityState: ContinuityReviewPanelState;
+  /** 是否已有已解析的 continuity 数据（后台失败保留的旧结果也算）。 */
+  readonly reviewPresent: boolean;
+  readonly inFlight: boolean;
+}
+
+/**
+ * 是否显示「请求连续性审阅」入口。
+ *
+ * 四个条件必须同时满足：
+ * - 当前候选已加载且仍是 `candidate`（adopted / null 都不行）；
+ * - continuity GET 已完成并停在 404 信息态；
+ * - 没有任何已解析的审阅数据（后台失败保留的旧结果不能被当成"没有记录"）；
+ * - 没有同候选入队请求在途。
+ */
+export function canRequestContinuityReview(input: ContinuityReviewEnqueueGateInput): boolean {
+  return (
+    input.candidateStatus === 'candidate' &&
+    input.continuityState === 'not_found' &&
+    !input.reviewPresent &&
+    !input.inFlight
+  );
+}
+
+/** 入队入口视图模型（页面只按这里的字段渲染）。 */
+export interface ContinuityReviewEnqueueControl {
+  readonly visible: boolean;
+  readonly disabled: boolean;
+  readonly label: string;
+}
+
+/**
+ * 由门禁输入推导按钮可见性、禁用态与文案。
+ *
+ * 按钮可见时在途即禁用并显示「正在请求…」；不可见时禁用态无意义，
+ * 统一返回 `disabled=false`，避免页面误用隐藏按钮的禁用样式。
+ */
+export function continuityReviewEnqueueControl(
+  input: ContinuityReviewEnqueueGateInput,
+): ContinuityReviewEnqueueControl {
+  const visible =
+    input.candidateStatus === 'candidate' &&
+    input.continuityState === 'not_found' &&
+    !input.reviewPresent;
+  return {
+    visible,
+    disabled: visible && input.inFlight,
+    label: input.inFlight ? CONTINUITY_ENQUEUE_PENDING_LABEL : CONTINUITY_ENQUEUE_LABEL,
+  };
+}
+
+/** 入队失败的处置类别。 */
+export type ContinuityReviewEnqueueFailureKind =
+  'session' | 'forbidden' | 'not_found' | 'conflict' | 'local';
+
+export interface ContinuityReviewEnqueueFailure {
+  readonly kind: ContinuityReviewEnqueueFailureKind;
+  /** 页面展示的固定文案；`session` / `not_found` 为空（由页面切换状态）。 */
+  readonly text: string;
+}
+
+/**
+ * 由稳定错误码推导入队失败处置。
+ *
+ * - 会话类（401 等）交给 `handleSessionError` 跳转，这里只标记类别；
+ * - 403 显示固定权限文案；
+ * - 404 恢复「暂无连续性审阅记录」信息态；
+ * - 409 显示固定冲突文案并重读当前 continuity；
+ * - 其它（500 / 502 / 网络 / 畸形响应）显示局部可重试文案。
+ *
+ * 任何分支都不回显响应正文。
+ */
+export function continuityReviewEnqueueFailure(
+  code: string | null,
+): ContinuityReviewEnqueueFailure {
+  if (
+    code === 'UNAUTHENTICATED' ||
+    code === 'ACCOUNT_DISABLED' ||
+    code === 'PASSWORD_CHANGE_REQUIRED'
+  ) {
+    return { kind: 'session', text: '' };
+  }
+  if (code === 'FORBIDDEN') {
+    return { kind: 'forbidden', text: CONTINUITY_ENQUEUE_FORBIDDEN_TEXT };
+  }
+  if (code === 'NOT_FOUND' || code === 'CHAPTER_CANDIDATE_NOT_FOUND') {
+    return { kind: 'not_found', text: '' };
+  }
+  if (code === 'TASK_REQUEST_CONFLICT') {
+    return { kind: 'conflict', text: CONTINUITY_ENQUEUE_CONFLICT_TEXT };
+  }
+  return { kind: 'local', text: CONTINUITY_ENQUEUE_LOCAL_FAILURE_TEXT };
+}
+
 /** 面板展示用 task 视图（只含展示字段）。 */
 export interface ContinuityReviewPanelTask {
   readonly statusLabel: string;

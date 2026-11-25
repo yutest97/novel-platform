@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-23
+- 更新日期：2026-11-25
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -2690,6 +2690,24 @@ C1-D-D-D-K 卡：
   错误码。Codex 独立实跑 route **11/11**、client **8/8**、web **1000**、
   全仓 **2630**、完整 E2E **271** 与静态 / build 通过；两项灵敏度命中并
   恢复。按用户要求在 N 后暂停，不创建下一张卡；
+- `C1-D-D-D-O` 实现完成、待本地复审：404 信息态新增唯一作者入口
+  「请求连续性审阅」，接 N 的 `requestContinuityReview`。门禁收敛到
+  `canRequestContinuityReview` / `continuityReviewEnqueueControl`：仅
+  当前候选 `status='candidate'`、continuity GET `not_found`、无已解析
+  数据、无在途请求时显示；已有任务、后台失败保留的旧结果、loading /
+  error、adopted 均不显示。点击只用 `crypto.randomUUID()` 生成 requestId
+  并只发一次 POST，成功立即 GET 交回 M 的既有轮询；同 tick 双击由 ref +
+  disabled 双重挡住；401 / 403 / 404 / 409 / 502 / 500 分别走会话、固定
+  权限、信息态、固定冲突重读、局部可重试文案且不回显正文；切换候选 /
+  手动重读 / 卸载 abort 旧 POST 并自增序号，迟到响应完全静默。新增
+  **12** 条 helper 单测与 **12** 条 `@continuity-review` 浏览器 E2E
+  （M 原 10 条原断言保留）；web 1000 → **1012**、全仓 2630 → **2642**，
+  workflow **1303** / worker **75** 不变；九段 E2E 271 → **283**；空库
+  **25 / 35 / 40 / 121**（无 migration）。两项灵敏度（移除 not_found
+  门禁、移除双击防护）分别命中门禁单测与第 13 条 `Expected 1 / Received
+  2` 并还原。不自动入队，不做问题处置 / 重试 / 采纳 / 写回，不改 N
+  client / route / service、Worker、Provider、DB；
+
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式

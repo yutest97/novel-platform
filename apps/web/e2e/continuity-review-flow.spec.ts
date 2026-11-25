@@ -160,6 +160,24 @@ function runningReply(): Reply {
   return jsonReply(continuityBody({ taskStatus: 'processing', run: { status: 'running' } }));
 }
 
+/** GET 的 404 信息态：该候选还没有任何连续性审阅记录。 */
+function notFoundReply(): Reply {
+  return jsonReply(
+    { error: { code: 'CONTINUITY_REVIEW_NOT_FOUND', message: '该候选还没有连续性审阅结果' } },
+    404,
+  );
+}
+
+/** 标准 API 错误响应；`message` 故意放敏感标记，用于断言页面不回显正文。 */
+function apiErrorReply(code: string, status: number): Reply {
+  return jsonReply({ error: { code, message: 'server-body-secret-prompt-token' } }, status);
+}
+
+/** 显式入队成功响应：201 = 新建，200 = 幂等命中既有任务。 */
+function enqueueOkReply(status: 200 | 201, created: boolean): Reply {
+  return jsonReply({ taskId: randomUUID(), created }, status);
+}
+
 /** 默认终止态：队列意外耗尽时立即停在 succeeded，避免无限轮询。 */
 function terminalReply(): Reply {
   return jsonReply(continuityBody({ taskStatus: 'succeeded', run: { status: 'succeeded' } }));
@@ -207,22 +225,28 @@ interface GateRequest {
 
 interface HeldRequest {
   readonly candidateId: string;
+  readonly method: string;
   release(reply: Reply): Promise<void>;
   isReleased(): boolean;
 }
 
 interface ContinuityGate {
-  /** 为某个候选排队回复；按请求顺序消费，耗尽后回到默认终止态。 */
+  /** 为某个候选排队 GET 回复；按请求顺序消费，耗尽后回到默认终止态。 */
   plan(candidateId: string, replies: readonly Reply[]): void;
+  /** 为某个候选排队 POST 入队回复；耗尽后默认返回 201 created=true。 */
+  planPost(candidateId: string, replies: readonly Reply[]): void;
   requests(): readonly GateRequest[];
+  /** 只保留显式入队 POST，便于断言"恰好一次"。 */
+  postRequests(): readonly GateRequest[];
   held(): readonly HeldRequest[];
-  /** 释放所有仍挂起的请求（清理用），用终止态结束它们。 */
+  /** 释放所有仍挂起的请求（清理用），用各自方法的默认成功态结束它们。 */
   releaseAll(): Promise<void>;
   reset(): void;
 }
 
 async function installContinuityGate(target: Page): Promise<ContinuityGate> {
   const queues = new Map<string, Reply[]>();
+  const postQueues = new Map<string, Reply[]>();
   const heldEntries: HeldRequest[] = [];
   const seen: GateRequest[] = [];
 
@@ -231,16 +255,20 @@ async function installContinuityGate(target: Page): Promise<ContinuityGate> {
     const url = new URL(request.url());
     const segments = url.pathname.split('/');
     const candidateId = segments[segments.indexOf('candidates') + 1] ?? '';
+    const method = request.method();
     seen.push({
       candidateId,
       at: Date.now(),
       url: request.url(),
       search: url.search,
-      method: request.method(),
+      method,
       postData: request.postData(),
     });
 
-    const reply = queues.get(candidateId)?.shift() ?? terminalReply();
+    const isPost = method === 'POST';
+    const reply =
+      (isPost ? postQueues : queues).get(candidateId)?.shift() ??
+      (isPost ? enqueueOkReply(201, true) : terminalReply());
 
     if (reply.kind === 'json') {
       try {
@@ -266,6 +294,7 @@ async function installContinuityGate(target: Page): Promise<ContinuityGate> {
     let released = false;
     heldEntries.push({
       candidateId,
+      method,
       release: (next) => {
         released = true;
         decide(next);
@@ -275,11 +304,12 @@ async function installContinuityGate(target: Page): Promise<ContinuityGate> {
     });
 
     const next = await decision;
+    const fallbackBody = method === 'POST' ? enqueueOkBody() : terminalReplyBody();
     try {
       await route.fulfill({
-        status: next.kind === 'json' ? next.status : 200,
+        status: next.kind === 'json' ? next.status : method === 'POST' ? 201 : 200,
         contentType: 'application/json',
-        body: JSON.stringify(next.kind === 'json' ? next.body : terminalReplyBody()),
+        body: JSON.stringify(next.kind === 'json' ? next.body : fallbackBody),
       });
     } catch {
       // 请求已被 abort 或页面已关闭。
@@ -292,14 +322,20 @@ async function installContinuityGate(target: Page): Promise<ContinuityGate> {
     plan: (candidateId, replies) => {
       queues.set(candidateId, [...replies]);
     },
+    planPost: (candidateId, replies) => {
+      postQueues.set(candidateId, [...replies]);
+    },
     requests: () => seen,
+    postRequests: () => seen.filter((entry) => entry.method === 'POST'),
     held: () => heldEntries,
     releaseAll: async () => {
       const pending = heldEntries.filter((entry) => !entry.isReleased());
       await Promise.all(
         pending.map(async (entry) => {
           try {
-            await entry.release(terminalReply());
+            await entry.release(
+              entry.method === 'POST' ? enqueueOkReply(201, true) : terminalReply(),
+            );
           } catch {
             // 忽略已 abort 的请求。
           }
@@ -308,6 +344,7 @@ async function installContinuityGate(target: Page): Promise<ContinuityGate> {
     },
     reset: () => {
       queues.clear();
+      postQueues.clear();
       heldEntries.length = 0;
       seen.length = 0;
     },
@@ -316,6 +353,10 @@ async function installContinuityGate(target: Page): Promise<ContinuityGate> {
 
 function terminalReplyBody(): unknown {
   return continuityBody({ taskStatus: 'succeeded', run: { status: 'succeeded' } });
+}
+
+function enqueueOkBody(): unknown {
+  return { taskId: randomUUID(), created: true };
 }
 
 let gate: ContinuityGate;
@@ -953,5 +994,297 @@ test.describe('@continuity-review 连续性审阅轮询浏览器生命周期', (
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
     }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* C1-D-D-D-O：404 信息态的作者显式「请求连续性审阅」                          */
+/* -------------------------------------------------------------------------- */
+
+const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** 只保留本用例产生的 POST，避免与 beforeEach 清零前的请求混淆。 */
+function postCount(): number {
+  return gate.postRequests().length;
+}
+
+test.describe('@continuity-review 作者显式请求连续性审阅', () => {
+  test('11. GET 404 信息态显示唯一入队按钮，没有其它动作入口', async () => {
+    gate.plan(candidateAId, [notFoundReply()]);
+    await previewCandidate(0);
+
+    const panel = page.getByTestId('continuity-review-panel');
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    const enqueue = page.getByTestId('continuity-review-enqueue');
+    await expect(enqueue).toBeVisible();
+    await expect(enqueue).toBeEnabled();
+    await expect(enqueue).toHaveText('请求连续性审阅');
+
+    // 信息态只有这一个按钮：没有重新读取、没有任务 / 问题 / 处置入口。
+    await expect(panel.locator('button')).toHaveCount(1);
+    await expect(page.getByTestId('continuity-review-reload')).toHaveCount(0);
+    await expect(page.getByTestId('continuity-review-task')).toHaveCount(0);
+    await expect(page.getByTestId('continuity-review-issue')).toHaveCount(0);
+    await expect(panel.locator('a, input, textarea, select')).toHaveCount(0);
+    expect(postCount()).toBe(0);
+  });
+
+  test('12. 点击恰好发一次 POST，body 只有 requestId；成功后 GET 排队并由轮询收敛', async () => {
+    gate.plan(candidateAId, [
+      notFoundReply(),
+      jsonReply(continuityBody({ taskStatus: 'queued' })),
+      runningReply(),
+      jsonReply(continuityBody(TERMINAL_PASSED)),
+    ]);
+    gate.planPost(candidateAId, [enqueueOkReply(201, true)]);
+    await previewCandidate(0);
+
+    await page.getByTestId('continuity-review-enqueue').click();
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(1);
+
+    const post = gate.postRequests()[0];
+    expect(post).toBeDefined();
+    expect(post!.candidateId).toBe(candidateAId);
+    expect(post!.search).toBe('');
+    expect(post!.postData).not.toBeNull();
+    const payload = JSON.parse(post!.postData ?? '') as Record<string, unknown>;
+    expect(Object.keys(payload)).toEqual(['requestId']);
+    expect(payload['requestId']).toMatch(REQUEST_ID_PATTERN);
+    expect(post!.url).not.toMatch(/prompt|token|provider|model/i);
+
+    // 不点「重新读取」：POST 成功后立即 GET，并由既有轮询继续推进。
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('等待连续性审阅…');
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('连续性审阅进行中…', {
+      timeout: 10_000,
+    });
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('未发现连续性问题', {
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
+    expect(postCount()).toBe(1);
+  });
+
+  test('13. 双击 / 同 tick 多次点击只发一次 POST，在途按钮禁用并显示请求中', async () => {
+    gate.plan(candidateAId, [
+      notFoundReply(),
+      jsonReply(continuityBody({ taskStatus: 'queued' })),
+      { kind: 'hold' },
+    ]);
+    gate.planPost(candidateAId, [{ kind: 'hold' }]);
+    await previewCandidate(0);
+
+    const enqueue = page.getByTestId('continuity-review-enqueue');
+    await enqueue.evaluate((element) => {
+      (element as HTMLButtonElement).click();
+      (element as HTMLButtonElement).click();
+    });
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(1);
+    await expect(enqueue).toBeDisabled();
+    await expect(enqueue).toHaveText('正在请求…');
+    await page.waitForTimeout(300);
+    expect(postCount()).toBe(1);
+
+    const held = gate.held().find((entry) => entry.method === 'POST');
+    expect(held).toBeDefined();
+    await held!.release(enqueueOkReply(201, true));
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('等待连续性审阅…');
+    expect(postCount()).toBe(1);
+  });
+
+  test('14. POST 200 幂等命中既有任务：重读 GET 展示 queued / running', async () => {
+    gate.plan(candidateAId, [notFoundReply(), runningReply(), { kind: 'hold' }]);
+    gate.planPost(candidateAId, [enqueueOkReply(200, false)]);
+    await previewCandidate(0);
+
+    await page.getByTestId('continuity-review-enqueue').click();
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(1);
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('连续性审阅进行中…');
+    await expect(page.getByTestId('continuity-review-task-status')).toHaveText('处理中');
+    await expect(page.getByTestId('continuity-review-run-status')).toHaveText('进行中');
+    await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
+    expect(postCount()).toBe(1);
+  });
+
+  test('15. POST 409 显示固定冲突提示并重读 continuity，不伪造任务成功', async () => {
+    gate.plan(candidateAId, [notFoundReply(), notFoundReply()]);
+    gate.planPost(candidateAId, [apiErrorReply('TASK_REQUEST_CONFLICT', 409)]);
+    await previewCandidate(0);
+
+    await page.getByTestId('continuity-review-enqueue').click();
+    const error = page.getByTestId('continuity-review-enqueue-error');
+    await expect(error).toHaveText('已有同一次审阅请求但参数不一致，已重新读取当前审阅状态。');
+    // 服务端正文的敏感标记绝不出现在页面上。
+    await expect(error).not.toContainText('server-body-secret');
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    await expect(page.getByTestId('continuity-review-task')).toHaveCount(0);
+
+    // 已重读：GET 至少 2 次（首次 404 + 冲突后重读）。
+    await expect
+      .poll(() => gate.requests().filter((entry) => entry.method === 'GET').length, {
+        timeout: 5_000,
+      })
+      .toBeGreaterThanOrEqual(2);
+    expect(postCount()).toBe(1);
+    // 冲突后仍停在信息态，可再次由作者显式请求。
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeVisible();
+  });
+
+  test('16. POST 404 恢复信息态，不显示错误也不伪造任务', async () => {
+    gate.plan(candidateAId, [notFoundReply()]);
+    gate.planPost(candidateAId, [apiErrorReply('NOT_FOUND', 404)]);
+    await previewCandidate(0);
+
+    await page.getByTestId('continuity-review-enqueue').click();
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(1);
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    await expect(page.getByTestId('continuity-review-enqueue-error')).toHaveCount(0);
+    await expect(page.getByTestId('continuity-review-task')).toHaveCount(0);
+    // 信息态仍允许作者再次显式请求。
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeEnabled();
+  });
+
+  test('17. POST 502 / 500 显示局部失败并可重试，第二次成功后才进入排队', async () => {
+    gate.plan(candidateAId, [
+      notFoundReply(),
+      jsonReply(continuityBody({ taskStatus: 'queued' })),
+      { kind: 'hold' },
+    ]);
+    gate.planPost(candidateAId, [
+      apiErrorReply('BAD_GATEWAY', 502),
+      apiErrorReply('INTERNAL_ERROR', 500),
+      enqueueOkReply(201, true),
+    ]);
+    await previewCandidate(0);
+
+    const enqueue = page.getByTestId('continuity-review-enqueue');
+    await enqueue.click();
+    const error = page.getByTestId('continuity-review-enqueue-error');
+    await expect(error).toHaveText('请求连续性审阅失败，请稍后重试。');
+    await expect(error).not.toContainText('server-body-secret');
+    // 失败不改变 continuity 信息态，也不进入任务展示。
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    await expect(page.getByTestId('continuity-review-task')).toHaveCount(0);
+    await expect(enqueue).toBeEnabled();
+
+    await enqueue.click();
+    await expect(error).toHaveText('请求连续性审阅失败，请稍后重试。');
+    await expect(enqueue).toBeEnabled();
+
+    await enqueue.click();
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(3);
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('等待连续性审阅…');
+    await expect(page.getByTestId('continuity-review-enqueue-error')).toHaveCount(0);
+    await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
+  });
+
+  test('18. 已存在 continuity 任务（任意非 404 状态）时不显示入队按钮', async () => {
+    gate.plan(candidateAId, [
+      jsonReply(continuityBody({ taskStatus: 'queued' })),
+      { kind: 'hold' },
+    ]);
+    await previewCandidate(0);
+
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('等待连续性审阅…');
+    await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(0);
+    expect(postCount()).toBe(0);
+  });
+
+  test('19. 切换候选后旧 POST 被中止并静默，新候选不受影响', async () => {
+    gate.plan(candidateAId, [notFoundReply()]);
+    gate.plan(candidateBId, [notFoundReply()]);
+    gate.planPost(candidateAId, [{ kind: 'hold' }]);
+    await previewCandidate(0);
+
+    await page.getByTestId('continuity-review-enqueue').click();
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(1);
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeDisabled();
+
+    await previewCandidate(1);
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeEnabled();
+    await expect(page.getByTestId('continuity-review-enqueue-error')).toHaveCount(0);
+
+    // A 的迟到成功响应：不得把 B 面板改成排队，也不得新增 POST。
+    const held = gate.held().find((entry) => entry.method === 'POST');
+    expect(held).toBeDefined();
+    await held!.release(enqueueOkReply(201, true)).catch(() => undefined);
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeEnabled();
+    expect(postCount()).toBe(1);
+
+    // 旧请求已 abort，B 的 GET 仍然只属于自己的候选。
+    const getRequests = gate.requests().filter((entry) => entry.method === 'GET');
+    expect(getRequests.at(-1)?.candidateId).toBe(candidateBId);
+  });
+
+  test('20. 显式请求不改变 URL / storage / 正文，POST 只带 requestId', async () => {
+    gate.plan(candidateAId, [
+      notFoundReply(),
+      jsonReply(continuityBody({ taskStatus: 'queued' })),
+      { kind: 'hold' },
+    ]);
+    gate.planPost(candidateAId, [enqueueOkReply(201, true)]);
+    await previewCandidate(0);
+
+    const contentBefore = await page.getByTestId('candidate-content').innerText();
+    const urlBefore = page.url();
+    const storageBefore = await readStorageKeys();
+
+    await page.getByTestId('continuity-review-enqueue').click();
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('等待连续性审阅…');
+    await expect.poll(postCount, { timeout: 5_000 }).toBe(1);
+
+    expect(page.url()).toBe(urlBefore);
+    expect(await readStorageKeys()).toEqual(storageBefore);
+    expect(await page.getByTestId('candidate-content').innerText()).toBe(contentBefore);
+
+    const post = gate.postRequests()[0];
+    expect(post).toBeDefined();
+    expect(post!.method).toBe('POST');
+    expect(post!.search).toBe('');
+    const payload = JSON.parse(post!.postData ?? '') as Record<string, unknown>;
+    expect(Object.keys(payload)).toEqual(['requestId']);
+    expect(payload['requestId']).toMatch(REQUEST_ID_PATTERN);
+    expect(post!.url).not.toMatch(/prompt|token|provider|model|content/i);
+  });
+
+  test('21. 入队按钮在 390×844 下不横向撑破面板', async () => {
+    gate.plan(candidateAId, [notFoundReply()]);
+    await previewCandidate(0);
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    try {
+      const overflow = await page
+        .locator('[data-testid="continuity-review-panel"]')
+        .evaluate((element) => ({
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+        }));
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+
+      const buttonBox = await page.getByTestId('continuity-review-enqueue').boundingBox();
+      expect(buttonBox).not.toBeNull();
+      expect(buttonBox!.x).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(390);
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+  });
+
+  test('22. 已采纳候选即使 GET 404 也不显示入队按钮', async () => {
+    gate.plan(candidateAId, [notFoundReply()]);
+    await previewCandidate(0);
+    await expect(page.getByTestId('continuity-review-enqueue')).toBeVisible();
+
+    await page.getByTestId('candidate-adopt').click();
+    await page.getByRole('button', { name: '确认采纳' }).click();
+    await expect(page.getByTestId('workbench-notice')).toContainText('已生成正式版本 1');
+    await expect(page.getByTestId('candidate-status')).toHaveText('已采纳');
+    await expect(page.getByTestId('continuity-review-status')).toHaveText('暂无连续性审阅记录');
+    await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
+    expect(postCount()).toBe(0);
   });
 });

@@ -46,6 +46,7 @@ import {
   finalizeChapter,
   formatDateTime,
   messageOf,
+  requestContinuityReview,
   restoreChapterVersion,
   saveHumanChapterVersion,
   startChapterGeneration,
@@ -155,6 +156,9 @@ import {
   CONTINUITY_MEMORY_TRUNCATED_TEXT,
   CONTINUITY_POLL_INITIAL_DELAY,
   CONTINUITY_RUN_MISSING_TEXT,
+  canRequestContinuityReview,
+  continuityReviewEnqueueControl,
+  continuityReviewEnqueueFailure,
   continuityReviewPanelView,
   continuityReviewPollingAction,
   isStaleContinuityReviewRequest,
@@ -284,6 +288,20 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   const continuityDelayRef = useRef<number>(CONTINUITY_POLL_INITIAL_DELAY);
   /** 当前候选 id 的同步镜像：迟到响应靠它判断是否仍属于当前候选。 */
   const selectedCandidateIdRef = useRef<string | null>(null);
+
+  // 显式入队（C1-D-D-D-O）：只发作者点击触发的 POST，绝不自动入队。
+  const [continuityEnqueueing, setContinuityEnqueueing] = useState(false);
+  const [continuityEnqueueError, setContinuityEnqueueError] = useState('');
+  /**
+   * 入队请求身份：单调序号 + 候选 id。
+   *
+   * 切换候选 / 手动重读 / 卸载都会自增序号并 abort；旧请求哪怕迟到返回，
+   * 也因序号或候选不符而完全静默（不写状态、不写错误、不触发 GET）。
+   */
+  const continuityEnqueueSeqRef = useRef(0);
+  const continuityEnqueueAbortRef = useRef<AbortController | null>(null);
+  /** in-flight 用 ref 判定：同一 tick 的多次点击必须在 state 生效前就被挡住。 */
+  const continuityEnqueueInFlightRef = useRef(false);
 
   const [adoptTargetId, setAdoptTargetId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -1215,7 +1233,7 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   }, [continuityState, continuityReview, workId, chapterId, router]);
 
   /**
-   * 卸载时中止在途的连续性审阅读取。
+   * 卸载时中止在途的连续性审阅读取与入队请求。
    *
    * 序号同时自增：即使 abort 竞态导致响应先返回，迟到的响应也会被判定为
    * stale，不会在卸载后写数据 / 错误 / loading。
@@ -1225,6 +1243,9 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
       continuitySeqRef.current += 1;
       continuityAbortRef.current?.abort();
       continuityAbortRef.current = null;
+      continuityEnqueueSeqRef.current += 1;
+      continuityEnqueueAbortRef.current?.abort();
+      continuityEnqueueAbortRef.current = null;
     };
   }, []);
 
@@ -1684,10 +1705,110 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     }
   }
 
+  /**
+   * 中止在途的入队请求并让迟到响应静默（切换候选 / 手动重读）。
+   *
+   * 序号自增是关键：即使 abort 未及时生效，响应也会因序号不符被丢弃。
+   */
+  function cancelContinuityEnqueue(): void {
+    continuityEnqueueSeqRef.current += 1;
+    continuityEnqueueAbortRef.current?.abort();
+    continuityEnqueueAbortRef.current = null;
+    continuityEnqueueInFlightRef.current = false;
+    setContinuityEnqueueing(false);
+    setContinuityEnqueueError('');
+  }
+
+  /**
+   * 作者显式请求一次连续性审阅（C1-D-D-D-O）。
+   *
+   * - 只由按钮点击触发，绝不自动入队；
+   * - in-flight 用 ref 判定：双击 / 同 tick 多次点击只发 **1** 次 POST；
+   * - `requestId` 只在组件内存生成，不写 URL / storage / 日志；
+   * - 成功（201 / 200）后立即重读 continuity GET，由既有轮询接管；
+   * - 401 / 403 走会话 / 权限文案；404 恢复信息态；409 固定冲突文案并重读；
+   *   其它错误显示局部可重试文案，不回显响应正文；
+   * - 切换候选 / 重读 / 卸载后旧响应完全静默。
+   */
+  async function requestContinuityReviewNow(): Promise<void> {
+    const candidate = selectedCandidate;
+    if (candidate === null) {
+      return;
+    }
+    if (
+      !canRequestContinuityReview({
+        candidateStatus: candidate.status,
+        continuityState,
+        reviewPresent: continuityReview !== null,
+        inFlight: continuityEnqueueInFlightRef.current,
+      })
+    ) {
+      return;
+    }
+    const candidateId = candidate.id;
+    const seq = ++continuityEnqueueSeqRef.current;
+    const controller = new AbortController();
+    continuityEnqueueInFlightRef.current = true;
+    continuityEnqueueAbortRef.current = controller;
+    setContinuityEnqueueing(true);
+    setContinuityEnqueueError('');
+    try {
+      await requestContinuityReview(workId, chapterId, candidateId, crypto.randomUUID(), {
+        signal: controller.signal,
+      });
+      if (
+        controller.signal.aborted ||
+        seq !== continuityEnqueueSeqRef.current ||
+        selectedCandidateIdRef.current !== candidateId
+      ) {
+        return;
+      }
+      // 入队成功：只以 GET 结果作为后续事实来源，由既有轮询接管。
+      await loadContinuityReview(candidateId);
+    } catch (caught) {
+      if (
+        controller.signal.aborted ||
+        seq !== continuityEnqueueSeqRef.current ||
+        selectedCandidateIdRef.current !== candidateId
+      ) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      const failure = continuityReviewEnqueueFailure(
+        caught instanceof ApiError ? caught.code : null,
+      );
+      if (failure.kind === 'not_found') {
+        setContinuityReview(null);
+        setContinuityErrorCode(null);
+        setContinuityState('not_found');
+        setContinuityEnqueueError('');
+        return;
+      }
+      if (failure.kind === 'conflict') {
+        setContinuityEnqueueError(failure.text);
+        await loadContinuityReview(candidateId);
+        return;
+      }
+      setContinuityEnqueueError(failure.text);
+    } finally {
+      if (seq === continuityEnqueueSeqRef.current) {
+        continuityEnqueueInFlightRef.current = false;
+        if (continuityEnqueueAbortRef.current === controller) {
+          continuityEnqueueAbortRef.current = null;
+        }
+        setContinuityEnqueueing(false);
+      }
+    }
+  }
+
   async function openCandidate(candidateId: string): Promise<void> {
     if (candidateLoadingId !== null) {
       return;
     }
+    // 切换候选：作废旧候选的入队请求，迟到响应不得落到新候选上。
+    cancelContinuityEnqueue();
     // 切换候选的第一时间更新身份：旧候选的在途轮询 / 读取立即变 stale，
     // 旧轮询循环在下次 tick 时自行退出，不再用旧候选发请求。
     const previousCandidateId = selectedCandidateIdRef.current;
@@ -1769,6 +1890,13 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     continuityReview,
     continuityErrorCode,
   );
+  // 显式入队入口（C1-D-D-D-O）：门禁全部收敛到这个纯函数视图模型。
+  const enqueueControl = continuityReviewEnqueueControl({
+    candidateStatus: selectedCandidate?.status ?? null,
+    continuityState,
+    reviewPresent: continuityReview !== null,
+    inFlight: continuityEnqueueing,
+  });
   const summaryPanel = summaryPanelView({ state: summaryState, errorText: summaryError });
   // 事实区（A2-E）：提取入口的"为什么不能提取"与两种空态文案都由纯函数推导。
   const factsHint = factsExtractHint({
@@ -2187,6 +2315,7 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                     type="button"
                     className="btn-secondary btn-small"
                     onClick={() => {
+                      cancelContinuityEnqueue();
                       void loadContinuityReview(selectedCandidate.id);
                     }}
                     data-testid="continuity-review-reload"
@@ -2194,6 +2323,31 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                     重新读取
                   </button>
                 ) : null}
+
+                {enqueueControl.visible ? (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small"
+                    onClick={() => {
+                      void requestContinuityReviewNow();
+                    }}
+                    disabled={enqueueControl.disabled}
+                    aria-busy={enqueueControl.disabled}
+                    data-testid="continuity-review-enqueue"
+                  >
+                    {enqueueControl.label}
+                  </button>
+                ) : null}
+
+                {continuityEnqueueError === '' ? null : (
+                  <p
+                    className="alert alert--warn"
+                    role="alert"
+                    data-testid="continuity-review-enqueue-error"
+                  >
+                    {continuityEnqueueError}
+                  </p>
+                )}
 
                 {continuityPanel.task === null ? null : (
                   <dl className="kv" data-testid="continuity-review-task">
