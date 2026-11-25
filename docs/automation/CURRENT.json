@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-O",
-  "card": "docs/tasks/C1-D-D-D-O-continuity-review-enqueue-ui.md",
-  "status": "passed",
-  "baseCommit": "90d1caa",
-  "traeCommit": "ff7e674",
-  "reviewCommit": "ff7e67441c8ce7089259a4874b690d991466b5e8",
+  "taskId": "C1-D-D-D-P",
+  "card": "docs/tasks/C1-D-D-D-P-continuity-review-real-worker-e2e.md",
+  "status": "ready_for_trae",
+  "baseCommit": "b60614c",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
-  "nextTask": "C1-D-D-D-P",
-  "updatedAt": "2026-11-25T15:24:00+08:00",
-  "nextCard": "docs/tasks/C1-D-D-D-P-continuity-review-real-worker-e2e.md"
+  "nextTask": null,
+  "updatedAt": "2026-11-25T15:25:00+08:00",
+  "nextCard": null
 }
