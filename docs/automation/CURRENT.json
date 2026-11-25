@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-Q-C",
   "card": "docs/tasks/C1-D-D-D-Q-C-continuity-issue-disposition-ui-e2e.md",
-  "status": "trae_working",
+  "status": "ready_for_review",
   "baseCommit": "3bc56e9",
-  "traeCommit": null,
+  "traeCommit": "5f3f8d1",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-25T23:42:36+08:00",
+  "updatedAt": "2026-11-26T05:40:00+08:00",
   "nextCard": null
 }
