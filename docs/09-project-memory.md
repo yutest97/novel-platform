@@ -132,12 +132,12 @@
   仅 handled / ignored 首次不可变处置，未接 API / client / UI，
   不生成修订候选、不改正文 / 候选 / 正式版本 / Story Bible / Entity /
   WorkSetting、不自动重试或采纳；下一步 Q-B HTTP API / client）
-  C1-D-D-D-Q-B Continuity 问题处置 API / client 实现完成、待本地复审
+  C1-D-D-D-Q-B Continuity 问题处置 API / client 本地复审通过
   （GET issue 只新增 `id` 与 `disposition(null|{decision,decidedAt})`；
   新增处置 POST：首次 201 / 同决定 200 dedup / 不同决定 409 / 归属与旧 run
   统一 404 / 400 / 401 / 403 / no-store；严格 client
   `saveContinuityIssueDisposition`，本地非法参数零请求；
-  web 1016 → **1039** / 全仓 2660 → **2683** / workflow **1317** /
+  web 1013 → **1039** / 全仓 2657 → **2683** / workflow **1317** /
   worker **75** / 九段 E2E **286** / 空库 **26 / 36 / 42 / 122**；
   不加页面按钮、不生成修订候选、不改正文 / 候选 / 版本 / Story Bible /
   Entity / WorkSetting、不改 Q-A schema / 触发器 / 服务语义、无 migration）
@@ -2754,7 +2754,7 @@ C1-D-D-D-K 卡：
   latest-run 条件与迁移 `passed` guard，恢复后 14/14。不接 API / client /
   UI，不生成修订候选，不改正文 / 候选 / 正式版本 / Story Bible / Entity /
   WorkSetting，不自动重试 / 采纳 / 写回，不修改已验收 migration。
-- **C1-D-D-D-Q-B Continuity 问题处置 HTTP API 与严格 client（实现完成，待复审）**：
+- **C1-D-D-D-Q-B Continuity 问题处置 HTTP API 与严格 client（本地复审通过）**：
   `GET .../continuity-review` 的 `run.issues` 每项只新增 `id` 与
   `disposition(null | { decision, decidedAt })`，由只读服务在同一
   `RepeatableRead` 快照内 `LEFT JOIN` 处置表投影，仍只返回最新 run、`ordinal`
@@ -2772,6 +2772,10 @@ C1-D-D-D-K 卡：
   命中并恢复。不生成修订候选，不改正文 / 候选 / 正式版本 / Story Bible /
   Entity / WorkSetting、Q-A schema / 触发器 / 服务业务语义、Agent / Worker /
   Queue，无 migration。
+  本地复审由 Codex 独立复跑 disposition route **10/10**、client **11/11**、
+  全仓 **2683**、空库 **26 / 36 / 42 / 122** 与静态 / build；九段整跑首轮
+  仅发生 Chromium `newPage: Target crashed`，随后同一构建在全新库重跑
+  `admin-flow + chapter-workbench` **70/70**，其余八段 exit 0，286 条覆盖闭合。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式

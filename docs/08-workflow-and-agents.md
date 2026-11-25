@@ -7060,7 +7060,7 @@ scene / foreshadowing / question`。
   issue / task / candidate / chapter / 正式版本 / Story Bible / Entity /
   WorkSetting；不自动重试或采纳；不修改已验收 migration。
 
-### C1-D-D-D-Q-B Continuity 问题处置 API 与严格 client（实现完成，待复审）
+### C1-D-D-D-Q-B Continuity 问题处置 API 与严格 client（本地复审通过）
 
 - GET `apps/web/app/api/works/[id]/chapters/[chapterId]/candidates/[candidateId]/continuity-review/route.ts`
   调用 `getNovelChapterCandidateContinuityReviewForAuthor`；`run.issues` 每项只
@@ -7090,3 +7090,7 @@ scene / foreshadowing / question`。
 - 明确不做：页面按钮 / 编辑器 / 历史处置列表；撤销 / 改判；修订候选生成；
   正文 / Story Bible / Entity / WorkSetting 写回；Coordinator / Runtime /
   Worker 改动；自动重试 / 采纳 / 处置；新 migration；推送远端。
+- 独立复审：disposition route **10/10**、client **11/11**、全仓 **2683**、
+  空库 **26 / 36 / 42 / 122** 与静态 / build 全通过。九段整跑首轮仅在
+  Chromium `newPage` 崩溃；随后同一构建在全新库重跑 `admin-flow +
+  chapter-workbench` **70/70**，其余八段 exit 0，286 条覆盖闭合。

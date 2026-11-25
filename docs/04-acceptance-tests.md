@@ -2961,3 +2961,9 @@ Story Bible、Entity、WorkSetting、run、issue、task、chapter；不自动采
 明确不做：页面按钮 / 编辑器 / 历史处置列表；撤销 / 改判；修订候选生成；
 正文 / Story Bible / Entity / WorkSetting 写回；Coordinator / Runtime /
 ToolWorkflow / Worker 改动；自动重试 / 采纳 / 处置；新 migration；推送远端。
+
+本地复审通过（2026-11-25）：Codex 独立复跑 disposition route **10/10**、
+strict client **11/11**、全仓 **2683**、空库 **26 / 36 / 42 / 122** 与
+format / lint / typecheck / build 全通过。九段整跑首轮仅出现一次 Chromium
+`newPage: Target crashed`，随后用同一生产构建在全新库重跑
+`admin-flow + chapter-workbench` **70/70**，其余七段均 exit 0，286 条覆盖闭合。
