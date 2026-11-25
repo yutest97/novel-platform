@@ -23,13 +23,18 @@ const CHAPTER_ID = '22222222-2222-4222-8222-222222222222';
 const CANDIDATE_ID = '33333333-3333-4333-8333-333333333333';
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
 const FACT_ID = '55555555-5555-4555-8555-555555555555';
+const ISSUE_ID = '77777777-7777-4777-8777-777777777777';
+const ISSUE_ID_2 = '88888888-8888-4888-8888-888888888888';
 
 const CREATED_AT = '2026-11-22T01:00:00.000Z';
 const STARTED_AT = '2026-11-22T01:00:01.000Z';
 const FINISHED_AT = '2026-11-22T01:00:30.000Z';
+const DECIDED_AT = '2026-11-22T01:05:00.000Z';
 
 function issuePayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
+    id: ISSUE_ID,
+    disposition: null,
     severity: 'high',
     category: 'realm',
     evidence: '他已是筑基期。',
@@ -205,6 +210,7 @@ describe('parseContinuityReview', () => {
     const issues = [
       issuePayload({ severity: 'low', category: 'foreshadow', evidence: '伏笔未回收。' }),
       issuePayload({
+        id: ISSUE_ID_2,
         severity: 'medium',
         category: 'timeline',
         evidence: '时间线倒退。',
@@ -223,6 +229,65 @@ describe('parseContinuityReview', () => {
     expect(result.run?.issues).toEqual(issues);
     expect(result.run?.issues.map((item) => item.category)).toEqual(['foreshadow', 'timeline']);
     expect(result.run?.issues[1]?.relatedChapterNos).toEqual([5, 7]);
+  });
+
+  it('issue id 与 disposition：null 或 exact { decision, decidedAt } 原样重建', () => {
+    const result = parseContinuityReview(
+      payload(
+        taskPayload({ status: 'succeeded' }),
+        runPayload({
+          issueCount: 2,
+          issues: [
+            issuePayload(),
+            issuePayload({
+              id: ISSUE_ID_2,
+              disposition: { decision: 'handled', decidedAt: DECIDED_AT },
+            }),
+          ],
+        }),
+      ),
+    );
+
+    expect(result.run?.issues[0]).toMatchObject({ id: ISSUE_ID, disposition: null });
+    expect(result.run?.issues[1]?.disposition).toEqual({
+      decision: 'handled',
+      decidedAt: DECIDED_AT,
+    });
+    expect(Object.keys(result.run?.issues[1]?.disposition ?? {}).sort()).toEqual([
+      'decidedAt',
+      'decision',
+    ]);
+  });
+
+  it('issue id / disposition 畸形整份拒绝（未知字段、非法 decision、非时间戳、重复 id）', () => {
+    const cases: unknown[] = [
+      issuePayload({ id: 'not-a-uuid' }),
+      issuePayload({ id: 123 }),
+      issuePayload({ disposition: { decision: 'handled' } }),
+      issuePayload({ disposition: { decision: 'handled', decidedAt: DECIDED_AT, extra: 1 } }),
+      issuePayload({ disposition: { decision: 'accepted', decidedAt: DECIDED_AT } }),
+      issuePayload({ disposition: { decision: 'handled', decidedAt: 'not-a-date' } }),
+      issuePayload({ disposition: { decision: 'handled', decidedAt: '' } }),
+      issuePayload({ disposition: 'handled' }),
+      issuePayload({ disposition: [] }),
+    ];
+    for (const issue of cases) {
+      expect(() =>
+        parseContinuityReview(
+          payload(taskPayload(), runPayload({ issueCount: 1, issues: [issue as never] })),
+        ),
+      ).toThrow(ContinuityReviewPayloadError);
+    }
+
+    // 同一 run 内 issue id 必须唯一
+    expect(() =>
+      parseContinuityReview(
+        payload(
+          taskPayload(),
+          runPayload({ issueCount: 2, issues: [issuePayload(), issuePayload()] }),
+        ),
+      ),
+    ).toThrow(ContinuityReviewPayloadError);
   });
 
   it('最外层 / review / task / run / issue 缺字段整份拒绝', () => {

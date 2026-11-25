@@ -7059,3 +7059,34 @@ scene / foreshadowing / question`。
 - 明确不做：不新增 API / route / client / UI；不生成修订候选；不修改 run /
   issue / task / candidate / chapter / 正式版本 / Story Bible / Entity /
   WorkSetting；不自动重试或采纳；不修改已验收 migration。
+
+### C1-D-D-D-Q-B Continuity 问题处置 API 与严格 client（实现完成，待复审）
+
+- GET `apps/web/app/api/works/[id]/chapters/[chapterId]/candidates/[candidateId]/continuity-review/route.ts`
+  调用 `getNovelChapterCandidateContinuityReviewForAuthor`；`run.issues` 每项只
+  新增 `id` 与 `disposition`（`null` 或 `{ decision, decidedAt }`）。disposition
+  由 `continuity-review-read.ts` 在既有 `RepeatableRead` 事务内 `LEFT JOIN`
+  `novel_continuity_issue_dispositions` 投影，仍只返回最新 run、`ordinal` 升序，
+  原字段、脱敏与只读语义不变。
+- 新增 `apps/web/app/api/works/[id]/chapters/[chapterId]/candidates/[candidateId]/continuity-review/issues/[issueId]/disposition/route.ts`：
+  `POST` 校验顺序为可信 Origin → 作者会话 → 五个路径 UUID → 小请求体 → 顶层
+  exact keys → `runId` / `decision` → Q-A 服务。body 只允许 `{ runId, decision }`；
+  author 只来自会话；首次 201、同 decision 200 `deduplicated=true`、不同 decision
+  409；归属 / 旧 run 统一 404；未知字段 / 非 object / 非法 decision / 畸形 UUID
+  400 `VALIDATION_FAILED`；响应只有 Q-A 的 5 字段，全部 `no-store`。不调
+  Provider、不建 task、不改 run / issue / 正文 / 设定，失败零写入。
+- web `continuity-review-view.ts` 严格 parser：issue 必须有 UUID `id` 且同一 run
+  内唯一；`disposition` 必须为 `null` 或 exact `{ decision, decidedAt }`；
+  decision 白名单、时间戳可解析、未知 / Symbol 键整份拒绝；`issueCount` 一致性
+  校验不变。
+- 新增 `apps/web/src/lib/api.ts` `saveContinuityIssueDisposition`：本地非法
+  UUID / decision 零请求；POST body 恰好 `{ runId, decision }`、same-origin、
+  `no-store`、可选 signal；只接受 200 / 201，且 201 必须 `deduplicated=false`、
+  200 必须 `true`；400 / 401 / 403 / 404 / 409 稳定码保留；畸形响应收敛
+  `INTERNAL_ERROR`；不写 URL / storage / 日志。
+- 测试：新增 disposition route **10** 条真实 PostgreSQL、严格 client **11** 条；
+  既有 read / view / panel / E2E fixture 同步 `id` 与 `disposition`，原断言不
+  放松。页面保持只读：不加按钮、不调用新 client、不做乐观更新。
+- 明确不做：页面按钮 / 编辑器 / 历史处置列表；撤销 / 改判；修订候选生成；
+  正文 / Story Bible / Entity / WorkSetting 写回；Coordinator / Runtime /
+  Worker 改动；自动重试 / 采纳 / 处置；新 migration；推送远端。

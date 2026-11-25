@@ -132,6 +132,15 @@
   仅 handled / ignored 首次不可变处置，未接 API / client / UI，
   不生成修订候选、不改正文 / 候选 / 正式版本 / Story Bible / Entity /
   WorkSetting、不自动重试或采纳；下一步 Q-B HTTP API / client）
+  C1-D-D-D-Q-B Continuity 问题处置 API / client 实现完成、待本地复审
+  （GET issue 只新增 `id` 与 `disposition(null|{decision,decidedAt})`；
+  新增处置 POST：首次 201 / 同决定 200 dedup / 不同决定 409 / 归属与旧 run
+  统一 404 / 400 / 401 / 403 / no-store；严格 client
+  `saveContinuityIssueDisposition`，本地非法参数零请求；
+  web 1016 → **1039** / 全仓 2660 → **2683** / workflow **1317** /
+  worker **75** / 九段 E2E **286** / 空库 **26 / 36 / 42 / 122**；
+  不加页面按钮、不生成修订候选、不改正文 / 候选 / 版本 / Story Bible /
+  Entity / WorkSetting、不改 Q-A schema / 触发器 / 服务语义、无 migration）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2745,6 +2754,24 @@ C1-D-D-D-K 卡：
   latest-run 条件与迁移 `passed` guard，恢复后 14/14。不接 API / client /
   UI，不生成修订候选，不改正文 / 候选 / 正式版本 / Story Bible / Entity /
   WorkSetting，不自动重试 / 采纳 / 写回，不修改已验收 migration。
+- **C1-D-D-D-Q-B Continuity 问题处置 HTTP API 与严格 client（实现完成，待复审）**：
+  `GET .../continuity-review` 的 `run.issues` 每项只新增 `id` 与
+  `disposition(null | { decision, decidedAt })`，由只读服务在同一
+  `RepeatableRead` 快照内 `LEFT JOIN` 处置表投影，仍只返回最新 run、`ordinal`
+  升序且原字段不变；新增
+  `POST .../continuity-review/issues/:issueId/disposition`，body 只允许
+  `{ runId, decision }`，author 只来自会话，首次 201、同 decision 200
+  `deduplicated=true`、不同 decision 409、归属 / 旧 run 统一 404、未知字段 /
+  非 object / 非法 decision / 畸形 UUID 400、全部 `no-store`，不调 Provider、
+  不建 task、失败零写入。web parser 要求 issue `id` 唯一、`disposition`
+  exact-key；新增 `saveContinuityIssueDisposition`（本地零请求、200/201
+  `deduplicated` 一致性、稳定错误码、不写 storage / URL / 日志）。新增处置
+  route **10** 条真实 PostgreSQL 与 client **11** 条测试，既有 read / view /
+  panel / E2E fixture 同步新字段且原断言不放松；页面保持只读，不加按钮、不
+  调用新 client。两项灵敏度（GET 处置 join 恒不命中、client 删除 dedup 一致性）
+  命中并恢复。不生成修订候选，不改正文 / 候选 / 正式版本 / Story Bible /
+  Entity / WorkSetting、Q-A schema / 触发器 / 服务业务语义、Agent / Worker /
+  Queue，无 migration。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式

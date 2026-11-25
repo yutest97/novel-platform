@@ -1003,6 +1003,7 @@ export {
   type ContinuityReviewTaskStep,
   type GetNovelChapterCandidateContinuityReviewInput,
   type NovelChapterCandidateContinuityReviewView,
+  type NovelContinuityIssueDispositionView,
   type NovelContinuityReviewIssueView,
   type NovelContinuityReviewRunView,
   type NovelContinuityReviewTaskView,

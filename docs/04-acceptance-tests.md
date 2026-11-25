@@ -2927,3 +2927,37 @@ UPDATE / DELETE 全拒），并给 issues 补身份唯一键供复合外键引�
 明确不做：不接 API / client / UI；不生成修订候选；不改正文、候选、正式版本、
 Story Bible、Entity、WorkSetting、run、issue、task、chapter；不自动采纳 /
 重试 / 写回；不修改已验收 migration。
+
+### C1-D-D-D-Q-B：Continuity 问题处置 API 与严格 client
+
+`GET .../continuity-review` 的 issue 只新增 `id` 与
+`disposition(null | { decision, decidedAt })`；新增
+`POST .../continuity-review/issues/:issueId/disposition`（body 仅
+`{ runId, decision }`）。不加页面按钮、不生成修订候选、不改正文 / 候选 /
+正式版本 / Story Bible / Entity / WorkSetting，不改 Q-A schema / 触发器 /
+服务业务语义，无 migration。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-855 | GET issue id 与未处置投影 | 每条 issue 返回稳定 UUID `id`，未处置时 `disposition=null`；issue 字段集合与原字段不变；`no-store` | `apps/web/test/continuity-review-api.test.ts`（17） |
+| AT-WF-856 | GET 已处置与一一对应 | 已处置 issue 返回恰好 `{ decision, decidedAt }`，未处置保持 `null`，同 run 内 id 唯一且与 disposition 一一对应 | 同上（18） |
+| AT-WF-857 | GET 只投影最新 run | 旧 run 的 issue / disposition 不会出现在最新 run 的响应里，disposition 与 issue 同快照 | 同上（19） |
+| AT-WF-858 | POST 首次处置 | `handled` / `ignored` 首次均为 201、响应恰好 5 字段、`no-store`、DB 恰一行且归属正确 | `apps/web/test/continuity-review-disposition-api.test.ts`（1–2） |
+| AT-WF-859 | POST 幂等与冲突 | 同 decision 重试 200 `deduplicated=true`，`decidedAt` 不变、不增行；不同 decision 409 `CONTINUITY_ISSUE_DISPOSITION_CONFLICT` 且原决定不变 | 同上（3–4） |
+| AT-WF-860 | POST 归属 404 矩阵 | 跨作者、错误 work / chapter / candidate / run / issue、旧 run 统一 404 `CONTINUITY_ISSUE_NOT_FOUND` 且零写入 | 同上（5–6） |
+| AT-WF-861 | POST 请求校验与权限 | 未知字段 / 非 object / 非法 decision / 畸形 UUID（路径与 body）→ 400 `VALIDATION_FAILED` 零写入；未登录 401、管理员 403、缺 / 错 Origin 403 | 同上（7–8） |
+| AT-WF-862 | POST 零副作用与脱敏 | 处置前后 task / run / issue / candidate / chapter / 版本与 audit / llm / context 完全不变；响应与错误体不含正文、原因、Provider、模型、租约 | 同上（9–10） |
+| AT-WF-863 | 严格 client parser | issue `id` 必须 UUID 且同 run 唯一；`disposition` 为 null 或 exact `{ decision, decidedAt }`；未知字段 / 非法 decision / 畸形时间戳整份拒绝 | `apps/web/test/continuity-review-view.test.ts`、`apps/web/test/continuity-review-disposition-client.test.ts` |
+| AT-WF-864 | `saveContinuityIssueDisposition` | 本地非法 UUID / decision 零请求；POST URL / body 恰好 `{ runId, decision }`、same-origin、no-store、signal；201 必须 `deduplicated=false`、200 必须 `true`；未知字段 / 畸形响应收敛 `INTERNAL_ERROR`；400 / 401 / 403 / 404 / 409 稳定；不写 storage / URL / 日志 | `apps/web/test/continuity-review-disposition-client.test.ts` |
+| AT-WF-865 | 页面只读边界 | 现有页面不加按钮、不调用新 client、不做乐观更新；E2E fixture 仅同步新增只读字段，原断言不放松 | `apps/web/e2e/continuity-review-flow.spec.ts` |
+
+灵敏度（执行后还原）：
+
+1. 临时把 GET 的 disposition `LEFT JOIN` 改为恒不命中 → AT-WF-856 失败
+   （已处置返回 `null`）；
+2. 临时删除 client 的 200/201 `deduplicated` 一致性检查 → AT-WF-864 失败
+   （201 + `deduplicated=true` 被当成成功）。
+
+明确不做：页面按钮 / 编辑器 / 历史处置列表；撤销 / 改判；修订候选生成；
+正文 / Story Bible / Entity / WorkSetting 写回；Coordinator / Runtime /
+ToolWorkflow / Worker 改动；自动重试 / 采纳 / 处置；新 migration；推送远端。

@@ -133,6 +133,8 @@ function continuityBody(stub: ContinuityStub): unknown {
               startedAt: '2026-11-23T01:00:01.000Z',
               finishedAt: run.status === 'running' ? null : '2026-11-23T01:00:30.000Z',
               issues: (run.issues ?? []).map((issue) => ({
+                id: randomUUID(),
+                disposition: null,
                 severity: issue.severity,
                 category: issue.category,
                 evidence: issue.evidence,

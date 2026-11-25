@@ -19,6 +19,10 @@ import { isUuid } from '@novel/works';
 
 import { NonRetryableTaskError } from '../errors.js';
 import type { NovelContinuityCategory, NovelContinuitySeverity } from './continuity-agent.js';
+import {
+  NOVEL_CONTINUITY_ISSUE_DISPOSITIONS,
+  type NovelContinuityIssueDispositionDecision,
+} from './continuity-issue-disposition-service.js';
 
 /** `continuity.review` 任务的公开状态（数据库 CHECK 同集合）。 */
 export const CONTINUITY_REVIEW_TASK_STATUSES = [
@@ -49,8 +53,18 @@ export interface NovelContinuityReviewTaskView {
   readonly errorCode: string | null;
 }
 
+/** 一条 Continuity 问题的作者处置（只读投影）。 */
+export interface NovelContinuityIssueDispositionView {
+  readonly decision: NovelContinuityIssueDispositionDecision;
+  /** PostgreSQL 生成的 UTC ISO 字符串；保持首次决定时间。 */
+  readonly decidedAt: string;
+}
+
 /** 一条 Continuity 问题的公开视图。 */
 export interface NovelContinuityReviewIssueView {
+  readonly id: string;
+  /** `null` 表示作者尚未处置；不引入额外的 `open` 字符串状态。 */
+  readonly disposition: NovelContinuityIssueDispositionView | null;
   readonly severity: NovelContinuitySeverity;
   readonly category: NovelContinuityCategory;
   readonly evidence: string;
@@ -160,6 +174,7 @@ interface RunRow {
 }
 
 interface IssueRow {
+  readonly id: string;
   readonly severity: string;
   readonly category: string;
   readonly evidence: string;
@@ -168,6 +183,8 @@ interface IssueRow {
   readonly relatedFactIds: readonly string[];
   readonly relatedNodeKeys: readonly string[];
   readonly relatedChapterNos: readonly number[];
+  readonly dispositionDecision: string | null;
+  readonly dispositionDecidedAt: string | null;
 }
 
 /** 候选必须同时属于当前 Work + Chapter，且 Work 属于当前 author。 */
@@ -250,23 +267,33 @@ async function readLatestRun(
   return rows[0] ?? null;
 }
 
-/** 只有 succeeded 的 run 才有问题；按 ordinal 升序。 */
+/**
+ * 只有 succeeded 的 run 才有问题；按 ordinal 升序。
+ *
+ * 处置通过 `LEFT JOIN` 投影到同一条 issue 上：没有处置时为 null，
+ * 有处置时只带出 `decision` / `decided_at`。读取在同一个 RepeatableRead
+ * 事务内完成，保证 issues 与 disposition 来自同一快照。
+ */
 async function readIssues(
   tx: Tx,
   input: GetNovelChapterCandidateContinuityReviewInput,
   runId: string,
 ): Promise<readonly NovelContinuityReviewIssueView[]> {
   const rows = await tx.$queryRawUnsafe<IssueRow[]>(
-    `SELECT "severity", "category", "evidence", "explanation", "suggestion",
-            "related_fact_ids" AS "relatedFactIds",
-            "related_node_keys" AS "relatedNodeKeys",
-            "related_chapter_nos" AS "relatedChapterNos"
-       FROM "novel_continuity_review_issues"
-      WHERE "run_id" = $1::uuid
-        AND "candidate_id" = $2::uuid
-        AND "work_id" = $3::uuid
-        AND "chapter_id" = $4::uuid
-      ORDER BY "ordinal" ASC`,
+    `SELECT i."id",
+            i."severity", i."category", i."evidence", i."explanation", i."suggestion",
+            i."related_fact_ids" AS "relatedFactIds",
+            i."related_node_keys" AS "relatedNodeKeys",
+            i."related_chapter_nos" AS "relatedChapterNos",
+            d."decision" AS "dispositionDecision",
+            ${iso('d."decided_at"')} AS "dispositionDecidedAt"
+       FROM "novel_continuity_review_issues" i
+       LEFT JOIN "novel_continuity_issue_dispositions" d ON d."issue_id" = i."id"
+      WHERE i."run_id" = $1::uuid
+        AND i."candidate_id" = $2::uuid
+        AND i."work_id" = $3::uuid
+        AND i."chapter_id" = $4::uuid
+      ORDER BY i."ordinal" ASC`,
     runId,
     input.candidateId,
     input.workId,
@@ -311,8 +338,31 @@ function toStableErrorCode(value: string | null): string | null {
   return value !== null && STABLE_CONTINUITY_REVIEW_ERROR_CODES.has(value) ? value : null;
 }
 
+function toDisposition(row: IssueRow): NovelContinuityIssueDispositionView | null {
+  if (row.dispositionDecision === null) {
+    // 没有处置行；`decided_at` 也不该出现。
+    if (row.dispositionDecidedAt !== null) {
+      throw internalStateError('连续性问题处置缺少 decision');
+    }
+    return null;
+  }
+  const decision = row.dispositionDecision;
+  if (!(NOVEL_CONTINUITY_ISSUE_DISPOSITIONS as readonly string[]).includes(decision)) {
+    throw internalStateError('连续性问题处置决定不合法');
+  }
+  if (row.dispositionDecidedAt === null) {
+    throw internalStateError('连续性问题处置缺少决定时间');
+  }
+  return {
+    decision: decision as NovelContinuityIssueDispositionDecision,
+    decidedAt: row.dispositionDecidedAt,
+  };
+}
+
 function toIssueView(row: IssueRow): NovelContinuityReviewIssueView {
   return {
+    id: row.id,
+    disposition: toDisposition(row),
     severity: row.severity as NovelContinuitySeverity,
     category: row.category as NovelContinuityCategory,
     evidence: row.evidence,

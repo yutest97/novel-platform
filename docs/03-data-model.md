@@ -1544,6 +1544,20 @@ Candidate / run、run 非最新、issue 不属于 succeeded + passed=false run �
 畸形 UUID 为 `VALIDATION_FAILED`。失败零写入，不接 API / client / UI，不自动
 采纳 / 重试 / 写回。
 
+**C1-D-D-D-Q-B HTTP / client 口径（无表变化）**：
+
+- `GET .../continuity-review` 的 `run.issues` 每项新增 `id` 与
+  `disposition`：`null` 表示尚未处置，否则恰好 `{ decision, decidedAt }`；
+  原有字段与 `ordinal` 升序不变，`disposition` 通过 `LEFT JOIN`
+  `novel_continuity_issue_dispositions` 在同一 `RepeatableRead` 快照内投影，
+  无处置行时为 `null`；
+- 新增 `POST .../continuity-review/issues/:issueId/disposition`，请求体恰好
+  `{ runId, decision }`；首次 201、同 decision 200 `deduplicated=true`、
+  不同 decision 409、归属 / 旧 run 统一 404，只回显 Q-A 的 5 字段；
+- web client 的 issue parser 要求 `id` 唯一、`disposition` 严格 exact-key；
+  `saveContinuityIssueDisposition` 只发上述 POST 并严格校验 200/201 与
+  `deduplicated` 一致性；不写 URL / storage / 日志，不做页面按钮 / 写回。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

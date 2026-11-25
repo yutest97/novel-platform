@@ -268,6 +268,43 @@ async function seedRun(fixture: Fixture, seed: RunSeed = { status: 'succeeded' }
   return runId;
 }
 
+/** 直接写一条 issue 处置（测试专用；数据库仍会校验最新失败结论 run）。 */
+async function seedDisposition(
+  fixture: Fixture,
+  input: {
+    readonly issueId: string;
+    readonly runId: string;
+    readonly decision: 'handled' | 'ignored';
+    readonly authorId?: string;
+  },
+): Promise<string> {
+  const rows = await db.$queryRawUnsafe<Array<{ decidedAt: string }>>(
+    `INSERT INTO "novel_continuity_issue_dispositions"
+       ("issue_id", "run_id", "work_id", "chapter_id", "candidate_id",
+        "author_id", "decision", "decided_at")
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7,
+             clock_timestamp())
+     RETURNING to_char("decided_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "decidedAt"`,
+    input.issueId,
+    input.runId,
+    fixture.workId,
+    fixture.chapterId,
+    fixture.candidateId,
+    input.authorId ?? authorId,
+    input.decision,
+  );
+  return rows[0]?.decidedAt ?? '';
+}
+
+/** 读取某 run 的 issue id（按 ordinal 升序）。 */
+async function issueIdsOf(runId: string): Promise<readonly string[]> {
+  const rows = await db.$queryRawUnsafe<Array<{ id: string }>>(
+    'SELECT "id" FROM "novel_continuity_review_issues" WHERE "run_id" = $1::uuid ORDER BY "ordinal"',
+    runId,
+  );
+  return rows.map((row) => row.id);
+}
+
 async function createUser(role: 'author' | 'admin'): Promise<{ id: string; token: string }> {
   const user = await db.user.create({
     data: {
@@ -333,9 +370,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await tamperWithDisabledTriggers(
     db,
-    ['novel_continuity_review_issues', 'novel_continuity_review_runs'],
+    [
+      'novel_continuity_issue_dispositions',
+      'novel_continuity_review_issues',
+      'novel_continuity_review_runs',
+    ],
     async (tx) => {
       for (const workId of works) {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "novel_continuity_issue_dispositions" WHERE "work_id" = $1::uuid',
+          workId,
+        );
         await tx.$executeRawUnsafe(
           'DELETE FROM "novel_continuity_review_issues" WHERE "work_id" = $1::uuid',
           workId,
@@ -415,6 +460,11 @@ interface ContinuityBody {
       startedAt: string;
       finishedAt: string | null;
       issues: readonly {
+        id: string;
+        disposition: {
+          decision: 'handled' | 'ignored';
+          decidedAt: string;
+        } | null;
         severity: string;
         category: string;
         evidence: string;
@@ -967,5 +1017,150 @@ describe('脱敏、只读与旧请求隔离', () => {
     // 没有 chapter.review 任务时既有接口仍按自己的 404 语义返回
     expect(reviewResult.status).toBe(404);
     expect(errorCodeOf(reviewResult)).toBe('REVIEW_NOT_FOUND');
+  });
+});
+
+describe('问题 id 与处置投影（C1-D-D-D-Q-B）', () => {
+  const ISSUE_KEY_SET = [
+    'category',
+    'disposition',
+    'evidence',
+    'explanation',
+    'id',
+    'relatedChapterNos',
+    'relatedFactIds',
+    'relatedNodeKeys',
+    'severity',
+    'suggestion',
+  ];
+
+  it('17. 每条 issue 返回稳定 id，未处置时 disposition=null', async () => {
+    const fixture = await seedCandidate();
+    await seedTask(fixture, { status: 'succeeded', currentStep: 'execute_continuity_review' });
+    const runId = await seedRun(fixture, {
+      status: 'succeeded',
+      passed: false,
+      issues: [
+        {
+          severity: 'high',
+          category: 'timeline',
+          evidence: '第一条问题。',
+          explanation: '说明一。',
+          suggestion: '建议一。',
+        },
+        {
+          severity: 'low',
+          category: 'item',
+          evidence: '第二条问题。',
+          explanation: '说明二。',
+          suggestion: '建议二。',
+        },
+      ],
+    });
+    const dbIssueIds = await issueIdsOf(runId);
+
+    const result = await fetchContinuity(fixture);
+    const review = reviewOf(result);
+
+    expect(result.status).toBe(200);
+    expect(result.headers.get('cache-control')).toBe('no-store');
+    expect(review.run?.issues.map((issue) => issue.id)).toEqual(dbIssueIds);
+    expect(new Set(review.run?.issues.map((issue) => issue.id)).size).toBe(2);
+    for (const issue of review.run?.issues ?? []) {
+      expect(issue.disposition).toBeNull();
+      expect(Object.keys(issue).sort()).toEqual(ISSUE_KEY_SET);
+    }
+  });
+
+  it('18. 已处置的 issue 返回 decision / decidedAt，未处置保持 null 且一一对应', async () => {
+    const fixture = await seedCandidate();
+    await seedTask(fixture, { status: 'succeeded', currentStep: 'execute_continuity_review' });
+    const runId = await seedRun(fixture, {
+      status: 'succeeded',
+      passed: false,
+      issues: [
+        {
+          severity: 'high',
+          category: 'realm',
+          evidence: '第一条问题。',
+          explanation: '说明一。',
+          suggestion: '建议一。',
+        },
+        {
+          severity: 'medium',
+          category: 'power',
+          evidence: '第二条问题。',
+          explanation: '说明二。',
+          suggestion: '建议二。',
+        },
+      ],
+    });
+    const [firstId, secondId] = await issueIdsOf(runId);
+    const decidedAt = await seedDisposition(fixture, {
+      issueId: secondId as string,
+      runId,
+      decision: 'ignored',
+    });
+
+    const review = reviewOf(await fetchContinuity(fixture));
+
+    expect(review.run?.issues[0]).toMatchObject({ id: firstId, disposition: null });
+    expect(review.run?.issues[1]?.id).toBe(secondId);
+    expect(review.run?.issues[1]?.disposition).toEqual({
+      decision: 'ignored',
+      decidedAt,
+    });
+    expect(Object.keys(review.run?.issues[1]?.disposition ?? {}).sort()).toEqual([
+      'decidedAt',
+      'decision',
+    ]);
+  });
+
+  it('19. 只投影最新 run 的 issue 与处置，旧 run 的处置不串数据', async () => {
+    const fixture = await seedCandidate();
+    await seedTask(fixture, { status: 'succeeded', currentStep: 'execute_continuity_review' });
+
+    const oldRunId = await seedRun(fixture, {
+      status: 'succeeded',
+      passed: false,
+      ageSeconds: 3600,
+      issues: [
+        {
+          severity: 'high',
+          category: 'knowledge',
+          evidence: '旧 run 的问题。',
+          explanation: '旧说明。',
+          suggestion: '旧建议。',
+        },
+      ],
+    });
+    const [oldIssueId] = await issueIdsOf(oldRunId);
+    await seedDisposition(fixture, {
+      issueId: oldIssueId as string,
+      runId: oldRunId,
+      decision: 'handled',
+    });
+
+    const latestRunId = await seedRun(fixture, {
+      status: 'succeeded',
+      passed: false,
+      ageSeconds: 0,
+      issues: [
+        {
+          severity: 'low',
+          category: 'foreshadow',
+          evidence: '最新 run 的问题。',
+          explanation: '新说明。',
+          suggestion: '新建议。',
+        },
+      ],
+    });
+    const [latestIssueId] = await issueIdsOf(latestRunId);
+
+    const review = reviewOf(await fetchContinuity(fixture));
+
+    expect(review.run?.id).toBe(latestRunId);
+    expect(review.run?.issues).toHaveLength(1);
+    expect(review.run?.issues[0]).toMatchObject({ id: latestIssueId, disposition: null });
   });
 });

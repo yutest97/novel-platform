@@ -73,6 +73,8 @@ const RUN_KEYS = [
 ] as const;
 
 const ISSUE_KEYS = [
+  'id',
+  'disposition',
   'severity',
   'category',
   'evidence',
@@ -83,10 +85,25 @@ const ISSUE_KEYS = [
   'relatedChapterNos',
 ] as const;
 
+const DISPOSITION_KEYS = ['decision', 'decidedAt'] as const;
+
+const DISPOSITION_DECISIONS: readonly ContinuityIssueDispositionDecision[] = ['handled', 'ignored'];
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 作者对一条 Continuity 问题的处置决定（与后端 CHECK 一致）。 */
+export type ContinuityIssueDispositionDecision = 'handled' | 'ignored';
+
+/** 作者处置投影：`null` 表示尚未处置。 */
+export interface ContinuityIssueDisposition {
+  readonly decision: ContinuityIssueDispositionDecision;
+  readonly decidedAt: string;
+}
 
 /** 一条 Continuity 问题（只含契约字段）。 */
 export interface ContinuityReviewIssueView {
+  readonly id: string;
+  readonly disposition: ContinuityIssueDisposition | null;
   readonly severity: ContinuityReviewSeverity;
   readonly category: ContinuityReviewCategory;
   readonly evidence: string;
@@ -294,6 +311,26 @@ function toCategory(value: unknown): ContinuityReviewCategory {
   return fail();
 }
 
+function toDispositionDecision(value: unknown): ContinuityIssueDispositionDecision {
+  for (const decision of DISPOSITION_DECISIONS) {
+    if (decision === value) {
+      return decision;
+    }
+  }
+  return fail();
+}
+
+function parseDisposition(value: unknown): ContinuityIssueDisposition | null {
+  if (value === null) {
+    return null;
+  }
+  const raw = exactRecord(value, DISPOSITION_KEYS);
+  return {
+    decision: toDispositionDecision(raw['decision']),
+    decidedAt: requireTimestamp(raw, 'decidedAt'),
+  };
+}
+
 function requireStringArray(source: Record<string, unknown>, key: string): string[] {
   const value = source[key];
   if (!Array.isArray(value)) {
@@ -333,9 +370,18 @@ function parseIssues(value: unknown): ContinuityReviewIssueView[] {
   if (!Array.isArray(value)) {
     fail();
   }
+  const seen = new Set<string>();
   return value.map((item) => {
     const raw = exactRecord(item, ISSUE_KEYS);
+    const id = requireUuid(raw, 'id');
+    // 同一 run 内 issue id 必须唯一，避免处置目标歧义。
+    if (seen.has(id)) {
+      fail();
+    }
+    seen.add(id);
     return {
+      id,
+      disposition: parseDisposition(raw['disposition']),
       severity: toSeverity(raw['severity']),
       category: toCategory(raw['category']),
       evidence: requireString(raw, 'evidence'),

@@ -47,6 +47,8 @@ const FINISHED_AT = '2026-11-22T01:00:30.000Z';
 
 function issue(overrides: Partial<ContinuityReviewIssueView> = {}): ContinuityReviewIssueView {
   return {
+    id: '77777777-7777-4777-8777-777777777777',
+    disposition: null,
     severity: 'high',
     category: 'realm',
     evidence: '他已是筑基期。',

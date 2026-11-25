@@ -25,6 +25,7 @@ import {
 import {
   ContinuityReviewPayloadError,
   parseContinuityReview,
+  type ContinuityIssueDispositionDecision,
   type ContinuityReviewView,
 } from './continuity-review-view';
 
@@ -46,6 +47,8 @@ export type {
   ReviewTaskStep,
 } from './chapter-review-view';
 export type {
+  ContinuityIssueDisposition,
+  ContinuityIssueDispositionDecision,
   ContinuityReviewCategory,
   ContinuityReviewIssueView,
   ContinuityReviewRunStatus,
@@ -113,6 +116,9 @@ export type ApiErrorCode =
   | 'REVIEW_NOT_FOUND'
   // Continuity review 只读（C1-D-D-D-J）：没有任务 / 不属于该候选
   | 'CONTINUITY_REVIEW_NOT_FOUND'
+  // Continuity 问题处置（C1-D-D-D-Q-B）：问题不存在 / 已做出不同处置
+  | 'CONTINUITY_ISSUE_NOT_FOUND'
+  | 'CONTINUITY_ISSUE_DISPOSITION_CONFLICT'
   // 章节摘要（A2-D-D）：该版本还没有成功落盘的摘要
   | 'SUMMARY_NOT_FOUND'
   // Coordinator 问答（C1-A）：不存在 / 版本冲突 / 回答冲突 / 状态不允许
@@ -188,6 +194,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   CONTINUITY_FACT_ALREADY_DECIDED: '该事实候选已做出不同决定，不能改判',
   REVIEW_NOT_FOUND: '该候选还没有审阅结果',
   CONTINUITY_REVIEW_NOT_FOUND: '该候选还没有连续性审阅结果',
+  CONTINUITY_ISSUE_NOT_FOUND: '连续性问题不存在',
+  CONTINUITY_ISSUE_DISPOSITION_CONFLICT: '该连续性问题已做出不同处置，不能改判',
   SUMMARY_NOT_FOUND: '该版本还没有摘要',
   NOVEL_RUN_NOT_FOUND: '小说创作问答不存在',
   NOVEL_RUN_VERSION_CONFLICT: '问答版本已更新，请刷新后重试',
@@ -5185,6 +5193,182 @@ export async function requestContinuityReview(
     throw new ApiError('INTERNAL_ERROR', status);
   }
   if (status === 200 && parsed.created !== false) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  return parsed;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Continuity 问题处置（C1-D-D-D-Q-B）                                           */
+/* -------------------------------------------------------------------------- */
+
+/** 作者对一条 Continuity 问题的处置结果（恰好 5 字段）。 */
+export interface ContinuityIssueDispositionResult {
+  readonly issueId: string;
+  readonly runId: string;
+  readonly decision: ContinuityIssueDispositionDecision;
+  readonly decidedAt: string;
+  /** `true` 表示同决定幂等重试，没有新增行。 */
+  readonly deduplicated: boolean;
+}
+
+/** 成功响应字段白名单（顺序与契约一致）。 */
+const CONTINUITY_ISSUE_DISPOSITION_KEYS = [
+  'issueId',
+  'runId',
+  'decision',
+  'decidedAt',
+  'deduplicated',
+] as const;
+
+const CONTINUITY_ISSUE_DISPOSITION_DECISIONS: readonly ContinuityIssueDispositionDecision[] = [
+  'handled',
+  'ignored',
+];
+
+class ContinuityIssueDispositionPayloadError extends Error {
+  constructor() {
+    super('Continuity 问题处置响应不合法');
+    this.name = 'ContinuityIssueDispositionPayloadError';
+  }
+}
+
+function continuityIssueDispositionFail(): never {
+  throw new ContinuityIssueDispositionPayloadError();
+}
+
+function continuityIssueDispositionObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    continuityIssueDispositionFail();
+  }
+  if (Object.getOwnPropertySymbols(value).length > 0) {
+    continuityIssueDispositionFail();
+  }
+  const raw = value as Record<string, unknown>;
+  const names = Object.getOwnPropertyNames(raw);
+  if (names.length !== CONTINUITY_ISSUE_DISPOSITION_KEYS.length) {
+    continuityIssueDispositionFail();
+  }
+  for (const name of names) {
+    if (!(CONTINUITY_ISSUE_DISPOSITION_KEYS as readonly string[]).includes(name)) {
+      continuityIssueDispositionFail();
+    }
+  }
+  return raw;
+}
+
+function continuityIssueDispositionUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    continuityIssueDispositionFail();
+  }
+  return value;
+}
+
+function continuityIssueDispositionDecision(value: unknown): ContinuityIssueDispositionDecision {
+  for (const decision of CONTINUITY_ISSUE_DISPOSITION_DECISIONS) {
+    if (decision === value) {
+      return decision;
+    }
+  }
+  return continuityIssueDispositionFail();
+}
+
+function continuityIssueDispositionTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value === '' || Number.isNaN(Date.parse(value))) {
+    continuityIssueDispositionFail();
+  }
+  return value;
+}
+
+/**
+ * 严格解析处置成功响应（C1-D-D-D-Q-B）。
+ *
+ * - 只接受恰好 `issueId` / `runId` / `decision` / `decidedAt` / `deduplicated`；
+ * - 未知 / 缺失 / Symbol 键 / 数组 / null 一律拒绝；
+ * - `issueId` / `runId` 必须是 UUID，`decision` 命中白名单，`decidedAt` 可解析，
+ *   `deduplicated` 必须是 boolean。
+ */
+export function parseContinuityIssueDispositionResult(
+  value: unknown,
+): ContinuityIssueDispositionResult {
+  const raw = continuityIssueDispositionObject(value);
+  const deduplicated = raw['deduplicated'];
+  if (typeof deduplicated !== 'boolean') {
+    continuityIssueDispositionFail();
+  }
+  return {
+    issueId: continuityIssueDispositionUuid(raw['issueId']),
+    runId: continuityIssueDispositionUuid(raw['runId']),
+    decision: continuityIssueDispositionDecision(raw['decision']),
+    decidedAt: continuityIssueDispositionTimestamp(raw['decidedAt']),
+    deduplicated,
+  };
+}
+
+/**
+ * 作者处置一条 Continuity 问题（C1-D-D-D-Q-B）。
+ *
+ * - 五个 id 与 decision 先在本地严格校验，任一非法直接 400
+ *   `VALIDATION_FAILED` 且不发请求；
+ * - 只发同源 POST，body 恰好 `{ runId, decision }`；author 只来自会话；
+ * - 只接受 200 / 201：201 必须 `deduplicated=false`，200 必须
+ *   `deduplicated=true`，否则 `INTERNAL_ERROR`；
+ * - 401 / 403 / 404 / 409 等稳定错误码由 `apiRequest` 原样上抛；
+ * - 畸形成功响应收敛 `INTERNAL_ERROR`，不回显服务端正文；
+ * - 不写 localStorage / sessionStorage / URL / 日志。
+ */
+export async function saveContinuityIssueDisposition(input: {
+  readonly workId: string;
+  readonly chapterId: string;
+  readonly candidateId: string;
+  readonly issueId: string;
+  readonly runId: string;
+  readonly decision: ContinuityIssueDispositionDecision;
+  readonly signal?: AbortSignal;
+}): Promise<ContinuityIssueDispositionResult> {
+  for (const id of [input.workId, input.chapterId, input.candidateId, input.issueId, input.runId]) {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+      throw new ApiError('VALIDATION_FAILED', 400);
+    }
+  }
+  if (
+    typeof input.decision !== 'string' ||
+    !(CONTINUITY_ISSUE_DISPOSITION_DECISIONS as readonly string[]).includes(input.decision)
+  ) {
+    throw new ApiError('VALIDATION_FAILED', 400);
+  }
+
+  const { status, body } = await apiRequest(
+    `/api/works/${encodeURIComponent(input.workId)}/chapters/${encodeURIComponent(
+      input.chapterId,
+    )}/candidates/${encodeURIComponent(input.candidateId)}/continuity-review/issues/${encodeURIComponent(
+      input.issueId,
+    )}/disposition`,
+    {
+      method: 'POST',
+      body: { runId: input.runId, decision: input.decision },
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    },
+  );
+
+  if (status !== 200 && status !== 201) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+
+  let parsed: ContinuityIssueDispositionResult;
+  try {
+    parsed = parseContinuityIssueDispositionResult(body);
+  } catch (error) {
+    if (error instanceof ContinuityIssueDispositionPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+
+  if (status === 201 && parsed.deduplicated !== false) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  if (status === 200 && parsed.deduplicated !== true) {
     throw new ApiError('INTERNAL_ERROR', status);
   }
   return parsed;
