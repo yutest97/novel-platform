@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-Q-B",
   "card": "docs/tasks/C1-D-D-D-Q-B-continuity-issue-disposition-api-client.md",
-  "status": "ready_for_trae",
+  "status": "trae_working",
   "baseCommit": "d5a7c7c",
   "traeCommit": null,
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-25T20:40:18+08:00",
+  "updatedAt": "2026-11-25T20:40:44+08:00",
   "nextCard": null
 }
