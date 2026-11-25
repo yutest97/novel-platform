@@ -1,7 +1,7 @@
 {
   "taskId": "C1-D-D-D-P",
   "card": "docs/tasks/C1-D-D-D-P-continuity-review-real-worker-e2e.md",
-  "status": "ready_for_trae",
+  "status": "trae_working",
   "baseCommit": "b60614c",
   "traeCommit": null,
   "reviewCommit": null,
