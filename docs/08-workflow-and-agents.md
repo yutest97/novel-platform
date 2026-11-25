@@ -6982,10 +6982,11 @@ scene / foreshadowing / question`。
   typecheck / build / whitespace；M 原 10 条保留，新增显式入队 12 条；
   两项灵敏度命中并恢复。按用户要求 O 后暂停，问题处置 / 采纳 / 写回 /
   自动入队与后续高级能力均未开始。
-- **C1-D-D-D-P 真实 Worker 全链浏览器 E2E（REV-01 返工完成、待本地复审）**：
-  只新增 `apps/web/e2e/continuity-review-real-flow.spec.ts`，不修改任何
-  生产 route / client / enqueue 契约、DB / migration 或 continuity Agent /
-  Schema / Workflow 业务语义。
+- **C1-D-D-D-P 真实 Worker 全链浏览器 E2E（本地复审通过）**：
+  新增 `apps/web/e2e/continuity-review-real-flow.spec.ts`，并最小修改
+  failed task / failed run 的只读面板重读入口；不修改生产 route / client /
+  enqueue 契约、DB / migration 或 continuity Agent / Schema / Workflow
+  业务语义。
   - 接线真实度：作者会话创建 Work（`POST /api/works`）→ 绑定夹具写入正式
     completed planning run、binding 与 Story Bible v1 → UI 创建 Chapter →
     真实 `chapter.draft` Worker（`CHAPTER_MOCK_MODE=mock-c1-chapters`）生成
@@ -7020,3 +7021,7 @@ scene / foreshadowing / question`。
     `attempt_count=2`；两项恢复后 3/3 全绿。
   - 明确不做：不自动入队；不做问题处置 / 任务重试 / 采纳 / 写回；不新增
     测试开关。
+  - 本地复审：Codex 独立确认真实 POST / Worker / run / issue 与失败隔离，
+    源码无 Continuity `page.route` 伪造；实跑目标 E2E **3/3**、全仓
+    **2643**、完整九段 E2E **286**（九段 exit 0）与静态 / build 全绿。
+    问题处置的处置方式仍未确定，交用户做产品决策。
