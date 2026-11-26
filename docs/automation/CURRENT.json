@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-R-D",
   "card": "docs/tasks/C1-D-D-D-R-D-continuity-revision-candidate-ui-e2e.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "96a6217",
   "traeCommit": "b892459",
   "reviewCommit": null,
   "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-26T20:50:00+08:00",
+  "updatedAt": "2026-11-26T20:48:00+08:00",
   "nextCard": null
 }

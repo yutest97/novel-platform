@@ -7314,7 +7314,7 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   写 chapter candidates / versions / 正式正文；Story Bible / Entity /
   WorkSetting 写回；推送远端。
 
-### C1-D-D-D-R-D Continuity 修订候选 UI（章节工作台）
+### C1-D-D-D-R-D Continuity 修订候选 UI（章节工作台，本地复审通过）
 
 页面只消费 R-C 的 GET / POST，不新增 API、不改 DTO parser、不写任何表：
 
@@ -7348,3 +7348,7 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   且无在途请求的 issue，`loading / missing / present` 一律跳过。由于两个
   事件可能同 tick 触发，读取状态用 ref 同步镜像（先写 `loading` 再 setState），
   配合既有 abort 集合保证每次恢复最多 1 次 GET；hidden 期间不轮询。
+- Codex 独立复审：原 hidden→visible 缺口由临时浏览器复现确认；REV-01 后
+  目标 E2E **11/11**、全仓 **2776**、完整九段 E2E **307**、空库
+  **27 / 37 / 44 / 131**、lint / typecheck / build / whitespace 通过。
+  受控改动文件 Prettier 通过；仓库级 format 仅命中未跟踪 `.tmp` 临时脚本。

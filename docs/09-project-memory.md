@@ -197,7 +197,7 @@
   WorkSetting；无 migration；Codex 独立复跑 route 12/12 + client 16/16、
   全仓 2759、九段 E2E 296、空库 27 / 37 / 44 / 131、静态 / build /
   whitespace，两项灵敏度独立命中）
-- C1-D-D-D-R-D Continuity 修订候选 UI 实现完成、待本地复审：章节工作台只在
+- C1-D-D-D-R-D Continuity 修订候选 UI 经 REV-01 本地复审通过：章节工作台只在
   continuity run `succeeded + passed=false`、issue 未处置、且该 issue 候选 GET
   明确 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` 时显示「生成修订候选」；已有候选
   只读展示 changeSummary / addressedIssueEvidence / content / wordCount /
@@ -212,7 +212,10 @@
   Worker / Coordinator / Runtime / ToolWorkflow；无 migration；REV-01 修复
   终态 run 在页面隐藏期间 ready 时永不补读：run succeeded 注册
   `visibilitychange` + `window focus`，恢复可见仅补读 idle / error 且无在途的
-  issue，hidden 不发请求、不轮询，同 tick 双事件最多 1 次 GET
+  issue，hidden 不发请求、不轮询，同 tick 双事件最多 1 次 GET；Codex 独立
+  复跑目标 E2E 11/11、全仓 2776、九段 E2E 307、空库 27 / 37 / 44 / 131、
+  lint / typecheck / build / whitespace，受控文件 Prettier 通过。按用户要求
+  R-D 复审后停止，不创建下一卡
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
