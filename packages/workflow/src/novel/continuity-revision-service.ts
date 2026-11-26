@@ -14,7 +14,7 @@
  */
 
 import { AuthError } from '@novel/auth';
-import type { PrismaClient } from '@novel/db';
+import type { Prisma, PrismaClient } from '@novel/db';
 import { normalizeUuid } from '@novel/works';
 
 import { AgentRunner } from '../agent.js';
@@ -84,6 +84,7 @@ export interface NovelContinuityRevisionDraft {
 
 /** 同一 RepeatableRead 快照内装配出的修订输入（包内流转，不对外暴露正文全文）。 */
 export interface PreparedNovelContinuityRevisionDraft {
+  readonly authorId: string;
   readonly workId: string;
   readonly chapterId: string;
   readonly sourceCandidateId: string;
@@ -179,78 +180,91 @@ export async function prepareNovelContinuityRevisionDraft(
   db: PrismaClient,
   input: PrepareNovelContinuityRevisionDraftInput,
 ): Promise<PreparedNovelContinuityRevisionDraft> {
+  return db.$transaction((tx) => prepareNovelContinuityRevisionDraftInTransaction(tx, input), {
+    isolationLevel: 'RepeatableRead',
+  });
+}
+
+/**
+ * 在调用方已开启的事务内装配修订输入。
+ *
+ * C1-D-D-D-R-B 的写锁重验复用它，保证“生成前 preview”与“写入前重验”走同一套
+ * 只读门禁与 Story Memory 投影，而不是复制一份容易漂移的校验。
+ */
+export async function prepareNovelContinuityRevisionDraftInTransaction(
+  tx: Prisma.TransactionClient,
+  input: PrepareNovelContinuityRevisionDraftInput,
+): Promise<PreparedNovelContinuityRevisionDraft> {
   const normalized = normalizeInput(input);
 
-  return db.$transaction(
-    async (tx) => {
-      const work = await tx.work.findFirst({
-        where: { id: normalized.workId, authorId: normalized.authorId },
-        select: { id: true },
-      });
-      if (work === null) {
-        throw issueNotFound();
-      }
+  const work = await tx.work.findFirst({
+    where: { id: normalized.workId, authorId: normalized.authorId },
+    select: { id: true },
+  });
+  if (work === null) {
+    throw issueNotFound();
+  }
 
-      const chapter = await tx.chapter.findFirst({
-        where: { id: normalized.chapterId, workId: normalized.workId },
-        select: { id: true, chapterNo: true, title: true, status: true },
-      });
-      if (chapter === null || !isChapterOpenForGeneration(chapter.status)) {
-        throw issueNotFound();
-      }
+  const chapter = await tx.chapter.findFirst({
+    where: { id: normalized.chapterId, workId: normalized.workId },
+    select: { id: true, chapterNo: true, title: true, status: true },
+  });
+  if (chapter === null || !isChapterOpenForGeneration(chapter.status)) {
+    throw issueNotFound();
+  }
 
-      const candidate = await tx.chapterCandidate.findFirst({
-        where: {
-          id: normalized.sourceCandidateId,
-          workId: normalized.workId,
-          chapterId: normalized.chapterId,
-          status: 'candidate',
-        },
-        select: {
-          id: true,
-          content: true,
-          contractId: true,
-          generationTaskId: true,
-        },
-      });
-      if (candidate === null) {
-        throw issueNotFound();
-      }
+  const candidate = await tx.chapterCandidate.findFirst({
+    where: {
+      id: normalized.sourceCandidateId,
+      workId: normalized.workId,
+      chapterId: normalized.chapterId,
+      status: 'candidate',
+    },
+    select: {
+      id: true,
+      content: true,
+      contractId: true,
+      generationTaskId: true,
+    },
+  });
+  if (candidate === null) {
+    throw issueNotFound();
+  }
 
-      const contractRow = await tx.chapterContract.findFirst({
-        where: {
-          id: candidate.contractId,
-          workId: normalized.workId,
-          chapterId: normalized.chapterId,
-          generationTaskId: candidate.generationTaskId,
-        },
-        select: {
-          goal: true,
-          mustInclude: true,
-          mustNotInclude: true,
-          sceneBeats: true,
-          targetWords: true,
-        },
-      });
-      if (contractRow === null) {
-        throw issueNotFound();
-      }
-      const beats =
-        typeof contractRow.sceneBeats === 'object' && contractRow.sceneBeats !== null
-          ? (contractRow.sceneBeats as Record<string, unknown>)
-          : {};
-      const contract: NovelContinuityRevisionContract = {
-        goal: contractRow.goal,
-        mustInclude: asStringArray(contractRow.mustInclude),
-        mustNotInclude: asStringArray(contractRow.mustNotInclude),
-        characters: asStringArray(beats['characters']),
-        scenes: asScenes(beats['scenes']),
-        targetWords: contractRow.targetWords,
-      };
+  const contractRow = await tx.chapterContract.findFirst({
+    where: {
+      id: candidate.contractId,
+      workId: normalized.workId,
+      chapterId: normalized.chapterId,
+      generationTaskId: candidate.generationTaskId,
+    },
+    select: {
+      goal: true,
+      mustInclude: true,
+      mustNotInclude: true,
+      sceneBeats: true,
+      targetWords: true,
+    },
+  });
+  if (contractRow === null) {
+    throw issueNotFound();
+  }
+  const beats =
+    typeof contractRow.sceneBeats === 'object' && contractRow.sceneBeats !== null
+      ? (contractRow.sceneBeats as Record<string, unknown>)
+      : {};
+  const contract: NovelContinuityRevisionContract = {
+    goal: contractRow.goal,
+    mustInclude: asStringArray(contractRow.mustInclude),
+    mustNotInclude: asStringArray(contractRow.mustNotInclude),
+    characters: asStringArray(beats['characters']),
+    scenes: asScenes(beats['scenes']),
+    targetWords: contractRow.targetWords,
+  };
 
-      // 最新一次 run 必须成功且有问题；`runId` 必须命中这条最新 run。
-      const runRows = await tx.$queryRawUnsafe<RunRow[]>(
-        `SELECT r."id"
+  // 最新一次 run 必须成功且有问题；`runId` 必须命中这条最新 run。
+  const runRows = await tx.$queryRawUnsafe<RunRow[]>(
+    `SELECT r."id"
            FROM "novel_continuity_review_runs" r
           WHERE r."id" = $1::uuid
             AND r."candidate_id" = $2::uuid
@@ -264,17 +278,17 @@ export async function prepareNovelContinuityRevisionDraft(
                WHERE newer."candidate_id" = r."candidate_id"
                  AND (newer."created_at", newer."id") > (r."created_at", r."id")
             )`,
-        normalized.runId,
-        normalized.sourceCandidateId,
-        normalized.chapterId,
-        normalized.workId,
-      );
-      if (runRows.length === 0) {
-        throw issueNotFound();
-      }
+    normalized.runId,
+    normalized.sourceCandidateId,
+    normalized.chapterId,
+    normalized.workId,
+  );
+  if (runRows.length === 0) {
+    throw issueNotFound();
+  }
 
-      const issueRows = await tx.$queryRawUnsafe<IssueRow[]>(
-        `SELECT i."severity", i."category", i."evidence", i."explanation", i."suggestion",
+  const issueRows = await tx.$queryRawUnsafe<IssueRow[]>(
+    `SELECT i."severity", i."category", i."evidence", i."explanation", i."suggestion",
                 i."related_fact_ids" AS "relatedFactIds",
                 i."related_node_keys" AS "relatedNodeKeys",
                 i."related_chapter_nos" AS "relatedChapterNos"
@@ -284,79 +298,77 @@ export async function prepareNovelContinuityRevisionDraft(
             AND i."candidate_id" = $3::uuid
             AND i."chapter_id" = $4::uuid
             AND i."work_id" = $5::uuid`,
-        normalized.issueId,
-        normalized.runId,
-        normalized.sourceCandidateId,
-        normalized.chapterId,
-        normalized.workId,
-      );
-      const issueRow = issueRows[0];
-      if (issueRow === undefined) {
-        throw issueNotFound();
-      }
+    normalized.issueId,
+    normalized.runId,
+    normalized.sourceCandidateId,
+    normalized.chapterId,
+    normalized.workId,
+  );
+  const issueRow = issueRows[0];
+  if (issueRow === undefined) {
+    throw issueNotFound();
+  }
 
-      // 只有「未处置」的 issue 才能生成修订草稿；已 handled / ignored 稳定 409。
-      const dispositionRows = await tx.$queryRawUnsafe<Array<{ issueId: string }>>(
-        `SELECT "issue_id" AS "issueId"
+  // 只有「未处置」的 issue 才能生成修订草稿；已 handled / ignored 稳定 409。
+  const dispositionRows = await tx.$queryRawUnsafe<Array<{ issueId: string }>>(
+    `SELECT "issue_id" AS "issueId"
            FROM "novel_continuity_issue_dispositions"
           WHERE "issue_id" = $1::uuid`,
-        normalized.issueId,
-      );
-      if (dispositionRows.length > 0) {
-        throw issueNotOpen();
-      }
-
-      // 同一事务内复用 Story Memory 快照，禁止另开事务读记忆。
-      const snapshot = await buildStoryMemorySnapshotInTransaction(tx, {
-        authorId: normalized.authorId,
-        workId: normalized.workId,
-        maxChapters: normalized.maxChapters,
-      });
-
-      // issue 引用必须仍命中本次快照，否则说明问题已经与当前记忆脱节。
-      const factIds = new Set(snapshot.acceptedFacts.map((fact) => fact.candidateId));
-      const nodeKeys = new Set(snapshot.storyBibleNodes.map((node) => node.nodeKey));
-      const chapterNos = new Set(snapshot.finalizedChapters.map((item) => item.chapterNo));
-      if (
-        issueRow.relatedFactIds.some((factId) => !factIds.has(factId)) ||
-        issueRow.relatedNodeKeys.some((nodeKey) => !nodeKeys.has(nodeKey)) ||
-        issueRow.relatedChapterNos.some((chapterNo) => !chapterNos.has(chapterNo))
-      ) {
-        throw issueNotFound();
-      }
-
-      const revisionInput: NovelContinuityRevisionInput = {
-        chapter: { chapterNo: chapter.chapterNo, title: chapter.title },
-        draft: candidate.content,
-        issue: toIssue(issueRow),
-        contract,
-        storyMemory: {
-          storyBibleVersionNo: snapshot.storyBibleVersionNo,
-          storyBibleNodes: snapshot.storyBibleNodes,
-          finalizedChapters: snapshot.finalizedChapters,
-          acceptedFacts: snapshot.acceptedFacts,
-          truncated: snapshot.truncated,
-        },
-      };
-
-      return {
-        workId: normalized.workId,
-        chapterId: normalized.chapterId,
-        sourceCandidateId: normalized.sourceCandidateId,
-        sourceRunId: normalized.runId,
-        sourceIssueId: normalized.issueId,
-        chapterNo: chapter.chapterNo,
-        sourceWordCount: countWords(candidate.content),
-        storyBibleId: snapshot.storyBibleId,
-        storyBibleVersionNo: snapshot.storyBibleVersionNo,
-        sourceRevisions: snapshot.sourceRevisions,
-        memoryTruncated: snapshot.truncated,
-        snapshot,
-        revisionInput,
-      };
-    },
-    { isolationLevel: 'RepeatableRead' },
+    normalized.issueId,
   );
+  if (dispositionRows.length > 0) {
+    throw issueNotOpen();
+  }
+
+  // 同一事务内复用 Story Memory 快照，禁止另开事务读记忆。
+  const snapshot = await buildStoryMemorySnapshotInTransaction(tx, {
+    authorId: normalized.authorId,
+    workId: normalized.workId,
+    maxChapters: normalized.maxChapters,
+  });
+
+  // issue 引用必须仍命中本次快照，否则说明问题已经与当前记忆脱节。
+  const factIds = new Set(snapshot.acceptedFacts.map((fact) => fact.candidateId));
+  const nodeKeys = new Set(snapshot.storyBibleNodes.map((node) => node.nodeKey));
+  const chapterNos = new Set(snapshot.finalizedChapters.map((item) => item.chapterNo));
+  if (
+    issueRow.relatedFactIds.some((factId) => !factIds.has(factId)) ||
+    issueRow.relatedNodeKeys.some((nodeKey) => !nodeKeys.has(nodeKey)) ||
+    issueRow.relatedChapterNos.some((chapterNo) => !chapterNos.has(chapterNo))
+  ) {
+    throw issueNotFound();
+  }
+
+  const revisionInput: NovelContinuityRevisionInput = {
+    chapter: { chapterNo: chapter.chapterNo, title: chapter.title },
+    draft: candidate.content,
+    issue: toIssue(issueRow),
+    contract,
+    storyMemory: {
+      storyBibleVersionNo: snapshot.storyBibleVersionNo,
+      storyBibleNodes: snapshot.storyBibleNodes,
+      finalizedChapters: snapshot.finalizedChapters,
+      acceptedFacts: snapshot.acceptedFacts,
+      truncated: snapshot.truncated,
+    },
+  };
+
+  return {
+    authorId: normalized.authorId,
+    workId: normalized.workId,
+    chapterId: normalized.chapterId,
+    sourceCandidateId: normalized.sourceCandidateId,
+    sourceRunId: normalized.runId,
+    sourceIssueId: normalized.issueId,
+    chapterNo: chapter.chapterNo,
+    sourceWordCount: countWords(candidate.content),
+    storyBibleId: snapshot.storyBibleId,
+    storyBibleVersionNo: snapshot.storyBibleVersionNo,
+    sourceRevisions: snapshot.sourceRevisions,
+    memoryTruncated: snapshot.truncated,
+    snapshot,
+    revisionInput,
+  };
 }
 
 /**

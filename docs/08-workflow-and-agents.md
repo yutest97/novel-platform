@@ -7187,3 +7187,46 @@ scene / foreshadowing / question`。
   **26 / 36 / 42 / 122**。灵敏度（均恢复）：移除 disposition 门禁 → 409
   用例失败；移除 evidence 逐字校验 → 精确匹配用例失败。
 - 下一步：单独持久化 / commit 卡（新候选或正式版本），仍必须作者确认。
+
+### C1-D-D-D-R-B Continuity 修订候选持久化（本地复审通过）
+
+把 R-A 的**内存 preview** 持久化为独立 append-only 修订候选
+`novel_continuity_revision_candidates`；不写 `chapter_candidates` /
+`chapter_versions`、正式正文、Story Bible / Entity / WorkSetting，不建 task，
+不写 `task_contexts` / `audit_logs` / `llm_call_logs`，不接 API / client / UI /
+Worker / Coordinator / Runtime / ToolWorkflow。
+
+- 服务：`createNovelContinuityRevisionCandidate(db, input)`，新增唯一错误码
+  `CONTINUITY_REVISION_SOURCE_CHANGED`（409）。
+- 固定顺序：
+  1. R-A 只读 `prepare`（同一套门禁 + Story Memory 投影）；
+  2. 计算 `source_snapshot_digest`（放行字段：source candidate id + 正文、
+     source run / issue 全部字段、冻结合同全部字段、Story Bible id / version、
+     七类 `sourceRevisions`、与 Agent 完全相同的安全 Story Memory 投影）；
+  3. 查 `(source_issue_id, source_snapshot_digest)` 既有候选：命中直接返回
+     `deduplicated=true`，Provider **0 次**；
+  4. 事务外调用修订 Agent，Provider **恰 1 次**；
+  5. 重新进入 `runWorkWrite` 的 Work 锁事务：**重跑 R-A 全部门禁**、重算
+     digest 并与 preview 比较、再校验输出（正文 / 字数 / evidence / summary），
+     最后 INSERT。
+- 写锁重验失败（candidate / run / issue / disposition / Story Memory /
+  Story Bible version / 七类 ref 与 preview 不一致）统一 409
+  `CONTINUITY_REVISION_SOURCE_CHANGED`，不覆盖、不重试、零写入。
+- 幂等与并发：`UNIQUE(source_issue_id, source_snapshot_digest)` +
+  `ON CONFLICT DO NOTHING` + 读回既有行；同快照串行重试 Provider 0 次，
+  并发最终只落 1 行。
+- 数据库兜底（直接 INSERT 绕过服务也拒绝）：状态只允许 `candidate`；章节仍
+  可生成；source candidate 仍是 `candidate`；source run 是候选最近一次且
+  `succeeded + passed=false`；issue 属于该 run 且无 disposition；Story Bible
+  是 Work 当前版本；正文 / 字数 / evidence / summary / 两个 digest / 七类
+  refs 形状自洽。UPDATE / DELETE 一律被 append-only 触发器拒绝。
+- DTO 只含 `candidateId / workId / chapterId / sourceCandidateId / sourceRunId
+  / sourceIssueId / sourceSnapshotDigest / contentDigest / content / wordCount
+  / addressedIssueEvidence / changeSummary / storyBibleId
+  / storyBibleVersionNo / sourceRevisions / status / provider / model
+  / createdAt / deduplicated`；不含 prompt / raw response / Key / Cookie /
+  租约 / 原始 snapshot。
+- 测试：真实 PostgreSQL **14** 条；workflow 1343 → **1357**、全仓 **2730**、
+  九段 E2E **296**、空库 **27 / 37 / 44 / 131**。灵敏度（均恢复）：移除写锁
+  digest 重验 → 来源变化用例失败；移除幂等早退 → 重试 Provider 由 0 变 1。
+- 下一步：作者可见的修订候选选择 / 采纳或正式版本 commit 卡，仍必须作者确认。

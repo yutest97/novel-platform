@@ -160,6 +160,18 @@
   空库 **26 / 36 / 42 / 122**；零业务表写入、不建 task、不写
   `llm_call_logs` / audit / `task_contexts`，不接 API / client / UI /
   Worker / Coordinator / Runtime / ToolWorkflow；下一步持久化 / commit 卡）
+  C1-D-D-D-R-B Continuity 修订候选持久化本地复审通过
+  （新增 append-only `novel_continuity_revision_candidates` + migration +
+  `createNovelContinuityRevisionCandidate`：R-A 只读 prepare → source snapshot
+  digest → 同键幂等（Provider 0 次）→ 事务外 Provider 恰 1 次 → runWorkWrite
+  内重跑全部门禁 / 重算 digest 比较 / 重验输出 → INSERT；来源变化统一 409
+  `CONTINUITY_REVISION_SOURCE_CHANGED` 零写入；复合外键 + INSERT guard +
+  UPDATE / DELETE 拒绝；14 条真实 PostgreSQL 测试；workflow 1343 →
+  **1357** / 全仓 2716 → **2730** / 九段 E2E **296** /
+  空库 26 / 36 / 42 / 122 → **27 / 37 / 44 / 131**；
+  不写现有候选 / 正式版本 / Story Bible / Entity / WorkSetting，不建 task、
+  不接 API / client / UI / Worker / Coordinator；下一步作者可见的候选选择 /
+  采纳或正式版本 commit 卡）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2819,6 +2831,26 @@ C1-D-D-D-K 卡：
   全程零业务表写入、不建 task、不写 `llm_call_logs` / audit /
   `task_contexts`，不接 API / client / UI / Worker / Coordinator / Runtime /
   ToolWorkflow，无 migration；下一步持久化 / commit 卡。
+- **C1-D-D-D-R-B 修订候选持久化**：新增 append-only
+  `novel_continuity_revision_candidates`（迁移
+  `20261126100000_c1d_ddd_rb_continuity_revision_candidate`）与
+  `createNovelContinuityRevisionCandidate`。固定顺序：R-A 只读 prepare →
+  计算 `source_snapshot_digest`（source candidate 正文、run / issue 全字段、
+  冻结合同、Story Bible id/version、七类 refs、与 Agent 同一安全 Story Memory
+  投影）→ 查 `(source_issue_id, source_snapshot_digest)` 既有行（命中直接返回
+  `deduplicated=true`，Provider 0 次）→ 事务外 Provider 恰 1 次 →
+  `runWorkWrite` Work 锁事务内重跑 R-A 全部门禁、重算 digest 比较、重验输出、
+  复合外键 INSERT。来源变化（正文 / run / issue / disposition / Story Memory /
+  Story Bible 版本 / refs）统一 409 `CONTINUITY_REVISION_SOURCE_CHANGED` 零写入；
+  并发同快照由锁 + 唯一键 + `ON CONFLICT DO NOTHING` 收敛为一行。DB guard
+  兜底旧 run / 已处置 / 错版本 / 跨链 / 非 candidate / 非法 content、digest、
+  refs，UPDATE / DELETE 由 append-only 触发器拒绝。新增真实 PostgreSQL
+  **14** 条；workflow 1343 → **1357**、全仓 2716 → **2730**、九段 E2E
+  **296**、空库 **27 / 37 / 44 / 131**；两项灵敏度（移除写锁 digest 重验、
+  移除幂等早退）先失败后恢复 14/14。不写现有候选 / 正式版本 / Story Bible /
+  Entity / WorkSetting，不建 task、不写 `task_contexts` / `llm_call_logs` /
+  audit，不接 API / client / UI / Worker / Coordinator / Runtime /
+  ToolWorkflow；下一步作者可见的候选选择 / 采纳或正式版本 commit 卡。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3450,6 +3482,17 @@ C1-D-D-D-R-A 完成后的当前收集基线（Codex 独立复跑）：
 | 全仓实跑 | **2716**（15 / 10 / 95 / 132 / 1343 / 1046 / 75） |
 | 浏览器 E2E | **296**（九段生产模式，本卡未新增 E2E） |
 | migrations / 表 / 触发器 / CHECK | **26 / 36 / 42 / 122**（无 migration） |
+
+C1-D-D-D-R-B 完成后的当前收集基线（本地实跑）：
+
+| 项目 | 数量 |
+| --- | --- |
+| workflow 单测 | **1357**（1343 → 1357，新增 14 条真实 PostgreSQL） |
+| web 单测 | **1046**（未改 web） |
+| worker 单测 | **75**（未改 worker） |
+| 全仓离线实跑 | **2730**（web 1046 + workflow 1357 + worker 75 + 其余 252） |
+| 浏览器 E2E | **296**（九段生产模式，本卡未新增 E2E） |
+| migrations / 表 / 触发器 / CHECK | **27 / 37 / 44 / 131** |
 
 
 

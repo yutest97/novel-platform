@@ -1055,8 +1055,17 @@ export {
 export {
   generateNovelContinuityRevisionDraft,
   prepareNovelContinuityRevisionDraft,
+  prepareNovelContinuityRevisionDraftInTransaction,
   type GenerateNovelContinuityRevisionDraftInput,
   type NovelContinuityRevisionDraft,
   type PrepareNovelContinuityRevisionDraftInput,
   type PreparedNovelContinuityRevisionDraft,
 } from './novel/continuity-revision-service.js';
+
+export {
+  NOVEL_CONTINUITY_REVISION_CANDIDATE_STATUS,
+  buildContinuityRevisionSourceSnapshotDigest,
+  createNovelContinuityRevisionCandidate,
+  type CreateNovelContinuityRevisionCandidateInput,
+  type NovelContinuityRevisionCandidateRecord,
+} from './novel/continuity-revision-candidate-service.js';

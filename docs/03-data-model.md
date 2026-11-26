@@ -1558,6 +1558,55 @@ Candidate / run、run 非最新、issue 不属于 succeeded + passed=false run �
   `saveContinuityIssueDisposition` 只发上述 POST 并严格校验 200/201 与
   `deduplicated` 一致性；不写 URL / storage / 日志，不做页面按钮 / 写回。
 
+### 3.19 novel_continuity_revision_candidates（C1-D-D-D-R-B）
+
+作者显式“保存修订候选”时，把 R-A 生成的**内存 preview** 落成一条独立、
+append-only 的修订候选。迁移
+`20261126100000_c1d_ddd_rb_continuity_revision_candidate` 新增；不写
+`chapter_candidates` / `chapter_versions`，不改章节状态、正式正文、
+Story Bible / Entity / WorkSetting，也不创建 task / `task_contexts` /
+`audit_logs` / `llm_call_logs`。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid PK | 默认 `gen_random_uuid()` |
+| author_id / work_id | uuid | 复合外键绑定到 `works(id, author_id)` |
+| chapter_id | uuid | `(chapter_id, work_id)` → `chapters(id, work_id)` |
+| source_candidate_id | uuid | `(source_candidate_id, chapter_id, work_id)` → `chapter_candidates` |
+| source_run_id | uuid | `(source_run_id, source_candidate_id, chapter_id, work_id)` → runs 身份键 |
+| source_issue_id | uuid | `(source_issue_id, source_run_id, chapter_id, source_candidate_id, work_id)` → issues 身份键 |
+| source_story_bible_id / source_story_bible_version_no | uuid / int | 复合外键绑定 Work 与 `story_bible_versions(story_bible_id, version_no)` |
+| source_snapshot_digest | char(64) | 预览来源快照 SHA-256；只存摘要，不存原始 snapshot |
+| source_revisions | jsonb | 七类 `{artifactType, artifactId, revisionNo}` 安全引用 |
+| agent_name / agent_version | text | 固定 `novel.continuity.revision` / `1.0.0` |
+| provider / model | text | 本次实际模型身份（非空白） |
+| content / word_count | text / int | 完整替换正文；字数由服务端重算，`>=1200` 且 `<= char_length(content)` |
+| content_digest | char(64) | 正文 SHA-256 |
+| addressed_issue_evidence / change_summary | text | 逐字 evidence（1..300）与变更摘要（1..1000），非空白 |
+| status | text | 当前只允许 `candidate` |
+| created_at | timestamptz | 数据库 `clock_timestamp()` |
+
+约束：
+
+- `UNIQUE(source_issue_id, source_snapshot_digest)`：同 issue + 同来源快照幂等；
+- `UNIQUE(id, work_id, chapter_id)`：供后续 API / 引用使用；
+- `content` 1200..200000 字符；两个 digest 必须 64 位小写 hex；
+- `source_revisions` 必须是恰 7 项的 JSON array，类型集合覆盖 Story Memory
+  七类且不重复（INSERT guard 校验元素 exact-key / UUID / 正整数）；
+- INSERT guard 兜底：状态 `candidate`、章节仍可生成、source candidate 仍是
+  `candidate`、source run 是候选最近一次且 `succeeded + passed=false`、
+  source issue 属于该 run 且**没有 disposition**、Story Bible 是 Work 当前版本
+  且与 author 同源；旧 run / 已处置 / 错版本 / 跨链一律拒绝；
+- `UPDATE / DELETE` 一律由触发器拒绝（append-only，不提供改判 / 撤销）。
+
+**C1-D-D-D-R-B 服务口径**：`createNovelContinuityRevisionCandidate` 固定
+“R-A 只读 prepare → 计算 `source_snapshot_digest` → 查同键既有候选（命中
+Provider 0 次）→ 事务外调用修订 Agent（Provider 恰 1 次）→ `runWorkWrite`
+Work 锁事务内重跑 R-A 全部门禁、重算 digest、与 preview 比较、再校验输出 →
+INSERT”。来源变化统一 `CONTINUITY_REVISION_SOURCE_CHANGED` 409；并发同快照
+由作品级锁 + 唯一键兜底，最终只落一行。失败零写入，不接 API / client / UI /
+Worker / Coordinator / Runtime / ToolWorkflow。
+
 ---
 
 ## 4. 通用核心 vs 玄幻规则包（边界）

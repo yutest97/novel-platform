@@ -3023,6 +3023,35 @@ Runtime / ToolWorkflow。
 | AT-WF-884 | 未处置门禁 | `handled` / `ignored` 已有 disposition 时稳定 409 `CONTINUITY_REVISION_ISSUE_NOT_OPEN`；stale candidate / 非 candidate 状态 / 已关闭章节 404 | 同上 |
 | AT-WF-885 | 零副作用 | 成功、Provider 失败、Agent 输入失败、输出失败后 run / issue / candidate / disposition / chapter / task / 正式版本 / Story Bible / Entity / WorkSetting / `llm_call_logs` / `task_contexts` / audit 逐字段不变；相同输入重复调用不建 task、不写日志 | 同上 |
 
+### C1-D-D-D-R-B 修订候选持久化（真实 PostgreSQL）
+
+| 编号 | 场景 | 期望 | 证据 |
+| --- | --- | --- | --- |
+| AT-WF-886 | 合法 preview 持久化 | `createNovelContinuityRevisionCandidate` 恰 1 行；`status='candidate'`，内容 / 字数 / evidence / summary / provider / model / 七类 refs / 两个 digest / `createdAt` 均由服务端生成且自洽；Provider 恰 1 次 | `packages/workflow/test/novel-continuity-revision-candidate-service.test.ts`（1） |
+| AT-WF-887 | 同快照幂等 | 同 issue + 同 `source_snapshot_digest` 重试返回既有 candidate（`deduplicated=true`），Provider 0 次，原行 id / 时间 / 内容不变 | 同上（2） |
+| AT-WF-888 | 并发同快照 | 两个并发调用最终只落 1 行，返回同一 candidate，一个首次写入、一个幂等读回 | 同上（3） |
+| AT-WF-889 | 来源正文变化 | 生成期间 source candidate 正文变化 → 409 `CONTINUITY_REVISION_SOURCE_CHANGED`，零写入 | 同上（4） |
+| AT-WF-890 | Story Memory / refs 变化 | 生成期间 Story Bible `current_version` 或七类 source artifact 当前 revision 变化 → 409，零写入 | 同上（5） |
+| AT-WF-891 | issue 处置变化 | 生成期间 issue 被 `handled` / `ignored` → 409，零写入 | 同上（6） |
+| AT-WF-892 | 更新 run / 候选失效 / 章节关闭 | 生成期间出现更新 run、候选变为 `adopted`、章节 `finalized` → 409 或 404，零写入 | 同上（7） |
+| AT-WF-893 | Provider / Agent 失败 | Provider 错误原样传播；输出过短 / 非法为 `AGENT_OUTPUT_INVALID`；均零写入 | 同上（8） |
+| AT-WF-894 | 归属与参数门禁 | 跨作者、错 Work / Chapter / candidate / run / issue → 404 且 Provider 0 次；畸形 UUID / `maxChapters` → 400 `VALIDATION_FAILED` | 同上（9、10） |
+| AT-WF-895 | 数据库兜底 | 直接 SQL 绕过：旧 run、已有 disposition、错误 Story Bible 版本、跨链 issue、非 `candidate` 状态、非法 content / digest / `source_revisions` 全部被 guard / CHECK / 复合外键拒绝，零行 | 同上（11） |
+| AT-WF-896 | append-only | 直接 UPDATE / DELETE 修订候选被触发器拒绝 | 同上（12） |
+| AT-WF-897 | 业务零副作用 | 成功 / 失败 / 幂等后原候选、章节、task、正式版本、Story Bible / Entity / WorkSetting、`task_contexts` / `llm_call_logs` / audit 计数与字段不变 | 同上（13） |
+| AT-WF-898 | DTO 安全边界 | DTO 不含 prompt / raw response / Cookie / Key / 租约 / 原始 snapshot；正文不进入 URL、storage 或日志 | 同上（14） |
+
+灵敏度（执行后还原，两次均先失败后恢复 14/14）：
+
+1. 移除写锁内 `source_snapshot_digest` 重验 → AT-WF-889 失败（调用反而成功）；
+2. 移除幂等早退（先查既有候选）→ AT-WF-887 的 Provider 调用数由 0 变 1。
+
+明确不做：HTTP API / client / UI / 浏览器 E2E；写 `chapter_candidates` /
+`chapter_versions` 或正式正文；自动采纳、Story Bible / Entity / WorkSetting
+写回；自动处置 issue、自动重试 Provider；Worker / Coordinator / Runtime /
+ToolWorkflow / 队列；修订 diff / 历史 / 撤销 / 改判；推送远端。
+
+
 灵敏度（执行后还原，两轮均先失败后恢复 26/26）：
 
 1. 移除 disposition=null / issue-open 门禁 → AT-WF-884 失败；
