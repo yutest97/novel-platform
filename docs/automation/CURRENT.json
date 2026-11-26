@@ -3,7 +3,7 @@
   "card": "docs/tasks/C1-D-D-D-R-D-continuity-revision-candidate-ui-e2e.md",
   "status": "ready_for_review",
   "baseCommit": "96a6217",
-  "traeCommit": null,
+  "traeCommit": "60ec7d6",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
