@@ -1017,3 +1017,46 @@ export {
   type NovelContinuityIssueDispositionDecision,
   type NovelContinuityIssueDispositionRecord,
 } from './novel/continuity-issue-disposition-service.js';
+
+export {
+  MAX_CONTINUITY_REVISION_CONTRACT_CHARACTERS,
+  MAX_CONTINUITY_REVISION_CONTRACT_CHARACTER_CHARS,
+  MAX_CONTINUITY_REVISION_CONTRACT_ITEMS,
+  MAX_CONTINUITY_REVISION_CONTRACT_ITEM_CHARS,
+  MAX_CONTINUITY_REVISION_EVIDENCE_CHARS,
+  MAX_CONTINUITY_REVISION_SCENES,
+  MAX_CONTINUITY_REVISION_SUMMARY_CHARS,
+  NOVEL_CONTINUITY_REVISION_AGENT,
+  NOVEL_CONTINUITY_REVISION_AGENT_NAME,
+  NOVEL_CONTINUITY_REVISION_INPUT_SCHEMA,
+  NOVEL_CONTINUITY_REVISION_OUTPUT_SCHEMA,
+  NOVEL_CONTINUITY_REVISION_PROMPT_VERSION,
+  NOVEL_CONTINUITY_REVISION_SCHEMA_VERSION,
+  NOVEL_CONTINUITY_REVISION_STEP,
+  assertNovelContinuityRevisionInput,
+  resolveNovelContinuityRevisionContext,
+  runNovelContinuityRevision,
+  validateNovelContinuityRevisionOutput,
+  type NovelContinuityRevisionContract,
+  type NovelContinuityRevisionInput,
+  type NovelContinuityRevisionOutput,
+  type NovelContinuityRevisionStoryMemory,
+  type NovelContinuityRevisionValidationContext,
+} from './novel/continuity-revision-agent.js';
+
+export {
+  NOVEL_CONTINUITY_REVISION_MOCK_SUMMARY,
+  buildNovelContinuityRevisionMockContent,
+  buildNovelContinuityRevisionMockOutput,
+  createNovelContinuityRevisionMockProvider,
+  type NovelContinuityRevisionMockOptions,
+} from './novel/continuity-revision-mock.js';
+
+export {
+  generateNovelContinuityRevisionDraft,
+  prepareNovelContinuityRevisionDraft,
+  type GenerateNovelContinuityRevisionDraftInput,
+  type NovelContinuityRevisionDraft,
+  type PrepareNovelContinuityRevisionDraftInput,
+  type PreparedNovelContinuityRevisionDraft,
+} from './novel/continuity-revision-service.js';

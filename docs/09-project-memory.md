@@ -150,6 +150,16 @@
   workflow **1317** / worker **75** / 九段 E2E 286 → **296** /
   空库 **26 / 36 / 42 / 122**；无 migration、无 workflow / worker /
   Coordinator 变更；不自动采纳 / 写回、不生成修订候选、不加撤销 / 改判）
+  C1-D-D-D-R-A Continuity 修订 Agent / 内存草稿实现完成、待本地复审
+  （`novel.continuity.revision@1.0.0` + 确定性 Mock + 只读 RepeatableRead
+  prepare + 事务外单次调用；只接受最新 `succeeded + passed=false` run 的
+  单条未处置 issue；服务端 `countWords` 重算并校验完整替换 / 1200..200000
+  字符 / 与原文不同 / evidence 逐字匹配 / summary 1..1000；唯一新错误码
+  `CONTINUITY_REVISION_ISSUE_NOT_OPEN` 409；workflow 1317 → **1343** /
+  全仓 2690 → **2716** / web **1046** / worker **75** / 九段 E2E **296** /
+  空库 **26 / 36 / 42 / 122**；零业务表写入、不建 task、不写
+  `llm_call_logs` / audit / `task_contexts`，不接 API / client / UI /
+  Worker / Coordinator / Runtime / ToolWorkflow；下一步持久化 / commit 卡）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2785,6 +2795,30 @@ C1-D-D-D-K 卡：
   全仓 **2683**、空库 **26 / 36 / 42 / 122** 与静态 / build；九段整跑首轮
   仅发生 Chromium `newPage: Target crashed`，随后同一构建在全新库重跑
   `admin-flow + chapter-workbench` **70/70**，其余八段 exit 0，286 条覆盖闭合。
+- **C1-D-D-D-R-A Continuity 修订 Agent 与内存草稿（实现完成，待本地复审）**：
+  新增 `novel.continuity.revision@1.0.0`（`continuity_revision_draft@1.0.0`、
+  step `continuity.revision.generate`，只作常量不注册工具）、确定性修订
+  Mock 与只读 `RepeatableRead` prepare / 生成服务。只接受当前候选最新
+  `succeeded + passed=false` run 中的单条未处置 issue，输入 `chapter /
+  draft / issue / contract / storyMemory` 全部 exact-key，输入语义校验
+  evidence 连续子串与三类引用命中同一快照（失败 Provider 0 次）；输出
+  `revisedContent / addressedIssueEvidence / changeSummary`，服务端
+  `countWords` 重算并校验 1200..200000 字符、与原文不同、evidence 逐字相等、
+  summary 1..1000，失败统一 `AGENT_OUTPUT_INVALID` 且不回显正文。门禁顺序：
+  Work → Chapter → candidate → 原冻结合同 → 最新 run → runId →
+  issue 归属 → 无 disposition → Story Memory 快照 → 引用命中；畸形 UUID /
+  `maxChapters` 为 `VALIDATION_FAILED`，链 / 归属 / latest-run 统一 404
+  `CONTINUITY_ISSUE_NOT_FOUND`，已处置为 409
+  `CONTINUITY_REVISION_ISSUE_NOT_OPEN`（本卡唯一新错误码）。模型调用在事务
+  之外且恰好 1 次；返回七类 `sourceRevisions`、`memoryTruncated`、服务端
+  重算的 `revisedWordCount`，不含 prompt / raw response / Key / Cookie /
+  租约。新增 Agent/Mock **13** 条与真实 PostgreSQL **13** 条测试；
+  workflow 1317 → **1343**、全仓 2690 → **2716**、web **1046** / worker
+  **75**、九段 E2E **296**、空库 **26 / 36 / 42 / 122**；两项灵敏度
+  （移除 disposition 门禁、移除 evidence 精确校验）先失败后恢复 26/26。
+  全程零业务表写入、不建 task、不写 `llm_call_logs` / audit /
+  `task_contexts`，不接 API / client / UI / Worker / Coordinator / Runtime /
+  ToolWorkflow，无 migration；下一步持久化 / commit 卡。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3406,7 +3440,18 @@ C1-D-D-D-K 完成后的当前收集基线：
 | 浏览器 E2E | **261**（九段生产模式，未新增 E2E 用例） |
 | migrations / 表 / 触发器 / CHECK | **25 / 35 / 40 / 121**（无 migration） |
 
----
+C1-D-D-D-R-A 完成后的当前收集基线（实现方实跑）：
+
+| 项目 | 数量 |
+| --- | --- |
+| workflow 单测 | **1343**（1317 → 1343，新增 26 条 Agent / Mock 与真实 PostgreSQL） |
+| web 单测 | **1046**（未改 web） |
+| worker 单测 | **75**（未改 worker） |
+| 全仓实跑 | **2716**（15 / 10 / 95 / 132 / 1343 / 1046 / 75） |
+| 浏览器 E2E | **296**（九段生产模式，本卡未新增 E2E） |
+| migrations / 表 / 触发器 / CHECK | **26 / 36 / 42 / 122**（无 migration） |
+
+
 
 ## 7. 活跃风险
 
@@ -3774,6 +3819,12 @@ C1-D-D-D-K 完成后的当前收集基线：
      任务；M 的浏览器 E2E 用 `page.route` 证明生命周期，但没有证明真实
      入队。N 卡已补作者显式 POST 与严格 client，并保持“不自动入队”。
      HTTP / client 风险关闭；UI 按钮与真实入队浏览器 E2E 仍待用户恢复后另卡。~~
+112. （C1-D-D-D-R-A 待复审）修订草稿只存在于内存 preview：没有持久化、
+     没有 API / UI，作者暂时无法通过产品入口生成；下一次持久化 / commit 卡
+     必须自行重做全部门禁与幂等，不能把 preview 当成已保存候选。生成使用的是
+     当前 `RepeatableRead` 快照的 Story Memory，版本可能高于目标 run 记录的
+     `story_bible_version_no`；后续 commit 卡需要在写入时重新校验快照与版本。
+     另外生成后 issue 仍可能被作者处置，提交修订前必须重新检查 disposition。
 
 ---
 

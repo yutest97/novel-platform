@@ -2999,3 +2999,36 @@ error / not_found / 后台失败保留旧结果 / 其它 run 状态一律不可�
 明确不做：撤销 / 改判 / 历史 decision；基于问题生成修订候选；自动采纳 /
 自动处置 / 自动重试；正文、Story Bible、Entity、WorkSetting 写回；
 后端 / DB / migration / Worker / Coordinator 改动；推送远端。
+
+### C1-D-D-D-R-A：Continuity 修订 Agent 与内存修订草稿
+
+只针对当前候选最新一次 `succeeded + passed=false` 审阅中的**单条未处置**
+issue，生成一份**内存中的完整章节修订草稿 preview**；不是数据库
+`chapter_candidates` 新行。修订由 `novel.continuity.revision@1.0.0` Agent
+生成，服务端再校验完整替换、字数、与原文不同、`addressedIssueEvidence`
+逐字匹配；全程零业务表写入，不接 API / client / UI / Worker / Coordinator /
+Runtime / ToolWorkflow。
+
+| 编号 | 用例 | 预期 | 自动化位置 |
+| --- | --- | --- | --- |
+| AT-WF-875 | 修订 Agent 合法契约 | 输入 / 输出顶层 exact-key；合法输出成功且只含 `revisedContent` / `addressedIssueEvidence` / `changeSummary` | `packages/workflow/test/novel-continuity-revision-agent.test.ts` |
+| AT-WF-876 | 输入 exact-key 与类型门禁 | 顶层 / chapter / issue / contract / storyMemory 未知字段、数组代替 object、`null` 必填项、错误类型全部 `AGENT_INPUT_INVALID` 且 Provider 0 次 | 同上 |
+| AT-WF-877 | 输入 evidence 与引用门禁 | `issue.evidence` 不是 draft 连续子串、`relatedFactIds` / `relatedNodeKeys` / `relatedChapterNos` 不命中本次 Story Memory 时拒绝，错误不回显正文或引文 | 同上 |
+| AT-WF-878 | 输出语义门禁 | `<1200` 字符、`<1200` 非空白字符、`>200000` 字符、与原文相同、`addressedIssueEvidence` 不逐字相等、`changeSummary` 空 / 空白 / 超长统一 `AGENT_OUTPUT_INVALID`，错误不回显正文 / evidence / 摘要 | 同上 |
+| AT-WF-879 | 确定性修订 Mock | 相同输入重复输出完全相同；`>=1200` 非空白字符且 `<=200000` 字符；`addressedIssueEvidence` 精确复制输入；复核固定且不含 prompt / provider / model / 数据库字段；不复制候选全文 / Story Memory / 请求 JSON / 上游 suggestion | 同上 |
+| AT-WF-880 | Mock 身份隔离 | `novel.continuity.revision` 身份只走修订 Mock；既有 Composer / continuity review / 章节 Mock 行为不变，未知身份仍失败 | 同上 |
+| AT-WF-881 | 只读 prepare 与单次调用 | 合法未处置 issue 生成 preview，Provider 恰 1 次；Agent 输入使用 source candidate、目标 issue、冻结合同与同一 `RepeatableRead` 快照 | `packages/workflow/test/novel-continuity-revision-service.test.ts` |
+| AT-WF-882 | 返回结果边界 | `sourceWordCount` / `revisedWordCount` 由服务端 `countWords` 计算；七类 `sourceRevisions` 与 `memoryTruncated` 正确透传；不含 prompt / raw response / Key / Cookie / 租约 | 同上 |
+| AT-WF-883 | 归属与最新 run 门禁 | 跨作者、错 Work / Chapter / candidate / run / issue、非最新 run、`failed` run、`passed=true` run 统一 404；畸形 UUID / `maxChapters` 为 `VALIDATION_FAILED` | 同上 |
+| AT-WF-884 | 未处置门禁 | `handled` / `ignored` 已有 disposition 时稳定 409 `CONTINUITY_REVISION_ISSUE_NOT_OPEN`；stale candidate / 非 candidate 状态 / 已关闭章节 404 | 同上 |
+| AT-WF-885 | 零副作用 | 成功、Provider 失败、Agent 输入失败、输出失败后 run / issue / candidate / disposition / chapter / task / 正式版本 / Story Bible / Entity / WorkSetting / `llm_call_logs` / `task_contexts` / audit 逐字段不变；相同输入重复调用不建 task、不写日志 | 同上 |
+
+灵敏度（执行后还原，两轮均先失败后恢复 26/26）：
+
+1. 移除 disposition=null / issue-open 门禁 → AT-WF-884 失败；
+2. 移除输出 `addressedIssueEvidence` 逐字校验 → AT-WF-878 失败。
+
+明确不做：持久化修订候选 / 新 `chapter_candidates` 行；HTTP API / client /
+UI / 浏览器 E2E；自动标记 handled / ignored；自动采纳、正式版本 / Story
+Bible / Entity / WorkSetting 写回；Coordinator / Runtime / ToolWorkflow /
+Worker / 队列；自动重试、批量问题或自由重写循环；推送远端。

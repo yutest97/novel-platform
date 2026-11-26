@@ -7133,3 +7133,57 @@ scene / foreshadowing / question`。
   候选切换迟到、390×844、URL / storage）。九段 E2E 286 → **296**。
 - 灵敏度（均恢复）：`canDispose` 忽略 `disposition !== null` → 已处置无按钮
   用例失败；移除单 issue in-flight 早退 → 双击用例出现 2 次 POST。
+
+### C1-D-D-D-R-A Continuity 修订 Agent 与内存草稿（待本地复审）
+
+只生成**内存中的完整章节修订草稿 preview**，不写 `chapter_candidates` 或正式
+版本，不接 HTTP / client / UI / Worker / Coordinator / Runtime / ToolWorkflow。
+
+- Agent：`novel.continuity.revision` / `1.0.0` /
+  `continuity_revision_draft@1.0.0` / step `continuity.revision.generate`
+  （只作常量，不注册工具）。输入顶层恰好
+  `chapter { chapterNo, title }`、`draft`、`issue`（severity / category /
+  evidence / explanation / suggestion / relatedFactIds / relatedNodeKeys /
+  relatedChapterNos）、`contract { goal, mustInclude, mustNotInclude,
+  characters, scenes, targetWords }`、`storyMemory`（沿用 Continuity 的五字段
+  安全投影与上限）。不接受任何作者 / Work / 章节 / 候选 / run / issue UUID、
+  prompt、provider、model、Cookie、Key、租约或数据库行。
+- 输入校验顺序：先 Schema（顶层与所有嵌套 exact-key；未知字段、数组代替
+  object、`null` 必填项、类型 / 长度 / 数量越界 → `AGENT_INPUT_INVALID`，
+  Provider 0 次），再语义：`issue.evidence.trim()` 必须仍是 `draft` 的连续
+  子串；三类引用必须逐个命中本次 Story Memory，失败同样 Provider 0 次。
+- 输出顶层恰好 `revisedContent` / `addressedIssueEvidence` /
+  `changeSummary`。服务端校验：`revisedContent` trim 后 1200..200000 字符、
+  `countWords >= 1200`、与来源 draft trim 后不同；`addressedIssueEvidence`
+  逐字等于输入 `issue.evidence`；`changeSummary` trim 后 1..1000 字符。全部
+  失败统一 `AGENT_OUTPUT_INVALID`，错误只含路径与固定原因，不回显正文 /
+  evidence / 摘要；语义失败仍保留本次 provider / model / usage / latency。
+- Mock：按 system prompt 身份 `novel.continuity.revision` 在
+  `novel-mock-provider.ts` 分派；返回合成的完整替换正文（约 1388 个非空白
+  字符），`addressedIssueEvidence` 精确复制输入，`changeSummary` 固定；不
+  复制候选正文全文 / Story Memory / 请求 JSON / 上游 suggestion，同输入重复
+  输出 byte-equivalent。
+- 只读 prepare（同一 `RepeatableRead` 事务）：Work 属于 author → Chapter
+  属于 Work 且仍允许生成 → source candidate 属于 Work / Chapter 且
+  `status='candidate'` → 原冻结合同属于同一 task / chapter / work → 该候选
+  最新 continuity run 必须 `succeeded + passed=false` 且 `runId` 命中 →
+  `issueId` 属于该 run → 无 disposition → 同事务构建 Story Memory 快照 →
+  issue 引用仍命中快照。畸形 UUID / `maxChapters` 为 `VALIDATION_FAILED`；
+  归属 / 链 / latest-run / 引用脱节统一 404 `CONTINUITY_ISSUE_NOT_FOUND`；
+  已 `handled` / `ignored` 为 409 `CONTINUITY_REVISION_ISSUE_NOT_OPEN`
+  （本卡唯一新增错误码）。
+- 模型调用在事务**之后**，Provider 恰好 1 次（输入语义失败为 0 次）；
+  返回 `workId / chapterId / sourceCandidateId / sourceRunId / sourceIssueId
+  / chapterNo / sourceWordCount / revisedContent / revisedWordCount
+  / addressedIssueEvidence / changeSummary / storyBibleId
+  / storyBibleVersionNo / sourceRevisions / memoryTruncated / provider
+  / model / usage`；`revisedWordCount` 由服务端 `countWords` 重算；
+  `sourceRevisions` 只复制七类安全引用。
+- 零副作用：不建 task、不写 `task_contexts` / `llm_call_logs` / audit，不改
+  run / issue / disposition / candidate / chapter / 正式版本 / Story Bible /
+  Entity / WorkSetting；失败同样零写入。preview 不进入 URL / storage / 日志。
+- 测试：Agent / Mock **13** 条纯单测、真实 PostgreSQL **13** 条；workflow
+  1317 → **1343**、全仓 **2716**、九段 E2E **296**、空库
+  **26 / 36 / 42 / 122**。灵敏度（均恢复）：移除 disposition 门禁 → 409
+  用例失败；移除 evidence 逐字校验 → 精确匹配用例失败。
+- 下一步：单独持久化 / commit 卡（新候选或正式版本），仍必须作者确认。
