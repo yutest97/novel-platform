@@ -59,6 +59,7 @@ model User {
   novelArtifacts NovelArtifact[] @relation("NovelArtifactAuthor")
   novelRunWorkBindings NovelRunWorkBinding[] @relation("NovelRunWorkBindingAuthor")
   storyBibles StoryBible[] @relation("StoryBibleAuthor")
+  continuityRevisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateAuthor")
 
   @@map("users")
 }
@@ -159,6 +160,8 @@ model Work {
   novelArtifacts NovelArtifact[] @relation("NovelArtifactWork")
   novelRunWorkBindings NovelRunWorkBinding[] @relation("NovelRunWorkBindingWork")
   rulePack RulePackage  @relation(fields: [genreRulePackage], references: [code])
+  continuityReviewRuns NovelContinuityReviewRun[] @relation("ContinuityReviewRunWork")
+  continuityRevisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateWork")
 
   @@unique([authorId, title])
   /// 供 novel_runs 的复合外键引用（work 必须属于同一 author）
@@ -325,6 +328,8 @@ model Chapter {
   reviewRuns      ChapterReviewRun[] @relation("ChapterChapterReviewRuns")
   summaries       ChapterSummary[] @relation("ChapterChapterSummaries")
   factDecisions   ChapterFactDecision[] @relation("ChapterChapterFactDecisions")
+  continuityReviewRuns NovelContinuityReviewRun[] @relation("ContinuityReviewRunChapter")
+  continuityRevisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateChapter")
 
   @@unique([workId, chapterNo])
   /// 供 chapter_contracts / chapter_candidates 的复合外键引用
@@ -490,6 +495,8 @@ model ChapterCandidate {
   /// 该候选的审阅运行（数据库 UNIQUE(candidate_id) 保证最多一条；
   /// Prisma 侧只能用数组表达复合外键，不额外造重复唯一索引）
   reviewRuns ChapterReviewRun[] @relation("CandidateChapterReviewRun")
+  continuityReviewRuns NovelContinuityReviewRun[] @relation("ContinuityReviewRunCandidate")
+  continuityRevisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateSourceCandidate")
 
   @@unique([generationTaskId])
   /// 供 chapter_versions 的复合外键引用（来源候选必须同章节同作品）
@@ -994,8 +1001,12 @@ model StoryBible {
   author   User                 @relation("StoryBibleAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   binding  NovelRunWorkBinding  @relation("StoryBibleBinding", fields: [bindingId], references: [id], onDelete: Restrict)
   versions StoryBibleVersion[]
+  continuityReviewRuns NovelContinuityReviewRun[] @relation("ContinuityReviewRunStoryBible")
+  continuityRevisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateStoryBible")
 
   @@index([authorId, createdAt])
+  /// 供 continuity review / revision candidate 的复合外键引用
+  @@unique([id, workId])
   @@map("story_bibles")
 }
 
@@ -1029,6 +1040,8 @@ model StoryBibleVersion {
 
   storyBible StoryBible        @relation(fields: [storyBibleId], references: [id], onDelete: Restrict)
   nodes      StoryBibleNode[]
+  continuityReviewRuns NovelContinuityReviewRun[] @relation("ContinuityReviewRunStoryBibleVersion")
+  continuityRevisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateStoryBibleVersion")
 
   @@unique([storyBibleId, versionNo])
   @@map("story_bible_versions")
@@ -1059,4 +1072,128 @@ model StoryBibleNode {
   @@unique([storyBibleId, versionNo, nodeKey])
   @@index([storyBibleId, versionNo, nodeType, ordinal, nodeKey])
   @@map("story_bible_nodes")
+}
+
+/// Continuity review 运行（append-only 结论；running 期间的租约字段可变）。
+///
+/// - `(candidate_id, input_digest)` 唯一：同候选同输入幂等；失败重试复用同一行；
+/// - 复合身份键 `(id, candidate_id, chapter_id, work_id)` 供 issue / 修订候选外键引用；
+/// - 本模型只映射现有数据库表，运行态写入仍由代码与数据库 guard 控制。
+model NovelContinuityReviewRun {
+  id                   String    @id @db.Uuid
+  workId               String    @map("work_id") @db.Uuid
+  chapterId            String    @map("chapter_id") @db.Uuid
+  candidateId          String    @map("candidate_id") @db.Uuid
+  storyBibleId         String    @map("story_bible_id") @db.Uuid
+  storyBibleVersionNo  Int       @map("story_bible_version_no")
+  sourceRevisions      Json      @map("source_revisions")
+  sourceRevisionsDigest String   @map("source_revisions_digest") @db.Char(64)
+  inputDigest          String    @map("input_digest") @db.Char(64)
+  agentName            String    @map("agent_name")
+  agentVersion         String    @map("agent_version")
+  provider             String
+  model                String
+  status               String
+  passed               Boolean?
+  issueCount           Int       @default(0) @map("issue_count")
+  memoryTruncated      Boolean   @default(false) @map("memory_truncated")
+  errorCode            String?   @map("error_code")
+  createdAt            DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  startedAt            DateTime  @default(dbgenerated("clock_timestamp()")) @map("started_at") @db.Timestamptz(3)
+  finishedAt           DateTime? @map("finished_at") @db.Timestamptz(3)
+  attemptNo            Int       @default(1) @map("attempt_no")
+  attemptToken         String    @default(dbgenerated("gen_random_uuid()")) @map("attempt_token") @db.Uuid
+  lockedBy             String?   @map("locked_by")
+  leaseUntil           DateTime? @map("lease_until") @db.Timestamptz(3)
+  heartbeatAt          DateTime? @map("heartbeat_at") @db.Timestamptz(3)
+
+  work              Work                       @relation("ContinuityReviewRunWork", fields: [workId], references: [id], onDelete: Restrict)
+  chapter           Chapter                    @relation("ContinuityReviewRunChapter", fields: [chapterId, workId], references: [id, workId], onDelete: Restrict, map: "novel_continuity_review_runs_chapter_work_fkey")
+  candidate         ChapterCandidate           @relation("ContinuityReviewRunCandidate", fields: [candidateId, chapterId, workId], references: [id, chapterId, workId], onDelete: Restrict, map: "novel_continuity_review_runs_candidate_fkey")
+  storyBible        StoryBible                 @relation("ContinuityReviewRunStoryBible", fields: [storyBibleId, workId], references: [id, workId], onDelete: Restrict, map: "novel_continuity_review_runs_story_bible_work_fkey")
+  storyBibleVersion StoryBibleVersion          @relation("ContinuityReviewRunStoryBibleVersion", fields: [storyBibleId, storyBibleVersionNo], references: [storyBibleId, versionNo], onDelete: Restrict, map: "novel_continuity_review_runs_story_bible_version_fkey")
+  issues            NovelContinuityReviewIssue[]
+  revisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateSourceRun")
+
+  @@unique([candidateId, inputDigest], map: "novel_continuity_review_runs_candidate_input_key")
+  /// 供 issue / 修订候选的复合外键引用
+  @@unique([id, candidateId, chapterId, workId], map: "novel_continuity_review_runs_identity_key")
+  @@index([chapterId, createdAt])
+  @@map("novel_continuity_review_runs")
+}
+
+/// Continuity review 问题（append-only）。
+///
+/// 复合外键锁定 run 的 candidate / chapter / work 完全同源；
+/// `(run_id, ordinal)` 唯一，ordinal 从 0 连续。
+model NovelContinuityReviewIssue {
+  id                String   @id @db.Uuid
+  runId             String   @map("run_id") @db.Uuid
+  workId            String   @map("work_id") @db.Uuid
+  chapterId         String   @map("chapter_id") @db.Uuid
+  candidateId       String   @map("candidate_id") @db.Uuid
+  ordinal           Int
+  severity          String
+  category          String
+  evidence          String
+  explanation       String
+  suggestion        String
+  relatedFactIds    String[] @default([]) @map("related_fact_ids") @db.Uuid
+  relatedNodeKeys   String[] @default([]) @map("related_node_keys")
+  relatedChapterNos Int[]    @default([]) @map("related_chapter_nos")
+  createdAt         DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  run NovelContinuityReviewRun @relation(fields: [runId, candidateId, chapterId, workId], references: [id, candidateId, chapterId, workId], onDelete: Restrict, map: "novel_continuity_review_issues_run_fkey")
+  revisionCandidates NovelContinuityRevisionCandidate[] @relation("ContinuityRevisionCandidateSourceIssue")
+
+  @@unique([runId, ordinal])
+  /// 供修订候选的复合外键引用
+  @@unique([id, runId, chapterId, candidateId, workId], map: "novel_continuity_review_issues_identity_key")
+  @@index([candidateId, ordinal])
+  @@map("novel_continuity_review_issues")
+}
+
+/// Continuity 修订候选（C1-D-D-D-R-B，append-only）。
+///
+/// 把 R-A 的内存修订 preview 落成独立候选；不写 `chapter_candidates` /
+/// `chapter_versions` / 正式正文。所有来源都用复合外键锁定同链归属，
+/// `(source_issue_id, source_snapshot_digest)` 唯一保证同快照幂等。
+model NovelContinuityRevisionCandidate {
+  id                          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorId                    String   @map("author_id") @db.Uuid
+  workId                      String   @map("work_id") @db.Uuid
+  chapterId                   String   @map("chapter_id") @db.Uuid
+  sourceCandidateId           String   @map("source_candidate_id") @db.Uuid
+  sourceRunId                 String   @map("source_run_id") @db.Uuid
+  sourceIssueId               String   @map("source_issue_id") @db.Uuid
+  sourceStoryBibleId          String   @map("source_story_bible_id") @db.Uuid
+  sourceStoryBibleVersionNo   Int      @map("source_story_bible_version_no")
+  sourceSnapshotDigest        String   @map("source_snapshot_digest") @db.Char(64)
+  sourceRevisions             Json     @map("source_revisions")
+  agentName                   String   @map("agent_name")
+  agentVersion                String   @map("agent_version")
+  provider                    String
+  model                       String
+  content                     String
+  wordCount                   Int      @map("word_count")
+  contentDigest               String   @map("content_digest") @db.Char(64)
+  addressedIssueEvidence      String   @map("addressed_issue_evidence")
+  changeSummary               String   @map("change_summary")
+  status                      String   @default("candidate")
+  createdAt                   DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  author             User                    @relation("ContinuityRevisionCandidateAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  work               Work                    @relation("ContinuityRevisionCandidateWork", fields: [workId, authorId], references: [id, authorId], onDelete: Restrict, map: "novel_continuity_revision_candidates_work_author_fkey")
+  chapter            Chapter                 @relation("ContinuityRevisionCandidateChapter", fields: [chapterId, workId], references: [id, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_chapter_work_fkey")
+  sourceCandidate    ChapterCandidate        @relation("ContinuityRevisionCandidateSourceCandidate", fields: [sourceCandidateId, chapterId, workId], references: [id, chapterId, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_source_candidate_fkey")
+  sourceRun          NovelContinuityReviewRun @relation("ContinuityRevisionCandidateSourceRun", fields: [sourceRunId, sourceCandidateId, chapterId, workId], references: [id, candidateId, chapterId, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_source_run_fkey")
+  sourceIssue        NovelContinuityReviewIssue @relation("ContinuityRevisionCandidateSourceIssue", fields: [sourceIssueId, sourceRunId, chapterId, sourceCandidateId, workId], references: [id, runId, chapterId, candidateId, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_source_issue_fkey")
+  sourceStoryBible   StoryBible              @relation("ContinuityRevisionCandidateStoryBible", fields: [sourceStoryBibleId, workId], references: [id, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_story_bible_work_fkey")
+  sourceStoryBibleVersion StoryBibleVersion  @relation("ContinuityRevisionCandidateStoryBibleVersion", fields: [sourceStoryBibleId, sourceStoryBibleVersionNo], references: [storyBibleId, versionNo], onDelete: Restrict, map: "novel_continuity_revision_candidates_story_bible_version_fkey")
+
+  @@unique([sourceIssueId, sourceSnapshotDigest], map: "novel_continuity_revision_candidates_issue_snapshot_key")
+  /// 供后续 API / 引用使用的稳定身份键
+  @@unique([id, workId, chapterId], map: "novel_continuity_revision_candidates_identity_key")
+  @@index([chapterId, createdAt], map: "novel_continuity_revision_candidates_chapter_created_at_idx")
+  @@map("novel_continuity_revision_candidates")
 }

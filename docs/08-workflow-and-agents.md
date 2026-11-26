@@ -7230,3 +7230,32 @@ Worker / Coordinator / Runtime / ToolWorkflow。
   九段 E2E **296**、空库 **27 / 37 / 44 / 131**。灵敏度（均恢复）：移除写锁
   digest 重验 → 来源变化用例失败；移除幂等早退 → 重试 Provider 由 0 变 1。
 - 下一步：作者可见的修订候选选择 / 采纳或正式版本 commit 卡，仍必须作者确认。
+
+### C1-D-D-D-R-B-REV-01 Schema 与 guard 引用完整性（本地复审通过）
+
+只修两个阻断项，不扩大范围；服务语义、幂等、source digest、append-only 与
+Q-A / Q-B / Q-C / R-A 行为不变。
+
+- Prisma：新增 `NovelContinuityRevisionCandidate`（全部列、`@map`、
+  `@db.Uuid`、`@db.Char(64)`、`Json`、`@db.Timestamptz(3)`、
+  `@@unique([sourceIssueId, sourceSnapshotDigest])`、
+  `@@unique([id, workId, chapterId])`、`@@index([chapterId, createdAt])`、
+  `@@map`），并补齐 `NovelContinuityReviewRun` / `NovelContinuityReviewIssue`
+  以支撑复合外键 relation；User / Work / Chapter / ChapterCandidate /
+  ReviewRun / ReviewIssue / StoryBible / StoryBibleVersion 八处反向 relation
+  全部使用显式 relation name。唯一键 / 索引名与数据库实际名称用 `map` 对齐，
+  复合外键也带 `map`。`prisma validate` / `prisma generate` 通过；对
+  `novel_continuity_revision_candidates` / `review_runs` / `review_issues`
+  三张表的 `migrate diff` 为空。migration 补一条直接 `author_id → users(id)`
+  外键以与 User relation 对齐（复合 work_author 仍保留）。
+- Database guard：`source_revisions` 除形状 / 七类 / 不重复外，还必须与所选
+  `story_bible_versions(story_bible_id, version_no)` 行的七类
+  `*_artifact_id` / `*_revision_no` **逐项一致**（按 artifactType 排序后比较，
+  天然忽略顺序；缺失 / 额外 / 交换 / 错 revision 一律拒绝）。直接 SQL 无法再
+  写入“类型合法但引用伪造”的行。
+- 新增真实 PostgreSQL 测试：交换两个 artifactId、篡改一个 revisionNo、把
+  concept 槽位换成另一个真实 artifactId 均被拒绝且零行；精确七项允许写入。
+- 测试：workflow **1358**、全仓 **2731**、九段 E2E **296**、空库
+  **27 / 37 / 44 / 131**；三项灵敏度（移除 digest 重验、移除幂等早退、移除
+  guard 引用比对）先失败后恢复 15/15。未改 API / client / UI / Worker /
+  Coordinator / Runtime / ToolWorkflow，未推送远端。

@@ -3040,11 +3040,13 @@ Runtime / ToolWorkflow。
 | AT-WF-896 | append-only | 直接 UPDATE / DELETE 修订候选被触发器拒绝 | 同上（12） |
 | AT-WF-897 | 业务零副作用 | 成功 / 失败 / 幂等后原候选、章节、task、正式版本、Story Bible / Entity / WorkSetting、`task_contexts` / `llm_call_logs` / audit 计数与字段不变 | 同上（13） |
 | AT-WF-898 | DTO 安全边界 | DTO 不含 prompt / raw response / Cookie / Key / 租约 / 原始 snapshot；正文不进入 URL、storage 或日志 | 同上（14） |
+| AT-WF-899 | source_revisions 引用完整性（REV-01） | 直接 SQL：交换两个 artifactId、篡改一个 revisionNo、把 concept 槽位换成另一个真实 artifactId 全部被 INSERT guard 拒绝且零行；仅精确七类 `artifactId / revisionNo` 才允许写入 | 同上（15） |
 
-灵敏度（执行后还原，两次均先失败后恢复 14/14）：
+灵敏度（执行后还原，三次均先失败后恢复 15/15）：
 
 1. 移除写锁内 `source_snapshot_digest` 重验 → AT-WF-889 失败（调用反而成功）；
-2. 移除幂等早退（先查既有候选）→ AT-WF-887 的 Provider 调用数由 0 变 1。
+2. 移除幂等早退（先查既有候选）→ AT-WF-887 的 Provider 调用数由 0 变 1；
+3. 移除 INSERT guard 的 Story Bible 版本七类引用逐项比对 → AT-WF-899 失败（伪造行被写入）。
 
 明确不做：HTTP API / client / UI / 浏览器 E2E；写 `chapter_candidates` /
 `chapter_versions` 或正式正文；自动采纳、Story Bible / Entity / WorkSetting

@@ -1592,11 +1592,20 @@ Story Bible / Entity / WorkSetting，也不创建 task / `task_contexts` /
 - `UNIQUE(id, work_id, chapter_id)`：供后续 API / 引用使用；
 - `content` 1200..200000 字符；两个 digest 必须 64 位小写 hex；
 - `source_revisions` 必须是恰 7 项的 JSON array，类型集合覆盖 Story Memory
-  七类且不重复（INSERT guard 校验元素 exact-key / UUID / 正整数）；
+  七类且不重复（INSERT guard 校验元素 exact-key / UUID / 正整数）；并且必须与所选
+  Story Bible version 行的七类 `artifactId / revisionNo` **逐项一致**，任何缺失 /
+  额外 / 交换 / 错 revision 一律拒绝（REV-01 补强）；
 - INSERT guard 兜底：状态 `candidate`、章节仍可生成、source candidate 仍是
   `candidate`、source run 是候选最近一次且 `succeeded + passed=false`、
   source issue 属于该 run 且**没有 disposition**、Story Bible 是 Work 当前版本
   且与 author 同源；旧 run / 已处置 / 错版本 / 跨链一律拒绝；
+- Prisma `schema.prisma` 已映射本表（`NovelContinuityRevisionCandidate`）以及
+  `NovelContinuityReviewRun` / `NovelContinuityReviewIssue`，含全部列
+  `@map` / `@db.Uuid` / `@db.Char(64)` / `Json` / `@db.Timestamptz(3)`、三个
+  唯一 / 索引名与复合外键 `map`；User / Work / Chapter / ChapterCandidate /
+  ReviewRun / ReviewIssue / StoryBible / StoryBibleVersion 均有反向 relation。
+  `prisma validate` / `prisma generate` 通过，且对这三张表的
+  `migrate diff` 为空（无 schema 漂移）；
 - `UPDATE / DELETE` 一律由触发器拒绝（append-only，不提供改判 / 撤销）。
 
 **C1-D-D-D-R-B 服务口径**：`createNovelContinuityRevisionCandidate` 固定

@@ -431,6 +431,74 @@ interface InsertCandidateOverrides {
   readonly sourceRevisions?: unknown;
 }
 
+/** 读取 Story Bible 当前版本行的七类真实 artifact / revision 引用。 */
+async function versionSourceRevisions(
+  fixture: Fixture,
+): Promise<Array<{ artifactType: string; artifactId: string; revisionNo: number }>> {
+  const rows = await db.$queryRawUnsafe<
+    Array<{
+      conceptArtifactId: string;
+      conceptRevisionNo: number;
+      worldArtifactId: string;
+      worldRevisionNo: number;
+      charactersArtifactId: string;
+      charactersRevisionNo: number;
+      plotArtifactId: string;
+      plotRevisionNo: number;
+      masterOutlineArtifactId: string;
+      masterOutlineRevisionNo: number;
+      volumeOutlineArtifactId: string;
+      volumeOutlineRevisionNo: number;
+      chapterOutlineArtifactId: string;
+      chapterOutlineRevisionNo: number;
+    }>
+  >(
+    `SELECT "concept_artifact_id" AS "conceptArtifactId", "concept_revision_no" AS "conceptRevisionNo",
+            "world_artifact_id" AS "worldArtifactId", "world_revision_no" AS "worldRevisionNo",
+            "characters_artifact_id" AS "charactersArtifactId", "characters_revision_no" AS "charactersRevisionNo",
+            "plot_artifact_id" AS "plotArtifactId", "plot_revision_no" AS "plotRevisionNo",
+            "master_outline_artifact_id" AS "masterOutlineArtifactId", "master_outline_revision_no" AS "masterOutlineRevisionNo",
+            "volume_outline_artifact_id" AS "volumeOutlineArtifactId", "volume_outline_revision_no" AS "volumeOutlineRevisionNo",
+            "chapter_outline_artifact_id" AS "chapterOutlineArtifactId", "chapter_outline_revision_no" AS "chapterOutlineRevisionNo"
+       FROM "story_bible_versions"
+      WHERE "story_bible_id" = $1::uuid AND "version_no" = 1`,
+    fixture.chain.storyBibleId,
+  );
+  const row = rows[0];
+  if (row === undefined) {
+    throw new Error('story bible version 1 missing');
+  }
+  return [
+    {
+      artifactType: 'concept',
+      artifactId: row.conceptArtifactId,
+      revisionNo: row.conceptRevisionNo,
+    },
+    { artifactType: 'world', artifactId: row.worldArtifactId, revisionNo: row.worldRevisionNo },
+    {
+      artifactType: 'characters',
+      artifactId: row.charactersArtifactId,
+      revisionNo: row.charactersRevisionNo,
+    },
+    { artifactType: 'plot', artifactId: row.plotArtifactId, revisionNo: row.plotRevisionNo },
+    {
+      artifactType: 'master_outline',
+      artifactId: row.masterOutlineArtifactId,
+      revisionNo: row.masterOutlineRevisionNo,
+    },
+    {
+      artifactType: 'volume_outline',
+      artifactId: row.volumeOutlineArtifactId,
+      revisionNo: row.volumeOutlineRevisionNo,
+    },
+    {
+      artifactType: 'chapter_outline',
+      artifactId: row.chapterOutlineArtifactId,
+      revisionNo: row.chapterOutlineRevisionNo,
+    },
+  ];
+}
+
 /** 直接 INSERT 一条“看起来合法”的修订候选；用于数据库兜底与绕过测试。 */
 async function insertCandidateRow(
   fixture: Fixture,
@@ -438,6 +506,7 @@ async function insertCandidateRow(
   overrides: InsertCandidateOverrides = {},
 ): Promise<void> {
   const content = overrides.content ?? `${C1_LONG_TEXT}直接插入正文`;
+  const sourceRevisions = overrides.sourceRevisions ?? (await versionSourceRevisions(fixture));
   await db.$executeRawUnsafe(
     `INSERT INTO "${CANDIDATE_TABLE}"
        ("author_id", "work_id", "chapter_id", "source_candidate_id", "source_run_id",
@@ -457,7 +526,7 @@ async function insertCandidateRow(
     overrides.storyBibleId ?? fixture.chain.storyBibleId,
     overrides.storyBibleVersionNo ?? 1,
     overrides.sourceSnapshotDigest ?? digest64(),
-    JSON.stringify(overrides.sourceRevisions ?? sevenSourceRevisions()),
+    JSON.stringify(sourceRevisions),
     content,
     overrides.wordCount ?? 1200,
     overrides.contentDigest ?? digest64(),
@@ -918,6 +987,48 @@ describe('数据库兜底', () => {
 
     expect(await candidateRows(fixture.chain.workId)).toHaveLength(0);
     expect(await candidateRows(disposed.chain.workId)).toHaveLength(0);
+  });
+
+  it('15. source_revisions 必须与 Story Bible 版本七类引用逐项一致：交换 / 篡改 revision / 换合法 artifactId 均拒绝', async () => {
+    const fixture = await seedFixture();
+    const seeded = await seedFailedConclusion(fixture);
+    const refs = await versionSourceRevisions(fixture);
+    const [concept, world] = refs;
+    if (concept === undefined || world === undefined) {
+      throw new Error('missing refs');
+    }
+    const rest = refs.slice(2);
+
+    // 交换两个 artifactId
+    await expect(
+      insertCandidateRow(fixture, seeded, {
+        sourceRevisions: [
+          { ...concept, artifactId: world.artifactId },
+          { ...world, artifactId: concept.artifactId },
+          ...rest,
+        ],
+      }),
+    ).rejects.toThrow(/Story Bible 版本/);
+
+    // 篡改一个 revisionNo
+    await expect(
+      insertCandidateRow(fixture, seeded, {
+        sourceRevisions: [{ ...concept, revisionNo: concept.revisionNo + 1 }, world, ...rest],
+      }),
+    ).rejects.toThrow(/Story Bible 版本/);
+
+    // 换成另一个真实存在的 artifactId（world 的 id 放在 concept 槽位）
+    await expect(
+      insertCandidateRow(fixture, seeded, {
+        sourceRevisions: [{ ...concept, artifactId: world.artifactId }, world, ...rest],
+      }),
+    ).rejects.toThrow(/Story Bible 版本/);
+
+    expect(await candidateRows(fixture.chain.workId)).toHaveLength(0);
+
+    // 精确七项才允许写入
+    await insertCandidateRow(fixture, seeded, { sourceRevisions: refs });
+    expect(await candidateRows(fixture.chain.workId)).toHaveLength(1);
   });
 
   it('12. UPDATE / DELETE 修订候选被 append-only 触发器拒绝', async () => {

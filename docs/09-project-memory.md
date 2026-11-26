@@ -172,6 +172,15 @@
   不写现有候选 / 正式版本 / Story Bible / Entity / WorkSetting，不建 task、
   不接 API / client / UI / Worker / Coordinator；下一步作者可见的候选选择 /
   采纳或正式版本 commit 卡）
+  C1-D-D-D-R-B-REV-01 schema / guard 引用完整性修复本地复审通过
+  （补 `NovelContinuityRevisionCandidate` + ReviewRun / ReviewIssue Prisma
+  model 与八处反向 relation；列 / @map / 唯一键 / 索引名 / 复合外键对齐，
+  prisma validate / generate 通过，三张 continuity 表 migrate diff 为空；
+  INSERT guard 增加 `source_revisions` 与 Story Bible version 七类
+  artifactId / revisionNo 逐项比对；新增交换 / 篡改 revision / 换合法
+  artifactId 负例与精确七项正例；workflow 1357 → **1358** / 全仓 2730 →
+  **2731** / 九段 E2E **296** / 空库 **27 / 37 / 44 / 131**；
+  服务、幂等、digest、append-only 与 Q-A / Q-B / Q-C / R-A 行为不变）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2851,6 +2860,19 @@ C1-D-D-D-K 卡：
   Entity / WorkSetting，不建 task、不写 `task_contexts` / `llm_call_logs` /
   audit，不接 API / client / UI / Worker / Coordinator / Runtime /
   ToolWorkflow；下一步作者可见的候选选择 / 采纳或正式版本 commit 卡。
+- **C1-D-D-D-R-B-REV-01**：修复复审两个阻断项。①`schema.prisma` 新增
+  `NovelContinuityRevisionCandidate`、`NovelContinuityReviewRun`、
+  `NovelContinuityReviewIssue` 三个 model（全部列 / @map / 类型 / 唯一键 /
+  索引 / 复合外键 map），并在 User / Work / Chapter / ChapterCandidate /
+  ReviewRun / ReviewIssue / StoryBible / StoryBibleVersion 补 8 处反向
+  relation；`prisma validate`、`prisma generate` 通过，三张 continuity 表
+  `migrate diff` 为空；migration 补直接 `author_id` 外键与 User relation
+  对齐。②INSERT guard 新增 `source_revisions` 与所选 Story Bible version
+  七类 `artifactId / revisionNo` 逐项比对（排序后比较），伪造 / 交换 /
+  篡改 / 换 id 全部拒绝。新增 1 条真实 PostgreSQL 测试（含 3 个负例 + 1 个
+  正例）；workflow 1357 → **1358**、全仓 2730 → **2731**、九段 E2E **296**、
+  空库 **27 / 37 / 44 / 131**；三项灵敏度先失败后恢复 15/15；未改服务语义、
+  API / client / UI / Worker / Coordinator / Runtime / ToolWorkflow。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3493,6 +3515,17 @@ C1-D-D-D-R-B 完成后的当前收集基线（本地实跑）：
 | 全仓离线实跑 | **2730**（web 1046 + workflow 1357 + worker 75 + 其余 252） |
 | 浏览器 E2E | **296**（九段生产模式，本卡未新增 E2E） |
 | migrations / 表 / 触发器 / CHECK | **27 / 37 / 44 / 131** |
+
+C1-D-D-D-R-B-REV-01 完成后的当前收集基线（本地实跑）：
+
+| 项目 | 数量 |
+| --- | --- |
+| workflow 单测 | **1358**（1357 → 1358，新增 1 条真实 PostgreSQL 引用完整性测试） |
+| web 单测 | **1046**（未改 web） |
+| worker 单测 | **75**（未改 worker） |
+| 全仓离线实跑 | **2731**（web 1046 + workflow 1358 + worker 75 + 其余 252） |
+| 浏览器 E2E | **296**（九段生产模式，本轮未新增 E2E） |
+| migrations / 表 / 触发器 / CHECK | **27 / 37 / 44 / 131**（无新 migration；仅补强既有未推送 migration） |
 
 
 

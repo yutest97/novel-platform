@@ -91,6 +91,14 @@ ALTER TABLE "novel_continuity_revision_candidates"
     REFERENCES "works"("id", "author_id")
     ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- 作者外键：与 Prisma schema 的 User relation 对齐（复合 work_author 已保证同一作者，
+-- 这里补一条直接外键，避免 schema / 数据库漂移）
+ALTER TABLE "novel_continuity_revision_candidates"
+    ADD CONSTRAINT "novel_continuity_revision_candidates_author_id_fkey"
+    FOREIGN KEY ("author_id")
+    REFERENCES "users"("id")
+    ON DELETE RESTRICT ON UPDATE CASCADE;
+
 -- 章节必须属于同一 Work
 ALTER TABLE "novel_continuity_revision_candidates"
     ADD CONSTRAINT "novel_continuity_revision_candidates_chapter_work_fkey"
@@ -192,8 +200,11 @@ DECLARE
   candidate_status TEXT;
   target_run RECORD;
   bible RECORD;
+  bible_version RECORD;
   rev JSONB;
   seen TEXT[] := ARRAY[]::TEXT[];
+  expected JSONB;
+  actual JSONB;
 BEGIN
   IF NEW."status" <> 'candidate' THEN
     RAISE EXCEPTION 'continuity 修订候选初始状态只能是 candidate'
@@ -357,6 +368,76 @@ BEGIN
 
   IF cardinality(seen) <> 7 THEN
     RAISE EXCEPTION 'source_revisions 必须覆盖七个不同的 artifactType'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  -- 关键校验：source_revisions 必须与所选 Story Bible 版本行的七类引用逐项一致。
+  -- 只校验形状会让直接 SQL 写入“7 个类型合法但 artifactId / revisionNo 伪造”的行。
+  SELECT v."concept_artifact_id", v."concept_revision_no",
+         v."world_artifact_id", v."world_revision_no",
+         v."characters_artifact_id", v."characters_revision_no",
+         v."plot_artifact_id", v."plot_revision_no",
+         v."master_outline_artifact_id", v."master_outline_revision_no",
+         v."volume_outline_artifact_id", v."volume_outline_revision_no",
+         v."chapter_outline_artifact_id", v."chapter_outline_revision_no"
+    INTO bible_version
+    FROM "story_bible_versions" v
+   WHERE v."story_bible_id" = NEW."source_story_bible_id"
+     AND v."version_no" = NEW."source_story_bible_version_no";
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'continuity 修订候选的 Story Bible 版本不存在'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  expected := (
+    SELECT jsonb_agg(item ORDER BY item ->> 'artifactType')
+      FROM (VALUES
+        (jsonb_build_object(
+          'artifactType', 'concept',
+          'artifactId', bible_version."concept_artifact_id",
+          'revisionNo', bible_version."concept_revision_no"
+        )),
+        (jsonb_build_object(
+          'artifactType', 'world',
+          'artifactId', bible_version."world_artifact_id",
+          'revisionNo', bible_version."world_revision_no"
+        )),
+        (jsonb_build_object(
+          'artifactType', 'characters',
+          'artifactId', bible_version."characters_artifact_id",
+          'revisionNo', bible_version."characters_revision_no"
+        )),
+        (jsonb_build_object(
+          'artifactType', 'plot',
+          'artifactId', bible_version."plot_artifact_id",
+          'revisionNo', bible_version."plot_revision_no"
+        )),
+        (jsonb_build_object(
+          'artifactType', 'master_outline',
+          'artifactId', bible_version."master_outline_artifact_id",
+          'revisionNo', bible_version."master_outline_revision_no"
+        )),
+        (jsonb_build_object(
+          'artifactType', 'volume_outline',
+          'artifactId', bible_version."volume_outline_artifact_id",
+          'revisionNo', bible_version."volume_outline_revision_no"
+        )),
+        (jsonb_build_object(
+          'artifactType', 'chapter_outline',
+          'artifactId', bible_version."chapter_outline_artifact_id",
+          'revisionNo', bible_version."chapter_outline_revision_no"
+        ))
+      ) AS t(item)
+  );
+
+  actual := (
+    SELECT jsonb_agg(item ORDER BY item ->> 'artifactType')
+      FROM jsonb_array_elements(NEW."source_revisions") AS e(item)
+  );
+
+  IF actual IS DISTINCT FROM expected THEN
+    RAISE EXCEPTION 'source_revisions 必须与所选 Story Bible 版本的七类 artifactId / revisionNo 逐项一致'
       USING ERRCODE = 'restrict_violation';
   END IF;
 
