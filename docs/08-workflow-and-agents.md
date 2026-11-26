@@ -7259,3 +7259,53 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   **27 / 37 / 44 / 131**；三项灵敏度（移除 digest 重验、移除幂等早退、移除
   guard 引用比对）先失败后恢复 15/15。未改 API / client / UI / Worker /
   Coordinator / Runtime / ToolWorkflow，未推送远端。
+
+### C1-D-D-D-R-C 修订候选 API 与严格 client（实现完成、待本地复审）
+
+只把 R-B 的核心能力暴露给作者会话，不重写 Provider / source digest / 幂等，
+不接 UI / Worker / Coordinator / Runtime / ToolWorkflow。
+
+- 新增目录：
+  `apps/web/app/api/works/[id]/chapters/[chapterId]/candidates/[candidateId]/
+  continuity-review/issues/[issueId]/revision-candidate/route.ts`。
+- `POST`：`assertTrustedOrigin` → `requireAuthorSession` → 四个路径 id
+  `normalizeUuid` → `readJsonObject` → `rejectUnknownFields(['runId'])` →
+  `runId` UUID → 服务端 Provider → `createNovelContinuityRevisionCandidate`。
+  - body 恰 `{ runId }`；author / provider / model / prompt / requestId / 正文
+    不可提交；
+  - Provider：`readProviderConfig()` 为 `mock` 时使用
+    `createNovelMockProvider()`（按修订 Agent 身份返回确定性输出），否则
+    `createModelProvider(config)`；配置失败稳定 502 `MODEL_NOT_CONFIGURED`，
+    不回显 Key / Base URL / 环境变量名；
+  - 201 首次 / 200 同快照幂等；409 `CONTINUITY_REVISION_ISSUE_NOT_OPEN` /
+    409 `CONTINUITY_REVISION_SOURCE_CHANGED`；404 `CONTINUITY_ISSUE_NOT_FOUND`
+    （归属 / 旧 run / 跨作者统一）；400 `VALIDATION_FAILED`；
+  - 响应恰为 R-B DTO 20 字段 + `Cache-Control: no-store`。
+- `GET`：只读；`requireAuthorSession` → 新增
+  `readLatestNovelContinuityRevisionCandidate(db, input)`，在
+  `RepeatableRead` 内依次校验 Work / Chapter / source candidate / issue 同链，
+  再取 `ORDER BY created_at DESC, id DESC LIMIT 1`。
+  - 无候选 / 跨作者 / 错链统一 404
+    `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`（新增唯一错误码）；
+  - 不检查 disposition，issue 后来被处置仍可读取既有候选；
+  - 不读 Provider 配置、不写任何表；返回同一 20 字段 DTO，
+    `deduplicated` 固定 `false`。
+- web `api.ts`：新增 `ContinuityRevisionCandidate`（20 字段）、
+  `ContinuityRevisionSourceRevision` / `CONTINUITY_REVISION_SOURCE_KEYS`、
+  `parseContinuityRevisionCandidate`、
+  `fetchContinuityRevisionCandidate` / `createContinuityRevisionCandidate`。
+  - 本地 UUID 校验失败 → 400 `VALIDATION_FAILED` 且零请求；
+  - GET 只接受 200 且 `deduplicated=false`；POST 只接受 200/201，201 必须
+    `false`、200 必须 `true`；
+  - `sourceRevisions` 恰 7 项、七类各一次、`artifactId` UUID、`revisionNo`
+    正整数；content 1..200000、summary 1..1000、evidence 1..300；
+  - 400 / 401 / 403 / 404 / 409 稳定错误码原样保留；畸形响应收敛
+    `INTERNAL_ERROR` 且不回显正文；
+  - 支持 `AbortSignal`；不写 URL / localStorage / sessionStorage / 日志。
+- 测试：route **12** 条真实 PostgreSQL（含本地 OpenAI 兼容服务在 Provider
+  调用期间真实改库验证 409）；client **16** 条；两项灵敏度（GET 去掉
+  issue / candidate 归属过滤、client 去掉 200/201 dedup 一致性）先失败后恢复。
+- 明确不做：UI / React / 浏览器 E2E；Worker / Coordinator / Runtime /
+  ToolWorkflow；改 R-B migration / guard / service；改 Q-A / Q-B / Q-C；
+  写 chapter candidates / versions / 正式正文；Story Bible / Entity /
+  WorkSetting 写回；推送远端。

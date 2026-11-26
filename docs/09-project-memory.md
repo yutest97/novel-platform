@@ -181,6 +181,20 @@
   artifactId 负例与精确七项正例；workflow 1357 → **1358** / 全仓 2730 →
   **2731** / 九段 E2E **296** / 空库 **27 / 37 / 44 / 131**；
   服务、幂等、digest、append-only 与 Q-A / Q-B / Q-C / R-A 行为不变）
+  C1-D-D-D-R-C Continuity 修订候选 API / client 实现完成、待本地复审
+  （新增作者会话下的 GET|POST
+  `.../continuity-review/issues/:issueId/revision-candidate`：POST body 恰
+  `{runId}`、Provider 仅服务端配置、复用 R-B 服务（201 首次 / 200 同快照幂等 /
+  409 来源变化 / 409 问题已处置 / 404 统一归属链）；GET 读取该 issue 最新候选，
+  无候选 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`；严格 20 字段 DTO、
+  no-store、Origin / session / UUID / unknown-field 门禁；web 新增严格
+  types / parser / `fetchContinuityRevisionCandidate` /
+  `createContinuityRevisionCandidate`，本地非法零请求、GET dedup=false、
+  POST 200/201 dedup 一致、signal、稳定错误码、不写 URL / storage / 日志；
+  route **12** + client **16** 条测试；不接 UI / React / 浏览器 E2E / Worker /
+  Coordinator / Runtime / ToolWorkflow，不改 R-B migration / guard / service
+  与 Q-A / Q-B / Q-C、chapter candidates / versions、Story Bible / Entity /
+  WorkSetting；无 migration）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2873,6 +2887,27 @@ C1-D-D-D-K 卡：
   正例）；workflow 1357 → **1358**、全仓 2730 → **2731**、九段 E2E **296**、
   空库 **27 / 37 / 44 / 131**；三项灵敏度先失败后恢复 15/15；未改服务语义、
   API / client / UI / Worker / Coordinator / Runtime / ToolWorkflow。
+- **C1-D-D-D-R-C 修订候选 API 与 client**：新增作者会话下的
+  `GET|POST /api/works/:workId/chapters/:chapterId/candidates/:candidateId/
+  continuity-review/issues/:issueId/revision-candidate`。POST body 恰
+  `{ runId }`，provider / model 仅服务端配置，直接复用 R-B
+  `createNovelContinuityRevisionCandidate`（不重写 provider / source digest /
+  幂等）：首次 201、同 issue + 同来源快照 200 `deduplicated=true`、issue 已
+  处置 409 `CONTINUITY_REVISION_ISSUE_NOT_OPEN`、生成期间来源变化 409
+  `CONTINUITY_REVISION_SOURCE_CHANGED`、归属 / 旧 run / 跨作者统一 404
+  `CONTINUITY_ISSUE_NOT_FOUND`、未知字段 / 畸形 UUID 400 `VALIDATION_FAILED`、
+  Provider 配置失败 502 `MODEL_NOT_CONFIGURED`。GET 经新增只读
+  `RepeatableRead` 服务读取该 issue 最新候选（`created_at DESC, id DESC`），
+  无候选 / 跨作者 / 错链统一 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`；
+  已处置 issue 的既有候选仍可读。响应恰为 R-B 的 20 字段 DTO、`no-store`。
+  web `api.ts` 新增严格 types / parser 与 `fetchContinuityRevisionCandidate` /
+  `createContinuityRevisionCandidate`：本地非法 UUID 零请求、GET
+  `deduplicated` 必须 `false`、POST 201/200 与 dedup 严格一致、支持 signal、
+  400/401/403/404/409 稳定码原样保留、不写 URL / localStorage /
+  sessionStorage / 日志。新增 route **12** + client **16** 条测试；不接
+  UI / React / 浏览器 E2E / Worker / Coordinator / Runtime / ToolWorkflow，
+  不改 R-B migration / guard / service、Q-A / Q-B / Q-C、chapter candidates /
+  versions、Story Bible / Entity / WorkSetting；无 migration。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
@@ -3526,6 +3561,17 @@ C1-D-D-D-R-B-REV-01 完成后的当前收集基线（本地实跑）：
 | 全仓离线实跑 | **2731**（web 1046 + workflow 1358 + worker 75 + 其余 252） |
 | 浏览器 E2E | **296**（九段生产模式，本轮未新增 E2E） |
 | migrations / 表 / 触发器 / CHECK | **27 / 37 / 44 / 131**（无新 migration；仅补强既有未推送 migration） |
+
+C1-D-D-D-R-C 完成后的当前收集基线（本地实跑）：
+
+| 项目 | 数量 |
+| --- | --- |
+| workflow 单测 | **1358**（未改 workflow 服务语义；仅新增只读读取服务） |
+| web 单测 | **1074**（1046 → 1074，新增 route 12 + client 16） |
+| worker 单测 | **75**（未改 worker） |
+| 全仓离线实跑 | **2759**（web 1074 + workflow 1358 + worker 75 + 其余 252） |
+| 浏览器 E2E | **296**（九段生产模式，本卡不接 UI / 浏览器 E2E） |
+| migrations / 表 / 触发器 / CHECK | **27 / 37 / 44 / 131**（无新 migration） |
 
 
 

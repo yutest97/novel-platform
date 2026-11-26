@@ -119,6 +119,11 @@ export type ApiErrorCode =
   // Continuity 问题处置（C1-D-D-D-Q-B）：问题不存在 / 已做出不同处置
   | 'CONTINUITY_ISSUE_NOT_FOUND'
   | 'CONTINUITY_ISSUE_DISPOSITION_CONFLICT'
+  // Continuity 修订草稿 / 候选（C1-D-D-D-R-A / R-B）：问题已处置 / 来源已变化
+  | 'CONTINUITY_REVISION_ISSUE_NOT_OPEN'
+  | 'CONTINUITY_REVISION_SOURCE_CHANGED'
+  // Continuity 修订候选读取（C1-D-D-D-R-C）：该 issue 还没有修订候选
+  | 'CONTINUITY_REVISION_CANDIDATE_NOT_FOUND'
   // 章节摘要（A2-D-D）：该版本还没有成功落盘的摘要
   | 'SUMMARY_NOT_FOUND'
   // Coordinator 问答（C1-A）：不存在 / 版本冲突 / 回答冲突 / 状态不允许
@@ -196,6 +201,9 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   CONTINUITY_REVIEW_NOT_FOUND: '该候选还没有连续性审阅结果',
   CONTINUITY_ISSUE_NOT_FOUND: '连续性问题不存在',
   CONTINUITY_ISSUE_DISPOSITION_CONFLICT: '该连续性问题已做出不同处置，不能改判',
+  CONTINUITY_REVISION_ISSUE_NOT_OPEN: '该连续性问题已处置，不能再生成修订草稿',
+  CONTINUITY_REVISION_SOURCE_CHANGED: '修订来源已变化，请重新生成修订草稿',
+  CONTINUITY_REVISION_CANDIDATE_NOT_FOUND: '该连续性问题还没有修订候选',
   SUMMARY_NOT_FOUND: '该版本还没有摘要',
   NOVEL_RUN_NOT_FOUND: '小说创作问答不存在',
   NOVEL_RUN_VERSION_CONFLICT: '问答版本已更新，请刷新后重试',
@@ -5360,6 +5368,372 @@ export async function saveContinuityIssueDisposition(input: {
     parsed = parseContinuityIssueDispositionResult(body);
   } catch (error) {
     if (error instanceof ContinuityIssueDispositionPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+
+  if (status === 201 && parsed.deduplicated !== false) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  if (status === 200 && parsed.deduplicated !== true) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  return parsed;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Continuity 修订候选（C1-D-D-D-R-C）                                          */
+/* -------------------------------------------------------------------------- */
+
+/** Story Memory 七类来源引用键（顺序与契约一致）。 */
+export const CONTINUITY_REVISION_SOURCE_KEYS = [
+  'concept',
+  'world',
+  'characters',
+  'plot',
+  'master_outline',
+  'volume_outline',
+  'chapter_outline',
+] as const;
+
+export type ContinuityRevisionSourceKey = (typeof CONTINUITY_REVISION_SOURCE_KEYS)[number];
+
+/** 一条 Story Memory 安全引用（恰好 3 字段）。 */
+export interface ContinuityRevisionSourceRevision {
+  readonly artifactType: ContinuityRevisionSourceKey;
+  readonly artifactId: string;
+  readonly revisionNo: number;
+}
+
+/** 作者确认保存的修订候选（恰好 20 字段，不含 prompt / raw response / Key / 租约）。 */
+export interface ContinuityRevisionCandidate {
+  readonly candidateId: string;
+  readonly workId: string;
+  readonly chapterId: string;
+  readonly sourceCandidateId: string;
+  readonly sourceRunId: string;
+  readonly sourceIssueId: string;
+  readonly sourceSnapshotDigest: string;
+  readonly contentDigest: string;
+  readonly content: string;
+  readonly wordCount: number;
+  readonly addressedIssueEvidence: string;
+  readonly changeSummary: string;
+  readonly storyBibleId: string;
+  readonly storyBibleVersionNo: number;
+  readonly sourceRevisions: readonly ContinuityRevisionSourceRevision[];
+  readonly status: 'candidate';
+  readonly provider: string;
+  readonly model: string;
+  readonly createdAt: string;
+  readonly deduplicated: boolean;
+}
+
+/** 成功响应字段白名单（顺序与契约一致）。 */
+const CONTINUITY_REVISION_CANDIDATE_KEYS = [
+  'candidateId',
+  'workId',
+  'chapterId',
+  'sourceCandidateId',
+  'sourceRunId',
+  'sourceIssueId',
+  'sourceSnapshotDigest',
+  'contentDigest',
+  'content',
+  'wordCount',
+  'addressedIssueEvidence',
+  'changeSummary',
+  'storyBibleId',
+  'storyBibleVersionNo',
+  'sourceRevisions',
+  'status',
+  'provider',
+  'model',
+  'createdAt',
+  'deduplicated',
+] as const;
+
+const CONTINUITY_REVISION_SOURCE_REVISION_KEYS = [
+  'artifactType',
+  'artifactId',
+  'revisionNo',
+] as const;
+
+const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+
+class ContinuityRevisionCandidatePayloadError extends Error {
+  constructor() {
+    super('Continuity 修订候选响应不合法');
+    this.name = 'ContinuityRevisionCandidatePayloadError';
+  }
+}
+
+function continuityRevisionCandidateFail(): never {
+  throw new ContinuityRevisionCandidatePayloadError();
+}
+
+function continuityRevisionCandidateObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    continuityRevisionCandidateFail();
+  }
+  const raw = value as Record<string, unknown>;
+  if (Object.getOwnPropertySymbols(raw).length > 0) {
+    continuityRevisionCandidateFail();
+  }
+  const names = Object.getOwnPropertyNames(raw);
+  if (names.length !== CONTINUITY_REVISION_CANDIDATE_KEYS.length) {
+    continuityRevisionCandidateFail();
+  }
+  for (const name of names) {
+    if (!(CONTINUITY_REVISION_CANDIDATE_KEYS as readonly string[]).includes(name)) {
+      continuityRevisionCandidateFail();
+    }
+  }
+  return raw;
+}
+
+function continuityRevisionCandidateUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    continuityRevisionCandidateFail();
+  }
+  return value;
+}
+
+function continuityRevisionCandidateDigest(value: unknown): string {
+  if (typeof value !== 'string' || !DIGEST_PATTERN.test(value)) {
+    continuityRevisionCandidateFail();
+  }
+  return value;
+}
+
+function continuityRevisionCandidateText(value: unknown, min: number, max: number): string {
+  if (typeof value !== 'string' || value.length < min || value.length > max) {
+    continuityRevisionCandidateFail();
+  }
+  return value;
+}
+
+function continuityRevisionCandidatePositiveInt(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    continuityRevisionCandidateFail();
+  }
+  return value;
+}
+
+function continuityRevisionCandidateTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || value === '' || Number.isNaN(Date.parse(value))) {
+    continuityRevisionCandidateFail();
+  }
+  return value;
+}
+
+function continuityRevisionSourceRevisions(
+  value: unknown,
+): readonly ContinuityRevisionSourceRevision[] {
+  if (!Array.isArray(value) || value.length !== CONTINUITY_REVISION_SOURCE_KEYS.length) {
+    continuityRevisionCandidateFail();
+  }
+  const seen = new Set<string>();
+  const revisions: ContinuityRevisionSourceRevision[] = [];
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      continuityRevisionCandidateFail();
+    }
+    const raw = item as Record<string, unknown>;
+    if (Object.getOwnPropertySymbols(raw).length > 0) {
+      continuityRevisionCandidateFail();
+    }
+    const names = Object.getOwnPropertyNames(raw);
+    if (names.length !== CONTINUITY_REVISION_SOURCE_REVISION_KEYS.length) {
+      continuityRevisionCandidateFail();
+    }
+    for (const name of names) {
+      if (!(CONTINUITY_REVISION_SOURCE_REVISION_KEYS as readonly string[]).includes(name)) {
+        continuityRevisionCandidateFail();
+      }
+    }
+    const artifactType = raw['artifactType'];
+    if (
+      typeof artifactType !== 'string' ||
+      !(CONTINUITY_REVISION_SOURCE_KEYS as readonly string[]).includes(artifactType)
+    ) {
+      continuityRevisionCandidateFail();
+    }
+    if (seen.has(artifactType)) {
+      continuityRevisionCandidateFail();
+    }
+    seen.add(artifactType);
+    revisions.push({
+      artifactType: artifactType as ContinuityRevisionSourceKey,
+      artifactId: continuityRevisionCandidateUuid(raw['artifactId']),
+      revisionNo: continuityRevisionCandidatePositiveInt(raw['revisionNo']),
+    });
+  }
+  if (seen.size !== CONTINUITY_REVISION_SOURCE_KEYS.length) {
+    continuityRevisionCandidateFail();
+  }
+  return revisions;
+}
+
+/**
+ * 严格解析修订候选 DTO（C1-D-D-D-R-C）。
+ *
+ * - 恰好 20 字段；未知 / 缺失 / Symbol 键 / 数组 / null 一律拒绝；
+ * - UUID / 64 位小写 hex digest / 正安全整数 / 可解析时间戳严格校验；
+ * - `content` 1..200000、`changeSummary` 1..1000、`addressedIssueEvidence` 1..300；
+ * - `sourceRevisions` 恰 7 项且七类 `artifactType` 各出现一次，
+ *   `artifactId` 是 UUID，`revisionNo` 是正整数；
+ * - `status` 固定 `candidate`，`deduplicated` 必须是 boolean。
+ */
+export function parseContinuityRevisionCandidate(value: unknown): ContinuityRevisionCandidate {
+  const raw = continuityRevisionCandidateObject(value);
+  const status = raw['status'];
+  if (status !== 'candidate') {
+    continuityRevisionCandidateFail();
+  }
+  const deduplicated = raw['deduplicated'];
+  if (typeof deduplicated !== 'boolean') {
+    continuityRevisionCandidateFail();
+  }
+  return {
+    candidateId: continuityRevisionCandidateUuid(raw['candidateId']),
+    workId: continuityRevisionCandidateUuid(raw['workId']),
+    chapterId: continuityRevisionCandidateUuid(raw['chapterId']),
+    sourceCandidateId: continuityRevisionCandidateUuid(raw['sourceCandidateId']),
+    sourceRunId: continuityRevisionCandidateUuid(raw['sourceRunId']),
+    sourceIssueId: continuityRevisionCandidateUuid(raw['sourceIssueId']),
+    sourceSnapshotDigest: continuityRevisionCandidateDigest(raw['sourceSnapshotDigest']),
+    contentDigest: continuityRevisionCandidateDigest(raw['contentDigest']),
+    content: continuityRevisionCandidateText(raw['content'], 1, 200_000),
+    wordCount: continuityRevisionCandidatePositiveInt(raw['wordCount']),
+    addressedIssueEvidence: continuityRevisionCandidateText(raw['addressedIssueEvidence'], 1, 300),
+    changeSummary: continuityRevisionCandidateText(raw['changeSummary'], 1, 1000),
+    storyBibleId: continuityRevisionCandidateUuid(raw['storyBibleId']),
+    storyBibleVersionNo: continuityRevisionCandidatePositiveInt(raw['storyBibleVersionNo']),
+    sourceRevisions: continuityRevisionSourceRevisions(raw['sourceRevisions']),
+    status: 'candidate',
+    provider: continuityRevisionCandidateText(raw['provider'], 1, 200),
+    model: continuityRevisionCandidateText(raw['model'], 1, 200),
+    createdAt: continuityRevisionCandidateTimestamp(raw['createdAt']),
+    deduplicated,
+  };
+}
+
+function continuityRevisionCandidatePath(
+  workId: string,
+  chapterId: string,
+  candidateId: string,
+  issueId: string,
+): string {
+  return `/api/works/${encodeURIComponent(workId)}/chapters/${encodeURIComponent(
+    chapterId,
+  )}/candidates/${encodeURIComponent(candidateId)}/continuity-review/issues/${encodeURIComponent(
+    issueId,
+  )}/revision-candidate`;
+}
+
+/**
+ * 读取某条 Continuity 问题**最新一条**修订候选（C1-D-D-D-R-C，只读）。
+ *
+ * - 四个 id 先在本地做 UUID 校验，非法时 400 `VALIDATION_FAILED` 且零请求；
+ * - 只发同源 GET，`credentials: 'same-origin'`、`cache: 'no-store'`，支持 signal；
+ * - 只接受 200；`deduplicated` 必须为 `false`（读取不是幂等命中）；
+ * - 401 / 403 / 404 稳定错误码由 `apiRequest` 原样上抛；
+ * - 畸形响应收敛 `INTERNAL_ERROR`，不回显服务端正文；
+ * - 不写 localStorage / sessionStorage / URL / 日志。
+ */
+export async function fetchContinuityRevisionCandidate(input: {
+  readonly workId: string;
+  readonly chapterId: string;
+  readonly candidateId: string;
+  readonly issueId: string;
+  readonly signal?: AbortSignal;
+}): Promise<ContinuityRevisionCandidate> {
+  for (const id of [input.workId, input.chapterId, input.candidateId, input.issueId]) {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+      throw new ApiError('VALIDATION_FAILED', 400);
+    }
+  }
+
+  const { status, body } = await apiRequest(
+    continuityRevisionCandidatePath(
+      input.workId,
+      input.chapterId,
+      input.candidateId,
+      input.issueId,
+    ),
+    input.signal === undefined ? {} : { signal: input.signal },
+  );
+  if (status !== 200) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+
+  let parsed: ContinuityRevisionCandidate;
+  try {
+    parsed = parseContinuityRevisionCandidate(body);
+  } catch (error) {
+    if (error instanceof ContinuityRevisionCandidatePayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+
+  if (parsed.deduplicated !== false) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  return parsed;
+}
+
+/**
+ * 作者显式创建一条 Continuity 修订候选（C1-D-D-D-R-C）。
+ *
+ * - 五个 id（含 `runId`）先在本地做 UUID 校验，非法时 400 且零请求；
+ * - 只发同源 POST，body 恰好 `{ runId }`；author / provider / model / prompt
+ *   只来自服务端，客户端不可提交；
+ * - 只接受 200 / 201：201 必须 `deduplicated=false`，200 必须
+ *   `deduplicated=true`，否则 `INTERNAL_ERROR`；
+ * - 400 / 401 / 403 / 404 / 409 稳定错误码由 `apiRequest` 原样上抛；
+ * - 畸形响应收敛 `INTERNAL_ERROR`，不回显服务端正文；
+ * - 不写 localStorage / sessionStorage / URL / 日志。
+ */
+export async function createContinuityRevisionCandidate(input: {
+  readonly workId: string;
+  readonly chapterId: string;
+  readonly candidateId: string;
+  readonly issueId: string;
+  readonly runId: string;
+  readonly signal?: AbortSignal;
+}): Promise<ContinuityRevisionCandidate> {
+  for (const id of [input.workId, input.chapterId, input.candidateId, input.issueId, input.runId]) {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+      throw new ApiError('VALIDATION_FAILED', 400);
+    }
+  }
+
+  const { status, body } = await apiRequest(
+    continuityRevisionCandidatePath(
+      input.workId,
+      input.chapterId,
+      input.candidateId,
+      input.issueId,
+    ),
+    {
+      method: 'POST',
+      body: { runId: input.runId },
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    },
+  );
+
+  if (status !== 200 && status !== 201) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+
+  let parsed: ContinuityRevisionCandidate;
+  try {
+    parsed = parseContinuityRevisionCandidate(body);
+  } catch (error) {
+    if (error instanceof ContinuityRevisionCandidatePayloadError) {
       throw new ApiError('INTERNAL_ERROR', status);
     }
     throw error;

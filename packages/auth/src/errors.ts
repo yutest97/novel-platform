@@ -67,6 +67,8 @@ export type AuthErrorCode =
   | 'CONTINUITY_REVISION_ISSUE_NOT_OPEN'
   // Continuity 修订候选（C1-D-D-D-R-B）：生成后来源链已变化，不能入库
   | 'CONTINUITY_REVISION_SOURCE_CHANGED'
+  // Continuity 修订候选读取（C1-D-D-D-R-C）：该 issue 还没有修订候选
+  | 'CONTINUITY_REVISION_CANDIDATE_NOT_FOUND'
   // 章节版本摘要只读接口（A2-D-D）：该版本还没有成功落库的摘要
   | 'SUMMARY_NOT_FOUND'
   // 小说创作问答（C1-A）：运行不存在 / 版本或回答冲突 / 状态不允许回答
@@ -176,6 +178,8 @@ const STATUS_BY_CODE: Record<AuthErrorCode, number> = {
   CONTINUITY_REVISION_ISSUE_NOT_OPEN: 409,
   // 生成期间来源候选 / run / issue / 处置 / Story Memory 已变化：不得入库
   CONTINUITY_REVISION_SOURCE_CHANGED: 409,
+  // 统一 404：不区分"没有修订候选"与"不是你的作品 / 章节 / 候选 / 问题"
+  CONTINUITY_REVISION_CANDIDATE_NOT_FOUND: 404,
   // 摘要不存在（含"不是你的作品 / 章节 / 版本"与"尚未生成"）
   SUMMARY_NOT_FOUND: 404,
   // 统一 404：不区分"不存在"与"不是当前作者的运行"，避免探测
@@ -287,6 +291,8 @@ const MESSAGE_BY_CODE: Record<AuthErrorCode, string> = {
   CONTINUITY_REVISION_ISSUE_NOT_OPEN: '该连续性问题已处置，不能再生成修订草稿',
   // 生成后来源链已变化：不覆盖、不重试，零写入
   CONTINUITY_REVISION_SOURCE_CHANGED: '修订来源已变化，请重新生成修订草稿',
+  // 统一 404：不区分"尚未生成"与"不是你的"
+  CONTINUITY_REVISION_CANDIDATE_NOT_FOUND: '该连续性问题还没有修订候选',
   // 同样统一 404，不区分"尚未生成"与"不是你的"
   SUMMARY_NOT_FOUND: '章节摘要不存在',
   // 统一 404，不区分"不存在"与"不是当前作者"

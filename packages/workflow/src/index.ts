@@ -1069,3 +1069,8 @@ export {
   type CreateNovelContinuityRevisionCandidateInput,
   type NovelContinuityRevisionCandidateRecord,
 } from './novel/continuity-revision-candidate-service.js';
+
+export {
+  readLatestNovelContinuityRevisionCandidate,
+  type ReadLatestNovelContinuityRevisionCandidateInput,
+} from './novel/continuity-revision-candidate-read.js';

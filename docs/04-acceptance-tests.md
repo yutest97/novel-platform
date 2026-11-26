@@ -3063,3 +3063,34 @@ ToolWorkflow / 队列；修订 diff / 历史 / 撤销 / 改判；推送远端。
 UI / 浏览器 E2E；自动标记 handled / ignored；自动采纳、正式版本 / Story
 Bible / Entity / WorkSetting 写回；Coordinator / Runtime / ToolWorkflow /
 Worker / 队列；自动重试、批量问题或自由重写循环；推送远端。
+
+### C1-D-D-D-R-C 修订候选 API 与 client（真实 PostgreSQL + 无浏览器）
+
+| 编号 | 场景 | 期望 | 证据 |
+| --- | --- | --- | --- |
+| AT-WF-901 | POST 首次创建 | 作者会话下 `POST .../revision-candidate` body 恰 `{ runId }` 返回 201、`Cache-Control: no-store`、响应恰 20 字段、`deduplicated=false`、provider / model 来自服务端、DB 恰 1 行 | `apps/web/test/continuity-review-revision-candidate-api.test.ts`（1） |
+| AT-WF-902 | POST 同快照幂等 | 同 issue + 同来源快照重试返回 200 `deduplicated=true`，candidateId / createdAt / content 不变，DB 仍 1 行 | 同上（2） |
+| AT-WF-903 | GET 最新候选 | `GET .../revision-candidate` 返回该 issue 最新一行（`created_at DESC, id DESC`）、20 字段、`no-store`、`deduplicated=false` | 同上（3） |
+| AT-WF-904 | 统一 404 | 无候选、跨作者、错 Work / Chapter / candidate / issue、同 run 同 chapter 的另一条 issue 均 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` | 同上（4） |
+| AT-WF-905 | 请求体门禁 | 未知字段（authorId / provider / model / prompt / requestId / content）、数组 / null / 畸形 JSON、缺失或畸形 `runId`、畸形路径 UUID → 400 `VALIDATION_FAILED` 且零写入 | 同上（5） |
+| AT-WF-906 | 会话与 Origin | 未登录 401、管理员 403、缺 / 错 Origin 403 `INVALID_ORIGIN`、可信 Origin 放行；均零写入 | 同上（6） |
+| AT-WF-907 | issue 已处置 | issue 已有 handled / ignored → 409 `CONTINUITY_REVISION_ISSUE_NOT_OPEN`，零写入 | 同上（7） |
+| AT-WF-908 | 生成期间来源变化 | 本地 OpenAI 兼容服务在 Provider 调用期间真实改 source candidate 正文 → 409 `CONTINUITY_REVISION_SOURCE_CHANGED`，零写入 | 同上（8） |
+| AT-WF-909 | Provider 配置 / 输出失败 | 缺配置 → 502 `MODEL_NOT_CONFIGURED` 且不回显环境变量名；输出非法 → 500 `INTERNAL_ERROR`；均零写入 | 同上（9） |
+| AT-WF-910 | 响应 / 请求安全边界 | 请求体只有 `runId`；响应不含 source 候选 marker / authorId / prompt / Key / Cookie / 租约 | 同上（10） |
+| AT-WF-911 | GET 零副作用 | GET 在坏 Provider 配置下仍 200（不读配置），修订候选行数不变 | 同上（11） |
+| AT-WF-912 | 处置后仍可读 | 创建候选后 issue 被处置，GET 仍返回原 candidateId 且 `deduplicated=false` | 同上（12） |
+| AT-WF-913 | 严格 client 解析 | 20 字段 / 七类 sourceRevisions / UUID / digest / 时间 / status / 边界长度严格校验；未知 / 缺失 / Symbol 键一律拒绝 | `apps/web/test/continuity-review-revision-candidate-client.test.ts` |
+| AT-WF-914 | client 零请求与形状 | 本地非法 UUID 零请求；POST URL 无 query、body 恰 `{ runId }`、same-origin、no-store；GET dedup 必须 false；POST 200/201 dedup 一致；signal 透传 | 同上 |
+| AT-WF-915 | client 稳定错误码与无副作用 | 400/401/403/404/409 原样保留（含 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`）；畸形响应收敛 `INTERNAL_ERROR` 不回显正文；不写 URL / localStorage / sessionStorage / 日志 | 同上 |
+
+灵敏度（执行后还原，两轮均先失败后恢复）：
+
+1. 移除 GET 修订候选查询的 `source_issue_id / source_candidate_id` 归属过滤
+   → AT-WF-904 的“同 run 另一条 issue 不得串读”用例失败（返回 200）；
+2. 移除 client POST 的 200/201 dedup 一致性校验 → AT-WF-914 失败。
+
+明确不做：UI / React / 浏览器 E2E；Worker / Coordinator / Runtime /
+ToolWorkflow；修改 R-B migration / guard / service 或 Q-A / Q-B / Q-C；
+写 `chapter_candidates` / `chapter_versions` / 正式正文；Story Bible / Entity /
+WorkSetting 写回；自动采纳、自动处置、自动重试；推送远端。
