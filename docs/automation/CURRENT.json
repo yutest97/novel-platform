@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-R-B",
-  "card": "docs/tasks/C1-D-D-D-R-B-continuity-revision-candidate-persistence.md",
-  "status": "passed",
-  "baseCommit": "34a7f36",
-  "traeCommit": "9740becdc8e1f41bd26ddf038a59d9835f495a29",
-  "reviewCommit": "350f504",
-  "attempt": 2,
+  "taskId": "C1-D-D-D-R-C",
+  "card": "docs/tasks/C1-D-D-D-R-C-continuity-revision-candidate-api-client.md",
+  "status": "ready_for_trae",
+  "baseCommit": "977703a",
+  "traeCommit": null,
+  "reviewCommit": null,
+  "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T16:13:00+08:00",
+  "updatedAt": "2026-11-26T16:14:29+08:00",
   "nextCard": null
 }
