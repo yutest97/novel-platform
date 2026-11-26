@@ -4,9 +4,9 @@
   "status": "passed",
   "baseCommit": "c51bc30",
   "traeCommit": "646e594",
-  "reviewCommit": null,
+  "reviewCommit": "50d854c",
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T14:19:00+08:00",
+  "updatedAt": "2026-11-26T14:20:00+08:00",
   "nextCard": null
 }
