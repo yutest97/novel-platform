@@ -7342,3 +7342,9 @@ Q-A / Q-B / Q-C / R-A 行为不变。
 - 不自动生成、不自动重试、不处置、不采纳、不替换正文、不写
   `chapter_candidates` / `chapter_versions`；URL / storage / 日志不出现正文、
   prompt、Cookie 或 Key；候选正文按纯文本渲染。
+- REV-01：终态 `succeeded` 的 continuity 不会再轮询，候选加载 effect 必须
+  在 run 成功时注册 `visibilitychange` + `window focus`。页面隐藏时只登记
+  监听、不发任何候选 GET；恢复可见时仅补读仍为 `idle` 或上次 `error`
+  且无在途请求的 issue，`loading / missing / present` 一律跳过。由于两个
+  事件可能同 tick 触发，读取状态用 ref 同步镜像（先写 `loading` 再 setState），
+  配合既有 abort 集合保证每次恢复最多 1 次 GET；hidden 期间不轮询。

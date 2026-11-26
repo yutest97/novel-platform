@@ -363,6 +363,15 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   const revisionCandidateInFlightRef = useRef<Set<string>>(new Set());
   /** 已读取候选所属的 run id：run 变化时清空全部本地状态并重新读取。 */
   const revisionCandidateRunIdRef = useRef<string | null>(null);
+  /**
+   * 读取状态的同步镜像。
+   *
+   * visibilitychange / focus 监听可能在同一渲染帧内连续触发，而 React state
+   * 尚未提交；用 ref 判定「idle / 可重试」才能保证同 tick 不重复发起 GET。
+   */
+  const revisionCandidateEntriesRef = useRef<Readonly<Record<string, ContinuityRevisionReadEntry>>>(
+    {},
+  );
 
   const [adoptTargetId, setAdoptTargetId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -1839,6 +1848,7 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     revisionCandidateAbortRef.current.clear();
     revisionCandidateInFlightRef.current.clear();
     revisionCandidateRunIdRef.current = null;
+    revisionCandidateEntriesRef.current = {};
     setRevisionCandidateEntries({});
     setRevisionCandidateErrors({});
     setRevisionCandidateIssueIds([]);
@@ -1854,7 +1864,11 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   }
 
   function setRevisionCandidateEntry(issueId: string, entry: ContinuityRevisionReadEntry): void {
-    setRevisionCandidateEntries((previous) => ({ ...previous, [issueId]: entry }));
+    // 先同步镜像，再交给 React：同 tick 的 visibilitychange / focus 监听
+    // 读取 ref 时立刻能看到 loading，不会重复发 GET。
+    const next = { ...revisionCandidateEntriesRef.current, [issueId]: entry };
+    revisionCandidateEntriesRef.current = next;
+    setRevisionCandidateEntries(next);
   }
 
   /** 作者主动重新读取时清掉上一次生成失败的局部提示。 */
@@ -1936,7 +1950,12 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
    *
    * - run 变化（attempt / 新 run）时先清空全部旧状态；
    * - 只读取还没有本地状态的 issue，不做任何轮询；
-   * - 页面隐藏时不启动新请求（保持 idle，因此不会出现生成入口）。
+   * - 页面隐藏时不启动新请求（保持 idle，因此不会出现生成入口），但仍注册
+   *   `visibilitychange` + `window focus`：终态成功的 continuity 不会再有轮询，
+   *   必须在页面恢复可见时补读，否则候选区会永久空白；
+   * - 恢复时只补读仍为 idle / 上次读取失败（可重试）且无在途请求的 issue；
+   *   切回的前台事件可能同 tick 触发 visibilitychange 与 focus，ref 镜像是
+   *   loading 或 abort 集合已占用时直接跳过，保证每次恢复最多 1 次 GET。
    */
   useEffect(() => {
     if (continuityState !== 'ready' || continuityReview === null) {
@@ -1946,26 +1965,62 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     if (run === null || run.status !== 'succeeded') {
       return;
     }
-    if (document.visibilityState === 'hidden') {
-      return;
-    }
-    let known = revisionCandidateEntries;
     if (
       revisionCandidateRunIdRef.current !== null &&
       revisionCandidateRunIdRef.current !== run.id
     ) {
       cancelRevisionCandidates();
-      known = {};
     }
     revisionCandidateRunIdRef.current = run.id;
-    for (const issue of run.issues) {
-      if (known[issue.id] !== undefined) {
-        continue;
-      }
-      void readRevisionCandidate(issue.id);
-    }
-  }, [continuityState, continuityReview, workId, chapterId]);
 
+    const readInitialIssues = (): void => {
+      if (revisionCandidateRunIdRef.current !== run.id) {
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+      if (selectedCandidateIdRef.current === null) {
+        return;
+      }
+      for (const issue of run.issues) {
+        if (revisionCandidateEntriesRef.current[issue.id] !== undefined) {
+          continue;
+        }
+        void readRevisionCandidate(issue.id);
+      }
+    };
+
+    const readResumableIssues = (): void => {
+      if (revisionCandidateRunIdRef.current !== run.id) {
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+      if (selectedCandidateIdRef.current === null) {
+        return;
+      }
+      for (const issue of run.issues) {
+        const entry = revisionCandidateEntriesRef.current[issue.id];
+        // 只补读从未读取（idle）或上次失败（可重试）的 issue；
+        // loading / missing / present 都不重复请求。
+        if (entry !== undefined && entry.state !== 'idle' && entry.state !== 'error') {
+          continue;
+        }
+        void readRevisionCandidate(issue.id);
+      }
+    };
+
+    document.addEventListener('visibilitychange', readResumableIssues);
+    window.addEventListener('focus', readResumableIssues);
+    readInitialIssues();
+
+    return () => {
+      document.removeEventListener('visibilitychange', readResumableIssues);
+      window.removeEventListener('focus', readResumableIssues);
+    };
+  }, [continuityState, continuityReview, workId, chapterId]);
   /**
    * 作者显式生成一条修订候选（C1-D-D-D-R-D）。
    *

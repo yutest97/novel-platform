@@ -205,11 +205,14 @@
   双击仅 1 次，在途只锁当前 issue；409 问题已处置 / 来源变化、404、502、5xx /
   网络均局部隔离；切换候选 / 重新读取 / 卸载 abort + epoch，迟到响应不污染；
   纯文本、390×844 不溢出、不写 URL / storage / 日志；不自动生成 / 重试 /
-  处置 / 采纳 / 替换正文；新增 helper **17** 条单测与浏览器 **10** 条 E2E；
-  web 1074 → 1091、全仓 2759 → 2776、九段 E2E 296 → 306、空库
+  处置 / 采纳 / 替换正文；新增 helper **17** 条单测与浏览器 **11** 条 E2E；
+  web 1074 → 1091、全仓 2759 → 2776、九段 E2E 296 → 307、空库
   27 / 37 / 44 / 131；不改 R-C route / service / parser、Q-A / Q-B / Q-C、
   chapter candidates / versions、Story Bible / Entity / WorkSetting、
-  Worker / Coordinator / Runtime / ToolWorkflow；无 migration
+  Worker / Coordinator / Runtime / ToolWorkflow；无 migration；REV-01 修复
+  终态 run 在页面隐藏期间 ready 时永不补读：run succeeded 注册
+  `visibilitychange` + `window focus`，恢复可见仅补读 idle / error 且无在途的
+  issue，hidden 不发请求、不轮询，同 tick 双事件最多 1 次 GET
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持

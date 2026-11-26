@@ -470,6 +470,38 @@ async function readStorageKeys(): Promise<{ local: string[]; session: string[] }
   }));
 }
 
+/**
+ * 强制切换页面可见性并派发真实 DOM 事件。
+ *
+ * 无头浏览器在部分平台不会因多标签派发 visibilitychange；直接覆盖
+ * `document.visibilityState` / `document.hidden` 后派发同一事件，页面代码
+ * 读取到的仍是标准 DOM API，可确定性验证 hidden 不发请求、恢复补读一次。
+ */
+async function forcePageVisibility(
+  state: 'hidden' | 'visible',
+  options: { readonly focus?: boolean } = {},
+): Promise<void> {
+  await page.evaluate(
+    ({ nextState, withFocus }) => {
+      const doc = document as Document & { __rdVisibilityState?: string };
+      doc.__rdVisibilityState = nextState;
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => doc.__rdVisibilityState ?? 'visible',
+      });
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => (doc.__rdVisibilityState ?? 'visible') !== 'visible',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (withFocus) {
+        window.dispatchEvent(new Event('focus'));
+      }
+    },
+    { nextState: state, withFocus: options.focus ?? false },
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* 准备：真实作品 + 章节 + 两个候选（候选直接种库，不依赖 Worker）              */
 /* -------------------------------------------------------------------------- */
@@ -889,6 +921,33 @@ test.describe('@continuity-review Continuity 修订候选 UI', () => {
 
     const panelText = await page.locator('[data-testid="continuity-review-panel"]').innerText();
     expect(panelText).not.toMatch(/prompt|token|provider|mock-model|api[_ ]?key/i);
+    expect(gate.revisionPosts()).toHaveLength(0);
+  });
+
+  test('11. 隐藏时 preview 不读候选；恢复 visible + focus 后仅读一次并出现生成入口', async () => {
+    gate.planReview(candidateAId, [jsonReply(openReview(stubA))]);
+    await forcePageVisibility('hidden');
+    const reviewGetsBefore = gate.reviewGets().length;
+
+    // 页面隐藏期间加载 continuity：允许读 continuity，但不得读修订候选。
+    await previewCandidate(0);
+    await expectOpenIssue(stubA);
+    expect(gate.reviewGets().length).toBe(reviewGetsBefore + 1);
+    await page.waitForTimeout(700);
+    expect(gate.revisionGets()).toHaveLength(0);
+    await expect(page.getByTestId('continuity-revision-candidate-generate')).toHaveCount(0);
+
+    // 恢复可见并同 tick 派发 focus：只能补读一次，随后出现生成入口。
+    await forcePageVisibility('visible', { focus: true });
+    await expect.poll(() => gate.revisionGets().length, { timeout: 10_000 }).toBe(1);
+    await expectGenerateEntry();
+    expect(gate.revisionGets()[0]!.issueId).toBe(stubA.issueId);
+    expect(gate.revisionGets()[0]!.search).toBe('');
+
+    // 已有明确 404（missing）后再次 visible + focus 不重复读取。
+    await forcePageVisibility('visible', { focus: true });
+    await page.waitForTimeout(400);
+    expect(gate.revisionGets()).toHaveLength(1);
     expect(gate.revisionPosts()).toHaveLength(0);
   });
 });

@@ -3112,13 +3112,16 @@ WorkSetting 写回；自动采纳、自动处置、自动重试；推送远端�
 | AT-WF-926 | helper 门禁与读取态 | 只有明确的候选不存在码记为 `missing`；5xx / 401 / 403 / 网络 / 其它 404 均为 `error`；五个门禁条件同时成立才允许生成 | `apps/web/test/continuity-revision-candidate-view.test.ts`（1-7） |
 | AT-WF-927 | helper 按钮与失败映射 | 在途文案 / disabled / busy；409 问题已处置 / 来源变化、404、502、5xx、401、403 映射到各自固定文案与是否重读，且文案不含响应正文 | 同上（8-14） |
 | AT-WF-928 | helper 展示模型 | 只输出摘要 / 证据 / 正文 / 字数 / 时间 / 七类来源锁定；来源不足七类用保守摘要；不泄露 provider / model / digest / id | 同上（15-17） |
+| AT-WF-929 | 隐藏时 preview、恢复补读一次 | 页面隐藏期间 preview continuity 成功也不发候选 GET；恢复 visible 并同 tick 派发 focus 只补读 1 次，随后显示生成入口；已有 missing / present / loading 或存在在途请求时不重复读取，也不轮询 | `apps/web/e2e/continuity-review-revision-candidate-ui.spec.ts`（11） |
 
-灵敏度（执行后还原，两轮均先失败后恢复）：
+灵敏度（执行后还原，三轮均先失败后恢复）：
 
 1. 把生成门禁的 `readState === 'missing'` 放宽为「非 present」→ AT-WF-926
    门禁用例与 AT-WF-917 的 500 场景失败（读取失败也显示生成入口）；
 2. 移除提交前的 in-flight ref 前置检查（只依赖 React state）→ AT-WF-920
-   同 tick 双击发出 2 次 POST。
+   同 tick 双击发出 2 次 POST；
+3. 删除候选加载 effect 的 `visibilitychange` / `focus` 监听 → AT-WF-929
+   恢复可见后候选 GET 仍为 0，生成入口不出现。
 
 明确不做：自动生成 / 自动重试 / 自动处置 / 自动采纳 / 正文替换 / 写回；
 修改 R-C route / service / DTO parser 或 Q-A / Q-B / Q-C；修改
