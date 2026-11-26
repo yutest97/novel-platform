@@ -2,11 +2,11 @@
   "taskId": "C1-D-D-D-R-B",
   "card": "docs/tasks/C1-D-D-D-R-B-continuity-revision-candidate-persistence.md",
   "status": "ready_for_review",
-  "baseCommit": "022f241",
-  "traeCommit": "bd5397aefe1bdeea944608f8f13a2d1ea0983a73",
+  "baseCommit": "34a7f36",
+  "traeCommit": "9740becdc8e1f41bd26ddf038a59d9835f495a29",
   "reviewCommit": null,
-  "attempt": 1,
+  "attempt": 2,
   "nextTask": null,
-  "updatedAt": "2026-11-26T15:10:00+08:00",
+  "updatedAt": "2026-11-26T15:35:00+08:00",
   "nextCard": null
 }
