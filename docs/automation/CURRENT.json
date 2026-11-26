@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-R-A",
-  "card": "docs/tasks/C1-D-D-D-R-A-continuity-revision-draft-agent.md",
-  "status": "passed",
-  "baseCommit": "c51bc30",
-  "traeCommit": "646e594",
-  "reviewCommit": "50d854c",
+  "taskId": "C1-D-D-D-R-B",
+  "card": "docs/tasks/C1-D-D-D-R-B-continuity-revision-candidate-persistence.md",
+  "status": "ready_for_trae",
+  "baseCommit": "022f241",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T14:20:00+08:00",
+  "updatedAt": "2026-11-26T14:24:00+08:00",
   "nextCard": null
 }
