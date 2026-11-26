@@ -396,8 +396,11 @@ test.describe('@c1-writing 候选连续性审阅真实 Worker 接线 E2E', () =>
     await expect(page.getByTestId('continuity-review-reload')).toHaveCount(0);
     await expect(page.getByTestId('continuity-review-enqueue')).toHaveCount(0);
 
-    // 只读结果已回显；处置按钮此时才出现（真实 run 成功 + 未通过）。
-    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(2);
+    // 只读结果已回显；处置按钮与修订候选生成入口此时才出现（真实 run 成功 + 未通过）。
+    await expect(page.getByTestId('continuity-revision-candidate-generate')).toHaveText(
+      '生成修订候选',
+    );
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(3);
     await expect(page.getByTestId('continuity-review-issue-handle')).toHaveText('标记已处理');
     await expect(page.getByTestId('continuity-review-issue-ignore')).toHaveText('忽略');
     await expect(page.getByTestId('continuity-review-issue-disposition-hint')).toHaveText(

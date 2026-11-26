@@ -3094,3 +3094,33 @@ Worker / 队列；自动重试、批量问题或自由重写循环；推送远�
 ToolWorkflow；修改 R-B migration / guard / service 或 Q-A / Q-B / Q-C；
 写 `chapter_candidates` / `chapter_versions` / 正式正文；Story Bible / Entity /
 WorkSetting 写回；自动采纳、自动处置、自动重试；推送远端。
+
+### C1-D-D-D-R-D 修订候选 UI 与浏览器 E2E（复用 R-C client）
+
+| 编号 | 场景 | 期望 | 证据 |
+| --- | --- | --- | --- |
+| AT-WF-916 | 唯一生成入口 | continuity 面板 `ready`、run `succeeded + passed=false`、issue 未处置、且该 issue 候选 GET 明确 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` 时才显示「生成修订候选」；GET 无 query / body，不会自动 POST | `apps/web/e2e/continuity-review-revision-candidate-ui.spec.ts`（1） |
+| AT-WF-917 | 不显示入口 | 已处置（handled / ignored）、候选 GET 4xx / 5xx、已存在候选、run 未成功或已通过、面板非 ready 都不显示生成入口；读取 500 只显示局部错误 + 「重新读取」，且不回显响应正文 | 同上（5） |
+| AT-WF-918 | POST 201 与只读展示 | 点击恰好一次 `POST .../revision-candidate`，body 恰 `{ runId }`、无 query；以真实 20 字段响应展示字数 / 生成时间 / 修改摘要 / 处理证据 / 正文 / 七类来源锁定；不自动采纳、处置或替换正文 | 同上（2） |
+| AT-WF-919 | POST 200 幂等 | `deduplicated=true` 的 200 与 201 一致地替换当前 issue 候选，不重复 POST、不伪造本地候选 | 同上（3） |
+| AT-WF-920 | 同 tick 双击 | 双击只发 1 次 POST；在途按钮 disabled、`aria-busy=true`、固定「正在生成…」；响应后只保留 1 次请求 | 同上（4） |
+| AT-WF-921 | 409 问题已处置 | 固定提示「该问题已处置，已重新读取连续性审阅。」；触发 continuity 重读，服务端 disposition 接管，生成入口消失；不回显响应正文 | 同上（6） |
+| AT-WF-922 | 409 来源已变化 | 固定提示「来源已变化，请重新读取该问题后再试。」；保留 issue 与生成入口，不自动重读，可单独重新读取候选 | 同上（7） |
+| AT-WF-923 | 404 / 502 / 5xx / 网络隔离 | 404 记录变化 → 固定提示并重读；502 `MODEL_NOT_CONFIGURED` → 固定模型未配置提示且不显示成功候选；5xx / 网络 → 局部可重试；均只影响当前 issue | 同上（8） |
+| AT-WF-924 | 切换候选与迟到隔离 | 切换候选 / 重新读取 / 卸载会 abort 在途 GET / POST 并自增 epoch；旧候选的迟到成功或失败完全静默，不污染新候选的候选卡、错误或按钮 | 同上（9） |
+| AT-WF-925 | 已处置只读与移动端 | 已处置 issue 有候选时仍只读展示，无生成 / 处置按钮；390×844 面板与候选正文不横向溢出；URL、localStorage、sessionStorage、候选正文不变，不出现 prompt / token / provider / model | 同上（10） |
+| AT-WF-926 | helper 门禁与读取态 | 只有明确的候选不存在码记为 `missing`；5xx / 401 / 403 / 网络 / 其它 404 均为 `error`；五个门禁条件同时成立才允许生成 | `apps/web/test/continuity-revision-candidate-view.test.ts`（1-7） |
+| AT-WF-927 | helper 按钮与失败映射 | 在途文案 / disabled / busy；409 问题已处置 / 来源变化、404、502、5xx、401、403 映射到各自固定文案与是否重读，且文案不含响应正文 | 同上（8-14） |
+| AT-WF-928 | helper 展示模型 | 只输出摘要 / 证据 / 正文 / 字数 / 时间 / 七类来源锁定；来源不足七类用保守摘要；不泄露 provider / model / digest / id | 同上（15-17） |
+
+灵敏度（执行后还原，两轮均先失败后恢复）：
+
+1. 把生成门禁的 `readState === 'missing'` 放宽为「非 present」→ AT-WF-926
+   门禁用例与 AT-WF-917 的 500 场景失败（读取失败也显示生成入口）；
+2. 移除提交前的 in-flight ref 前置检查（只依赖 React state）→ AT-WF-920
+   同 tick 双击发出 2 次 POST。
+
+明确不做：自动生成 / 自动重试 / 自动处置 / 自动采纳 / 正文替换 / 写回；
+修改 R-C route / service / DTO parser 或 Q-A / Q-B / Q-C；修改
+`chapter_candidates` / `chapter_versions`、Story Bible / Entity / WorkSetting、
+Worker / Coordinator / Runtime / ToolWorkflow；新增 migration；推送远端。

@@ -954,8 +954,11 @@ test.describe('@continuity-review 连续性审阅轮询浏览器生命周期', (
     );
     expect(executed).toBeUndefined();
 
-    // 无处置以外的动作入口：只剩逐条问题的两个处置按钮与不可撤销提示。
-    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(2);
+    // 无处置以外的动作入口：两个处置按钮 + 未处置 issue 的修订候选生成入口。
+    await expect(page.getByTestId('continuity-revision-candidate-generate')).toHaveText(
+      '生成修订候选',
+    );
+    await expect(page.locator('[data-testid="continuity-review-panel"] button')).toHaveCount(3);
     await expect(page.getByTestId('continuity-review-issue-handle')).toHaveText('标记已处理');
     await expect(page.getByTestId('continuity-review-issue-ignore')).toHaveText('忽略');
     await expect(page.getByTestId('continuity-review-issue-disposition-hint')).toHaveText(

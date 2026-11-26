@@ -7313,3 +7313,32 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   ToolWorkflow；改 R-B migration / guard / service；改 Q-A / Q-B / Q-C；
   写 chapter candidates / versions / 正式正文；Story Bible / Entity /
   WorkSetting 写回；推送远端。
+
+### C1-D-D-D-R-D Continuity 修订候选 UI（章节工作台）
+
+页面只消费 R-C 的 GET / POST，不新增 API、不改 DTO parser、不写任何表：
+
+- `apps/web/src/lib/continuity-revision-candidate-view.ts` 是纯 helper：
+  - 候选读取态为 `idle / loading / missing / present / error`；只有明确的
+    `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` 记为 `missing`，401 / 403 /
+    5xx / 网络 / 畸形响应一律 `error`，绝不误判成「尚无候选」；
+  - `canGenerateContinuityRevision` 要求同时满足：面板 `ready`、当前 run
+    `succeeded + passed=false`、issue `disposition=null`、候选读取态
+    `missing`；
+  - 按钮在途固定「正在生成…」并 `disabled + aria-busy`，只锁当前 issue；
+  - 稳定错误码 → 固定文案：409 问题已处置（重读 continuity）、409 来源已
+    变化（保留当前 issue，可单独重读）、404 记录变化（重读）、502
+    `MODEL_NOT_CONFIGURED`（含 client 把 code 收敛为 `INTERNAL_ERROR` 时按
+    HTTP 502 识别）、5xx / 网络局部可重试；401 / 403 走既有会话 / 权限处理；
+  - DTO → 展示模型只含 `changeSummary` / `addressedIssueEvidence` /
+    `content` / `wordCount` / `createdAt` 与「七类来源已锁定」摘要。
+- 章节工作台在 continuity 数据 ready 后为每条 issue 读取一次候选（只读、
+  不轮询、页面 hidden 不发起）；run 变化清空全部本地状态并重读。
+- 生成只调 `createContinuityRevisionCandidate`，body 由 client 收敛为
+  `{ runId }`；同 issue 在途用 ref 集合挡住同 tick 双击；201 / 200 dedup
+  都用服务端真实 DTO 替换当前 issue，不做乐观伪造。
+- 切换候选 / 重新读取 / 卸载会 abort 全部在途 GET / POST 并自增 epoch；
+  迟到成功或失败同时校验 epoch 与候选镜像 id，完全静默。
+- 不自动生成、不自动重试、不处置、不采纳、不替换正文、不写
+  `chapter_candidates` / `chapter_versions`；URL / storage / 日志不出现正文、
+  prompt、Cookie 或 Key；候选正文按纯文本渲染。

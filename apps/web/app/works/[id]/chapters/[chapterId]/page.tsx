@@ -40,7 +40,9 @@ import {
   fetchChapterVersionDiff,
   fetchChapterVersionSummary,
   fetchChapterVersions,
+  createContinuityRevisionCandidate,
   fetchContinuityReview,
+  fetchContinuityRevisionCandidate,
   fetchGenerationTask,
   fetchWork,
   finalizeChapter,
@@ -171,6 +173,17 @@ import {
   type ContinuityIssueDispositionFailureKind,
   type ContinuityReviewPanelState,
 } from '@/lib/continuity-review-panel';
+import {
+  CONTINUITY_REVISION_IDLE_ENTRY,
+  CONTINUITY_REVISION_READ_ERROR_TEXT,
+  CONTINUITY_REVISION_RELOAD_LABEL,
+  canGenerateContinuityRevision,
+  continuityRevisionCandidateControl,
+  continuityRevisionCandidateFailure,
+  continuityRevisionCandidateView,
+  continuityRevisionReadStateForError,
+  type ContinuityRevisionReadEntry,
+} from '@/lib/continuity-revision-candidate-view';
 import { handleSessionError } from '@/lib/session-errors';
 import { logoutAndRedirect, useRequireSession } from '@/lib/use-session';
 
@@ -329,6 +342,27 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   const continuityDispositionEpochRef = useRef(0);
   const continuityDispositionAbortRef = useRef<Set<AbortController>>(new Set());
   const continuityDispositionInFlightRef = useRef<Set<string>>(new Set());
+
+  // 逐条修订候选（C1-D-D-D-R-D）：只读读取 + 作者显式生成；状态按 issue 独立。
+  const [revisionCandidateEntries, setRevisionCandidateEntries] = useState<
+    Readonly<Record<string, ContinuityRevisionReadEntry>>
+  >({});
+  const [revisionCandidateErrors, setRevisionCandidateErrors] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [revisionCandidateIssueIds, setRevisionCandidateIssueIds] = useState<readonly string[]>([]);
+  /**
+   * 修订候选请求身份：单调 epoch + 候选镜像 id。
+   *
+   * 切换候选 / 重新读取 continuity / 卸载都会自增 epoch 并 abort 全部在途
+   * GET / POST；迟到成功或失败完全静默，不污染新的候选或新的 run。
+   */
+  const revisionCandidateEpochRef = useRef(0);
+  const revisionCandidateAbortRef = useRef<Map<string, AbortController>>(new Map());
+  /** 同 issue 同 tick 双击必须在 state 生效前挡住：用 ref 集合判定。 */
+  const revisionCandidateInFlightRef = useRef<Set<string>>(new Set());
+  /** 已读取候选所属的 run id：run 变化时清空全部本地状态并重新读取。 */
+  const revisionCandidateRunIdRef = useRef<string | null>(null);
 
   const [adoptTargetId, setAdoptTargetId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -1278,6 +1312,12 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
         controller.abort();
       }
       continuityDispositionAbortRef.current.clear();
+      revisionCandidateEpochRef.current += 1;
+      for (const controller of revisionCandidateAbortRef.current.values()) {
+        controller.abort();
+      }
+      revisionCandidateAbortRef.current.clear();
+      revisionCandidateInFlightRef.current.clear();
     };
   }, []);
 
@@ -1683,6 +1723,8 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     continuityAbortRef.current?.abort();
     // 新的读取身份出现：作废在途处置，迟到响应不得落到新结果上。
     cancelContinuityDisposition();
+    // 新的读取身份同样作废在途修订候选 GET / POST。
+    cancelRevisionCandidates();
     const controller = new AbortController();
     continuityAbortRef.current = controller;
     // 手动读取 / 切换候选后重新从 1s 起轮询。
@@ -1777,6 +1819,252 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     setContinuityDispositionIssueIds((previous) =>
       previous.includes(issueId) ? previous.filter((id) => id !== issueId) : previous,
     );
+  }
+
+  /* ------------------------------------------------------------------------ */
+  /* 修订候选读取与显式生成（C1-D-D-D-R-D）                                    */
+  /* ------------------------------------------------------------------------ */
+
+  /**
+   * 中止全部在途的修订候选读取 / 生成并清空本地状态。
+   *
+   * epoch 自增是关键：即使 abort 未及时生效，迟到响应也会因 epoch 或
+   * 候选镜像 id 不符被丢弃；切换候选 / 重新读取 / 卸载后不得污染新状态。
+   */
+  function cancelRevisionCandidates(): void {
+    revisionCandidateEpochRef.current += 1;
+    for (const controller of revisionCandidateAbortRef.current.values()) {
+      controller.abort();
+    }
+    revisionCandidateAbortRef.current.clear();
+    revisionCandidateInFlightRef.current.clear();
+    revisionCandidateRunIdRef.current = null;
+    setRevisionCandidateEntries({});
+    setRevisionCandidateErrors({});
+    setRevisionCandidateIssueIds([]);
+  }
+
+  /** 单个 issue 的生成结束：只清理自己的 in-flight 标记。 */
+  function finishRevisionCandidate(issueId: string): void {
+    revisionCandidateInFlightRef.current.delete(issueId);
+    revisionCandidateAbortRef.current.delete(issueId);
+    setRevisionCandidateIssueIds((previous) =>
+      previous.includes(issueId) ? previous.filter((id) => id !== issueId) : previous,
+    );
+  }
+
+  function setRevisionCandidateEntry(issueId: string, entry: ContinuityRevisionReadEntry): void {
+    setRevisionCandidateEntries((previous) => ({ ...previous, [issueId]: entry }));
+  }
+
+  /** 作者主动重新读取时清掉上一次生成失败的局部提示。 */
+  function clearRevisionCandidateError(issueId: string): void {
+    setRevisionCandidateErrors((previous) => {
+      if (!(issueId in previous)) {
+        return previous;
+      }
+      const next = { ...previous };
+      delete next[issueId];
+      return next;
+    });
+  }
+
+  /**
+   * 读取单条 issue 的修订候选（只读，只调 R-C GET）。
+   *
+   * - 页面隐藏时不发起新请求；
+   * - 同一 issue 的读取 / 生成在途时不并发；
+   * - 只有明确的 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` 记为 missing，
+   *   其它失败（401 / 403 / 5xx / 网络 / 畸形响应）记为 error；
+   * - 迟到响应按 epoch + 候选镜像 id 完全静默。
+   */
+  async function readRevisionCandidate(issueId: string): Promise<void> {
+    if (document.visibilityState === 'hidden') {
+      return;
+    }
+    if (
+      revisionCandidateInFlightRef.current.has(issueId) ||
+      revisionCandidateAbortRef.current.has(issueId)
+    ) {
+      return;
+    }
+    const candidateId = selectedCandidateIdRef.current;
+    if (candidateId === null) {
+      return;
+    }
+    const epoch = revisionCandidateEpochRef.current;
+    const controller = new AbortController();
+    revisionCandidateAbortRef.current.set(issueId, controller);
+    setRevisionCandidateEntry(issueId, { state: 'loading', candidate: null, errorCode: null });
+
+    const isStale = (): boolean =>
+      controller.signal.aborted ||
+      epoch !== revisionCandidateEpochRef.current ||
+      selectedCandidateIdRef.current !== candidateId;
+
+    try {
+      const candidate = await fetchContinuityRevisionCandidate({
+        workId,
+        chapterId,
+        candidateId,
+        issueId,
+        signal: controller.signal,
+      });
+      if (isStale()) {
+        return;
+      }
+      setRevisionCandidateEntry(issueId, { state: 'present', candidate, errorCode: null });
+    } catch (caught) {
+      if (isStale()) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      const code = caught instanceof ApiError ? caught.code : null;
+      const state = continuityRevisionReadStateForError(code);
+      setRevisionCandidateEntry(issueId, { state, candidate: null, errorCode: code });
+    } finally {
+      if (revisionCandidateAbortRef.current.get(issueId) === controller) {
+        revisionCandidateAbortRef.current.delete(issueId);
+      }
+    }
+  }
+
+  /**
+   * continuity 数据就绪 / run 变化后，为每条 issue 读取一次修订候选。
+   *
+   * - run 变化（attempt / 新 run）时先清空全部旧状态；
+   * - 只读取还没有本地状态的 issue，不做任何轮询；
+   * - 页面隐藏时不启动新请求（保持 idle，因此不会出现生成入口）。
+   */
+  useEffect(() => {
+    if (continuityState !== 'ready' || continuityReview === null) {
+      return;
+    }
+    const run = continuityReview.run;
+    if (run === null || run.status !== 'succeeded') {
+      return;
+    }
+    if (document.visibilityState === 'hidden') {
+      return;
+    }
+    let known = revisionCandidateEntries;
+    if (
+      revisionCandidateRunIdRef.current !== null &&
+      revisionCandidateRunIdRef.current !== run.id
+    ) {
+      cancelRevisionCandidates();
+      known = {};
+    }
+    revisionCandidateRunIdRef.current = run.id;
+    for (const issue of run.issues) {
+      if (known[issue.id] !== undefined) {
+        continue;
+      }
+      void readRevisionCandidate(issue.id);
+    }
+  }, [continuityState, continuityReview, workId, chapterId]);
+
+  /**
+   * 作者显式生成一条修订候选（C1-D-D-D-R-D）。
+   *
+   * - 只调 R-C POST，body 只通过客户端传 `runId`；
+   * - 门禁由 `canGenerateContinuityRevision` 统一判断（面板 ready、run
+   *   succeeded + passed=false、issue 未处置、候选明确 404）；
+   * - 同 issue 同 tick 双击只发 1 次 POST（ref 集合先于 state 生效）；
+   * - 201 / 200 dedup 都用真实响应替换当前 issue 候选，不做乐观伪造；
+   * - 409 / 404 / 502 / 5xx / 网络都只影响当前 issue，不自动重试、不处置、
+   *   不采纳、不写正文；切换候选 / 重新读取 / 卸载后迟到响应完全静默。
+   */
+  async function submitContinuityRevisionCandidate(issueId: string): Promise<void> {
+    if (revisionCandidateInFlightRef.current.has(issueId)) {
+      return;
+    }
+    const candidate = selectedCandidate;
+    if (candidate === null || revisionCandidateIssueIds.includes(issueId)) {
+      return;
+    }
+    const run = continuityReview?.run ?? null;
+    const issue = run?.issues.find((entry) => entry.id === issueId) ?? null;
+    const canGenerate = canGenerateContinuityRevision({
+      panelState: continuityState,
+      runStatus: run?.status ?? null,
+      runPassed: run?.passed ?? null,
+      issueDisposition: issue?.disposition?.decision ?? null,
+      readState: revisionCandidateEntries[issueId]?.state ?? 'idle',
+    });
+    if (!canGenerate || run === null) {
+      return;
+    }
+    const candidateId = candidate.id;
+    const epoch = revisionCandidateEpochRef.current;
+    const controller = new AbortController();
+    revisionCandidateInFlightRef.current.add(issueId);
+    revisionCandidateAbortRef.current.set(issueId, controller);
+    setRevisionCandidateIssueIds((previous) =>
+      previous.includes(issueId) ? previous : [...previous, issueId],
+    );
+    setRevisionCandidateErrors((previous) => {
+      if (!(issueId in previous)) {
+        return previous;
+      }
+      const next = { ...previous };
+      delete next[issueId];
+      return next;
+    });
+
+    const isStale = (): boolean =>
+      controller.signal.aborted ||
+      epoch !== revisionCandidateEpochRef.current ||
+      selectedCandidateIdRef.current !== candidateId;
+
+    try {
+      const created = await createContinuityRevisionCandidate({
+        workId,
+        chapterId,
+        candidateId,
+        issueId,
+        runId: run.id,
+        signal: controller.signal,
+      });
+      if (isStale()) {
+        return;
+      }
+      // 201 首次 / 200 幂等都用服务端真实 DTO 替换本地候选状态。
+      setRevisionCandidateEntry(issueId, {
+        state: 'present',
+        candidate: created,
+        errorCode: null,
+      });
+    } catch (caught) {
+      if (isStale()) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      const failure = continuityRevisionCandidateFailure(
+        caught instanceof ApiError ? caught.code : null,
+        caught instanceof ApiError ? caught.status : 0,
+      );
+      if (failure.reload) {
+        // 先重读，再显示固定提示：重读会清理候选状态，提示必须在之后落地。
+        await loadContinuityReview(candidateId);
+        if (selectedCandidateIdRef.current !== candidateId) {
+          return;
+        }
+      }
+      setRevisionCandidateErrors((previous) => ({ ...previous, [issueId]: failure.text }));
+      if (failure.kind === 'issue-not-open' || failure.kind === 'not-found') {
+        // 服务端结果接管：候选读取状态由新的 continuity 数据重新驱动。
+        return;
+      }
+    } finally {
+      if (epoch === revisionCandidateEpochRef.current) {
+        finishRevisionCandidate(issueId);
+      }
+    }
   }
 
   /**
@@ -2602,6 +2890,23 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                         inFlight: continuityDispositionIssueIds.includes(issue.id),
                       });
                       const dispositionError = continuityDispositionErrors[issue.id] ?? null;
+                      const revisionEntry =
+                        revisionCandidateEntries[issue.id] ?? CONTINUITY_REVISION_IDLE_ENTRY;
+                      const revisionError = revisionCandidateErrors[issue.id] ?? '';
+                      const revisionControl = continuityRevisionCandidateControl({
+                        canGenerate: canGenerateContinuityRevision({
+                          panelState: continuityPanel.state,
+                          runStatus: continuityReview?.run?.status ?? null,
+                          runPassed: continuityReview?.run?.passed ?? null,
+                          issueDisposition: issue.disposition.decision,
+                          readState: revisionEntry.state,
+                        }),
+                        inFlight: revisionCandidateIssueIds.includes(issue.id),
+                      });
+                      const revisionView =
+                        revisionEntry.state === 'present' && revisionEntry.candidate !== null
+                          ? continuityRevisionCandidateView(revisionEntry.candidate)
+                          : null;
                       return (
                         <li
                           className="review__issue"
@@ -2722,6 +3027,119 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                             >
                               {dispositionError.text}
                             </p>
+                          )}
+                          {/* 修订候选（C1-D-D-D-R-D）：已有候选只读展示；仅未处置 + 明确 404 才显示生成入口 */}
+                          {revisionView === null ? null : (
+                            <div
+                              className="summary-card summary-card--info"
+                              data-testid="continuity-revision-candidate-panel"
+                            >
+                              <p
+                                className="hint"
+                                data-testid="continuity-revision-candidate-source-locked"
+                              >
+                                {revisionView.sourceLockedLabel}
+                              </p>
+                              <dl className="kv">
+                                <dt>字数</dt>
+                                <dd data-testid="continuity-revision-candidate-word-count">
+                                  {revisionView.wordCountLabel}
+                                </dd>
+                                <dt>生成时间</dt>
+                                <dd data-testid="continuity-revision-candidate-created-at">
+                                  {formatDateTime(revisionView.createdAt)}
+                                </dd>
+                              </dl>
+                              <p
+                                className="review__issue-text"
+                                data-testid="continuity-revision-candidate-change-summary"
+                              >
+                                修改摘要：{revisionView.changeSummary}
+                              </p>
+                              <p
+                                className="review__issue-text review__issue-suggestion"
+                                data-testid="continuity-revision-candidate-evidence"
+                              >
+                                处理的问题证据：{revisionView.addressedIssueEvidence}
+                              </p>
+                              <p
+                                className="review__issue-text"
+                                data-testid="continuity-revision-candidate-content"
+                              >
+                                {revisionView.content}
+                              </p>
+                              <p className="hint" data-testid="continuity-revision-candidate-note">
+                                修订候选仅供作者查看，不会自动采纳、替换正文或标记问题。
+                              </p>
+                            </div>
+                          )}
+                          {revisionEntry.state === 'error' ? (
+                            <>
+                              <p
+                                className="alert alert--warn"
+                                role="alert"
+                                data-testid="continuity-revision-candidate-read-error"
+                              >
+                                {CONTINUITY_REVISION_READ_ERROR_TEXT}
+                              </p>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-small"
+                                onClick={() => {
+                                  clearRevisionCandidateError(issue.id);
+                                  void readRevisionCandidate(issue.id);
+                                }}
+                                data-testid="continuity-revision-candidate-reload"
+                              >
+                                {CONTINUITY_REVISION_RELOAD_LABEL}
+                              </button>
+                            </>
+                          ) : null}
+                          {revisionEntry.state === 'loading' &&
+                          revisionView === null &&
+                          revisionError === '' ? (
+                            <p className="hint" data-testid="continuity-revision-candidate-loading">
+                              正在读取修订候选…
+                            </p>
+                          ) : null}
+                          {revisionControl.visible ? (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small"
+                              onClick={() => {
+                                void submitContinuityRevisionCandidate(issue.id);
+                              }}
+                              disabled={revisionControl.disabled}
+                              aria-busy={revisionControl.busy}
+                              data-testid="continuity-revision-candidate-generate"
+                            >
+                              {revisionControl.label}
+                            </button>
+                          ) : null}
+                          {revisionError === '' ? null : (
+                            <>
+                              <p
+                                className="alert alert--warn"
+                                role="alert"
+                                data-testid="continuity-revision-candidate-error"
+                              >
+                                {revisionError}
+                              </p>
+                              {revisionEntry.state === 'missing' &&
+                              issue.disposition.decision === null ? (
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-small"
+                                  onClick={() => {
+                                    clearRevisionCandidateError(issue.id);
+                                    void readRevisionCandidate(issue.id);
+                                  }}
+                                  data-testid="continuity-revision-candidate-error-reload"
+                                >
+                                  {CONTINUITY_REVISION_RELOAD_LABEL}
+                                </button>
+                              ) : null}
+                            </>
                           )}
                         </li>
                       );

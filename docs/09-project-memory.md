@@ -197,6 +197,19 @@
   WorkSetting；无 migration；Codex 独立复跑 route 12/12 + client 16/16、
   全仓 2759、九段 E2E 296、空库 27 / 37 / 44 / 131、静态 / build /
   whitespace，两项灵敏度独立命中）
+- C1-D-D-D-R-D Continuity 修订候选 UI 实现完成、待本地复审：章节工作台只在
+  continuity run `succeeded + passed=false`、issue 未处置、且该 issue 候选 GET
+  明确 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` 时显示「生成修订候选」；已有候选
+  只读展示 changeSummary / addressedIssueEvidence / content / wordCount /
+  createdAt 与七类来源摘要；POST 只带 `{runId}`，201 / 200 dedup 一致，同 tick
+  双击仅 1 次，在途只锁当前 issue；409 问题已处置 / 来源变化、404、502、5xx /
+  网络均局部隔离；切换候选 / 重新读取 / 卸载 abort + epoch，迟到响应不污染；
+  纯文本、390×844 不溢出、不写 URL / storage / 日志；不自动生成 / 重试 /
+  处置 / 采纳 / 替换正文；新增 helper **17** 条单测与浏览器 **10** 条 E2E；
+  web 1074 → 1091、全仓 2759 → 2776、九段 E2E 296 → 306、空库
+  27 / 37 / 44 / 131；不改 R-C route / service / parser、Q-A / Q-B / Q-C、
+  chapter candidates / versions、Story Bible / Entity / WorkSetting、
+  Worker / Coordinator / Runtime / ToolWorkflow；无 migration
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
