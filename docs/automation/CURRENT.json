@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-R-C",
-  "card": "docs/tasks/C1-D-D-D-R-C-continuity-revision-candidate-api-client.md",
-  "status": "passed",
-  "baseCommit": "977703a",
-  "traeCommit": "73259daad25c1d215d50434faf33d8feb2ceb74c",
-  "reviewCommit": "a05585a",
+  "taskId": "C1-D-D-D-R-D",
+  "card": "docs/tasks/C1-D-D-D-R-D-continuity-revision-candidate-ui-e2e.md",
+  "status": "ready_for_trae",
+  "baseCommit": "96a6217",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T18:02:00+08:00",
+  "updatedAt": "2026-11-26T18:04:00+08:00",
   "nextCard": null
 }
