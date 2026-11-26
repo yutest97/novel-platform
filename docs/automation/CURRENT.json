@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-R-C",
   "card": "docs/tasks/C1-D-D-D-R-C-continuity-revision-candidate-api-client.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "977703a",
   "traeCommit": "73259daad25c1d215d50434faf33d8feb2ceb74c",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T17:30:01+08:00",
+  "updatedAt": "2026-11-26T18:01:00+08:00",
   "nextCard": null
 }

@@ -7260,7 +7260,7 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   guard 引用比对）先失败后恢复 15/15。未改 API / client / UI / Worker /
   Coordinator / Runtime / ToolWorkflow，未推送远端。
 
-### C1-D-D-D-R-C 修订候选 API 与严格 client（实现完成、待本地复审）
+### C1-D-D-D-R-C 修订候选 API 与严格 client（本地复审通过）
 
 只把 R-B 的核心能力暴露给作者会话，不重写 Provider / source digest / 幂等，
 不接 UI / Worker / Coordinator / Runtime / ToolWorkflow。
@@ -7305,6 +7305,10 @@ Q-A / Q-B / Q-C / R-A 行为不变。
 - 测试：route **12** 条真实 PostgreSQL（含本地 OpenAI 兼容服务在 Provider
   调用期间真实改库验证 409）；client **16** 条；两项灵敏度（GET 去掉
   issue / candidate 归属过滤、client 去掉 200/201 dedup 一致性）先失败后恢复。
+- Codex 独立复审：route **12/12**、client **16/16**、全仓 **2759**、九段
+  E2E **296**、空库 **27 / 37 / 44 / 131**、format / lint / typecheck /
+  build / whitespace 全部通过；两项灵敏度独立复验命中。POST 不重写 R-B
+  Provider / digest / 幂等，GET 不构造 Provider 且不写表；边界符合任务卡。
 - 明确不做：UI / React / 浏览器 E2E；Worker / Coordinator / Runtime /
   ToolWorkflow；改 R-B migration / guard / service；改 Q-A / Q-B / Q-C；
   写 chapter candidates / versions / 正式正文；Story Bible / Entity /

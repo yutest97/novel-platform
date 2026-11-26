@@ -181,7 +181,7 @@
   artifactId 负例与精确七项正例；workflow 1357 → **1358** / 全仓 2730 →
   **2731** / 九段 E2E **296** / 空库 **27 / 37 / 44 / 131**；
   服务、幂等、digest、append-only 与 Q-A / Q-B / Q-C / R-A 行为不变）
-  C1-D-D-D-R-C Continuity 修订候选 API / client 实现完成、待本地复审
+  C1-D-D-D-R-C Continuity 修订候选 API / client 本地复审通过
   （新增作者会话下的 GET|POST
   `.../continuity-review/issues/:issueId/revision-candidate`：POST body 恰
   `{runId}`、Provider 仅服务端配置、复用 R-B 服务（201 首次 / 200 同快照幂等 /
@@ -194,7 +194,9 @@
   route **12** + client **16** 条测试；不接 UI / React / 浏览器 E2E / Worker /
   Coordinator / Runtime / ToolWorkflow，不改 R-B migration / guard / service
   与 Q-A / Q-B / Q-C、chapter candidates / versions、Story Bible / Entity /
-  WorkSetting；无 migration）
+  WorkSetting；无 migration；Codex 独立复跑 route 12/12 + client 16/16、
+  全仓 2759、九段 E2E 296、空库 27 / 37 / 44 / 131、静态 / build /
+  whitespace，两项灵敏度独立命中）
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
@@ -2887,7 +2889,7 @@ C1-D-D-D-K 卡：
   正例）；workflow 1357 → **1358**、全仓 2730 → **2731**、九段 E2E **296**、
   空库 **27 / 37 / 44 / 131**；三项灵敏度先失败后恢复 15/15；未改服务语义、
   API / client / UI / Worker / Coordinator / Runtime / ToolWorkflow。
-- **C1-D-D-D-R-C 修订候选 API 与 client**：新增作者会话下的
+- **C1-D-D-D-R-C 修订候选 API 与 client（本地复审通过）**：新增作者会话下的
   `GET|POST /api/works/:workId/chapters/:chapterId/candidates/:candidateId/
   continuity-review/issues/:issueId/revision-candidate`。POST body 恰
   `{ runId }`，provider / model 仅服务端配置，直接复用 R-B
@@ -2907,7 +2909,10 @@ C1-D-D-D-K 卡：
   sessionStorage / 日志。新增 route **12** + client **16** 条测试；不接
   UI / React / 浏览器 E2E / Worker / Coordinator / Runtime / ToolWorkflow，
   不改 R-B migration / guard / service、Q-A / Q-B / Q-C、chapter candidates /
-  versions、Story Bible / Entity / WorkSetting；无 migration。
+  versions、Story Bible / Entity / WorkSetting；无 migration。Codex 独立
+  复跑 route **12/12** + client **16/16**、全仓 **2759**、九段 E2E **296**、
+  空库 **27 / 37 / 44 / 131**、format / lint / typecheck / build /
+  whitespace；两项灵敏度独立命中。
 - **时间戳写入教训**：Prisma 用 JS `Date` 参数写 `timestamptz` 时按本地时间
   序列化，和数据库会话时区不一致会产生小时级偏移（本轮实测 +8h）。凡涉及
   租约、过期、`clock_timestamp()` 比较的字段，读写一律用 SQL 时间表达式
