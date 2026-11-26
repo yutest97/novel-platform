@@ -1,12 +1,12 @@
 {
-  "taskId": "C1-D-D-D-Q-C",
-  "card": "docs/tasks/C1-D-D-D-Q-C-continuity-issue-disposition-ui-e2e.md",
-  "status": "passed",
-  "baseCommit": "3bc56e9",
-  "traeCommit": "5f3f8d1",
-  "reviewCommit": "88df671",
+  "taskId": "C1-D-D-D-R-A",
+  "card": "docs/tasks/C1-D-D-D-R-A-continuity-revision-draft-agent.md",
+  "status": "ready_for_trae",
+  "baseCommit": "c51bc30",
+  "traeCommit": null,
+  "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T02:17:00+08:00",
+  "updatedAt": "2026-11-26T11:33:32+08:00",
   "nextCard": null
 }
