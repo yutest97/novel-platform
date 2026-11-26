@@ -150,7 +150,7 @@
   workflow **1317** / worker **75** / 九段 E2E 286 → **296** /
   空库 **26 / 36 / 42 / 122**；无 migration、无 workflow / worker /
   Coordinator 变更；不自动采纳 / 写回、不生成修订候选、不加撤销 / 改判）
-  C1-D-D-D-R-A Continuity 修订 Agent / 内存草稿实现完成、待本地复审
+  C1-D-D-D-R-A Continuity 修订 Agent / 内存草稿本地复审通过
   （`novel.continuity.revision@1.0.0` + 确定性 Mock + 只读 RepeatableRead
   prepare + 事务外单次调用；只接受最新 `succeeded + passed=false` run 的
   单条未处置 issue；服务端 `countWords` 重算并校验完整替换 / 1200..200000
@@ -2795,7 +2795,7 @@ C1-D-D-D-K 卡：
   全仓 **2683**、空库 **26 / 36 / 42 / 122** 与静态 / build；九段整跑首轮
   仅发生 Chromium `newPage: Target crashed`，随后同一构建在全新库重跑
   `admin-flow + chapter-workbench` **70/70**，其余八段 exit 0，286 条覆盖闭合。
-- **C1-D-D-D-R-A Continuity 修订 Agent 与内存草稿（实现完成，待本地复审）**：
+- **C1-D-D-D-R-A Continuity 修订 Agent 与内存草稿（本地复审通过）**：
   新增 `novel.continuity.revision@1.0.0`（`continuity_revision_draft@1.0.0`、
   step `continuity.revision.generate`，只作常量不注册工具）、确定性修订
   Mock 与只读 `RepeatableRead` prepare / 生成服务。只接受当前候选最新
@@ -3440,7 +3440,7 @@ C1-D-D-D-K 完成后的当前收集基线：
 | 浏览器 E2E | **261**（九段生产模式，未新增 E2E 用例） |
 | migrations / 表 / 触发器 / CHECK | **25 / 35 / 40 / 121**（无 migration） |
 
-C1-D-D-D-R-A 完成后的当前收集基线（实现方实跑）：
+C1-D-D-D-R-A 完成后的当前收集基线（Codex 独立复跑）：
 
 | 项目 | 数量 |
 | --- | --- |
@@ -3819,7 +3819,7 @@ C1-D-D-D-R-A 完成后的当前收集基线（实现方实跑）：
      任务；M 的浏览器 E2E 用 `page.route` 证明生命周期，但没有证明真实
      入队。N 卡已补作者显式 POST 与严格 client，并保持“不自动入队”。
      HTTP / client 风险关闭；UI 按钮与真实入队浏览器 E2E 仍待用户恢复后另卡。~~
-112. （C1-D-D-D-R-A 待复审）修订草稿只存在于内存 preview：没有持久化、
+112. （C1-D-D-D-R-A 已通过；持久化尚未实现）修订草稿只存在于内存 preview：没有持久化、
      没有 API / UI，作者暂时无法通过产品入口生成；下一次持久化 / commit 卡
      必须自行重做全部门禁与幂等，不能把 preview 当成已保存候选。生成使用的是
      当前 `RepeatableRead` 快照的 Story Memory，版本可能高于目标 run 记录的

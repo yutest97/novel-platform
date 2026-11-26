@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-R-A",
   "card": "docs/tasks/C1-D-D-D-R-A-continuity-revision-draft-agent.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "c51bc30",
   "traeCommit": "646e594",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-26T12:45:00+08:00",
+  "updatedAt": "2026-11-26T14:19:00+08:00",
   "nextCard": null
 }

@@ -7134,7 +7134,7 @@ scene / foreshadowing / question`。
 - 灵敏度（均恢复）：`canDispose` 忽略 `disposition !== null` → 已处置无按钮
   用例失败；移除单 issue in-flight 早退 → 双击用例出现 2 次 POST。
 
-### C1-D-D-D-R-A Continuity 修订 Agent 与内存草稿（待本地复审）
+### C1-D-D-D-R-A Continuity 修订 Agent 与内存草稿（本地复审通过）
 
 只生成**内存中的完整章节修订草稿 preview**，不写 `chapter_candidates` 或正式
 版本，不接 HTTP / client / UI / Worker / Coordinator / Runtime / ToolWorkflow。
