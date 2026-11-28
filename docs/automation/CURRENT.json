@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-R-E-B",
   "card": "docs/tasks/C1-D-D-D-R-E-B-continuity-revision-commit-api-client.md",
-  "status": "ready_for_review",
+  "status": "passed",
   "baseCommit": "3847666",
   "traeCommit": "033628597863da11d62b4d74b8a99b5f12e570cf",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-28T23:05:00+08:00",
+  "updatedAt": "2026-11-28T15:39:00+08:00",
   "nextCard": null
 }

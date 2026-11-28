@@ -258,7 +258,10 @@
   **28 / 37 / 44 / 131**；两项灵敏度先失败后恢复。不接 UI / React /
   浏览器 E2E / Worker / Coordinator / Runtime，不改 R-A / R-B / R-C / R-D、
   R-E-A schema / migration、Q-A / Q-B / Q-C、adopt / human / finalize，
-  无 migration；下一步 R-E-B 复审后提交按钮 UI / E2E
+  无 migration；Codex 独立复跑目标 route+client 23/23、全仓 2817、完整
+  九段 E2E 307、空库 28 / 37 / 44 / 131、lint / typecheck / build /
+  受控文件 Prettier / whitespace，两项灵敏度独立命中；下一步 R-E-C
+  提交按钮 UI / 浏览器 E2E
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
