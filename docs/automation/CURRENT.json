@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-R-E-A",
   "card": "docs/tasks/C1-D-D-D-R-E-A-continuity-revision-formal-version-commit.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "5eb7f0a",
-  "traeCommit": null,
+  "traeCommit": "4c69b86f4d2c8fc6fad2859b90b4fd36c6fd2e2c",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-28T12:53:24+08:00",
+  "updatedAt": "2026-11-28T13:57:35+08:00",
   "nextCard": null
 }
