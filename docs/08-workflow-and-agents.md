@@ -7478,3 +7478,8 @@ Coordinator / Runtime / ToolWorkflow：
   service、R-E-B API / client / schema / migration、Q-A / Q-B / Q-C、
   adopt / human / finalize；Story Bible / Entity / WorkSetting 写回；自动
   提交 / 采纳 / 处置；推送远端。
+- Codex 独立复审：目标 helper / 页面单测 **20/20**、web typecheck、受控文件
+  Prettier 与 whitespace 通过；并在包含同一 R-E-C 代码的独立升级 worktree
+  复跑全仓 **2837**、完整九段 E2E **318**、空库 **28 / 37 / 44 / 131** 与
+  production build。身份门禁、确认零请求、201/200 真实刷新、失败重读、
+  双击与迟到隔离均符合卡，未发现阻断项。

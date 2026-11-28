@@ -262,8 +262,8 @@
   九段 E2E 307、空库 28 / 37 / 44 / 131、lint / typecheck / build /
   受控文件 Prettier / whitespace，两项灵敏度独立命中；下一步 R-E-C
   提交按钮 UI / 浏览器 E2E
-- C1-D-D-D-R-E-C 修订候选「提交为正式版本」UI 与浏览器 E2E 实现完成、待本地
-  复审：只在 revision candidate `present`、source chapter candidate
+- C1-D-D-D-R-E-C 修订候选「提交为正式版本」UI 与浏览器 E2E 本地复审通过：
+  只在 revision candidate `present`、source chapter candidate
   `status=candidate`、chapter 非 finalized / abandoned、候选 run / source
   candidate 与页面当前身份一致且本页未成功提交时显示唯一入口；issue
   disposition 不阻断。点击只开确认弹窗，固定说明新增仅追加正式版本、来源候选
@@ -281,6 +281,10 @@
   2817 → **2837**、九段 E2E 307 → **318**、空库 **28 / 37 / 44 / 131**；不改
   R-E-A service、R-E-B API / client / schema / migration、Q-A / Q-B / Q-C、
   adopt / human / finalize、Worker / Coordinator / Runtime，无 migration。
+  Codex 独立复跑目标 helper / 页面单测 **20/20**、web typecheck、受控文件
+  Prettier、whitespace；并在包含同一 R-E-C 代码的独立升级 worktree 复跑全仓
+  **2837**、完整九段 E2E **318**、空库 **28 / 37 / 44 / 131** 与 build，
+  未发现阻断项。
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
