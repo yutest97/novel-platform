@@ -7440,3 +7440,41 @@ Coordinator / Runtime / ToolWorkflow：
   E2E **307**、空库 **28 / 37 / 44 / 131**、lint / typecheck / build /
   受控文件 Prettier / whitespace 通过；锁内原子归属、200/201 dedup、
   issue disposition 放行和 7 字段安全响应均符合卡。
+
+### C1-D-D-D-R-E-C：修订候选「提交为正式版本」UI 与浏览器 E2E（2026-11-28）
+
+- 入口唯一：仅当该 issue 的 revision candidate GET 为 `present`、当前 source
+  chapter candidate `status='candidate'`、chapter 非 `finalized / abandoned`、
+  候选 `sourceRunId` 等于当前 run、`sourceCandidateId` 等于当前候选，且本页
+  尚未成功提交过时，才显示「提交为正式版本」。issue disposition **不参与**
+  门禁：已 handled / ignored 仍可提交已保存候选。
+- 点击只打开确认弹窗，不发请求。确认弹窗固定说明：提交会新增一个仅追加的
+  正式章节版本、原章节候选进入已采纳、不自动处理 Continuity 问题、不修改
+  Story Bible / Entity / WorkSetting。取消 / 关闭零 POST。
+- 确认后只调用 R-E-B `commitContinuityRevisionCandidate`，六项身份来自当前
+  work / chapter / candidate / issue / run / revision candidate；body 仍恰为
+  `{ runId, revisionCandidateId }`。201 首次与 200 dedup 都按服务端成功处理，
+  固定提示区分「已提交为正式版本 N」与「正式版本 N 已存在」。
+- 成功后不乐观伪造版本：先关闭弹窗、作废其它在途提交，再真实 GET 刷新当前
+  source candidate、章节正式版本列表并选中最新版本、章节状态；修订候选卡
+  保留只读，提交入口隐藏；不处置 issue、不写回 Story Bible / Entity /
+  WorkSetting、不切换候选。
+- 失败固定映射：404 记录变化 / 409 来源变化 → 局部提示并重读修订候选、
+  章节、版本与来源候选；409 章节定稿 / 废弃 → 局部提示并重读章节；409
+  版本 / 并发冲突 → 局部提示并重读正式版本；403 固定权限；502 / 5xx /
+  网络局部可重试并保留确认前内容；401 走会话；所有文案不回显响应正文。
+- 时序：同 issue 同 tick 双击只发 1 次 POST（同步 in-flight ref）；在途只锁
+  当前 issue，入口按钮 `disabled + aria-busy`、弹窗确认显示「处理中…」；
+  提交 POST 使用独立 epoch / AbortController，切换候选、重新读取 continuity、
+  提交成功刷新、卸载都会 abort 并递增，迟到成功 / 失败完全静默，不与 R-D
+  候选 GET 序号互相干扰。
+- 安全：正文 / 证据 / 提示全部纯文本；不写 URL / localStorage /
+  sessionStorage / 日志；390×844 面板无横向溢出；请求无 query、无正文、
+  provider、model、digest。
+- 测试：helper / 页面 **20** 条单测 + 浏览器 **11** 条 E2E；九段 E2E
+  307 → **318**；web **1134**、全仓 **2837**、空库 **28 / 37 / 44 / 131**；
+  无 migration。
+- 明确不做：Worker / Coordinator / Runtime / ToolWorkflow；改 R-E-A commit
+  service、R-E-B API / client / schema / migration、Q-A / Q-B / Q-C、
+  adopt / human / finalize；Story Bible / Entity / WorkSetting 写回；自动
+  提交 / 采纳 / 处置；推送远端。

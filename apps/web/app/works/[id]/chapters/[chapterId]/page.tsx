@@ -30,6 +30,7 @@ import {
   ApiError,
   adoptChapterCandidate,
   cancelGenerationTask,
+  commitContinuityRevisionCandidate,
   decideChapterFactFromApi,
   extractChapterFactsFromApi,
   fetchChapter,
@@ -174,13 +175,21 @@ import {
   type ContinuityReviewPanelState,
 } from '@/lib/continuity-review-panel';
 import {
+  CONTINUITY_REVISION_COMMIT_CONFIRM_LABEL,
+  CONTINUITY_REVISION_COMMIT_DIALOG_TITLE,
+  CONTINUITY_REVISION_COMMIT_MESSAGE,
+  CONTINUITY_REVISION_COMMIT_NOTE,
   CONTINUITY_REVISION_IDLE_ENTRY,
   CONTINUITY_REVISION_READ_ERROR_TEXT,
   CONTINUITY_REVISION_RELOAD_LABEL,
+  canCommitContinuityRevision,
   canGenerateContinuityRevision,
   continuityRevisionCandidateControl,
   continuityRevisionCandidateFailure,
   continuityRevisionCandidateView,
+  continuityRevisionCommitControl,
+  continuityRevisionCommitFailure,
+  continuityRevisionCommitSuccessText,
   continuityRevisionReadStateForError,
   type ContinuityRevisionReadEntry,
 } from '@/lib/continuity-revision-candidate-view';
@@ -372,6 +381,28 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
   const revisionCandidateEntriesRef = useRef<Readonly<Record<string, ContinuityRevisionReadEntry>>>(
     {},
   );
+
+  // 提交为正式版本（C1-D-D-D-R-E-C）：只由作者确认触发；同 issue 在途只锁该 issue。
+  /** 已打开确认弹窗的 issue id；非空时显示确认弹窗。 */
+  const [revisionCommitTarget, setRevisionCommitTarget] = useState<string | null>(null);
+  const [revisionCommitIssueIds, setRevisionCommitIssueIds] = useState<readonly string[]>([]);
+  const [revisionCommitErrors, setRevisionCommitErrors] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  /** 成功提示同时作为「本页已提交」标记：不再显示提交按钮。 */
+  const [revisionCommitNotices, setRevisionCommitNotices] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  /**
+   * 提交 POST 的请求身份：与 R-D 候选 GET 的 epoch 完全隔离。
+   *
+   * 切换 source candidate / 重新读取 continuity / 提交成功刷新 / 卸载都会
+   * 自增 epoch 并 abort 全部在途提交；迟到成功或失败完全静默。
+   */
+  const revisionCommitEpochRef = useRef(0);
+  const revisionCommitAbortRef = useRef<Map<string, AbortController>>(new Map());
+  /** 同 issue 同 tick 双击必须在 state 生效前挡住：用 ref 集合判定。 */
+  const revisionCommitInFlightRef = useRef<Set<string>>(new Set());
 
   const [adoptTargetId, setAdoptTargetId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -1327,6 +1358,12 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
       }
       revisionCandidateAbortRef.current.clear();
       revisionCandidateInFlightRef.current.clear();
+      revisionCommitEpochRef.current += 1;
+      for (const controller of revisionCommitAbortRef.current.values()) {
+        controller.abort();
+      }
+      revisionCommitAbortRef.current.clear();
+      revisionCommitInFlightRef.current.clear();
     };
   }, []);
 
@@ -1852,6 +1889,26 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     setRevisionCandidateEntries({});
     setRevisionCandidateErrors({});
     setRevisionCandidateIssueIds([]);
+    // 新的候选 / run 身份出现：在途与已完成的提交提示都不得跨候选保留。
+    cancelRevisionCommits();
+  }
+
+  /**
+   * 中止全部在途的提交请求并清空提交本地状态（切换候选 / 重读 / 卸载）。
+   *
+   * epoch 与 R-D 候选 GET 分离：提交序号自增不会误伤候选读取；反之亦然。
+   */
+  function cancelRevisionCommits(): void {
+    revisionCommitEpochRef.current += 1;
+    for (const controller of revisionCommitAbortRef.current.values()) {
+      controller.abort();
+    }
+    revisionCommitAbortRef.current.clear();
+    revisionCommitInFlightRef.current.clear();
+    setRevisionCommitTarget(null);
+    setRevisionCommitIssueIds([]);
+    setRevisionCommitErrors({});
+    setRevisionCommitNotices({});
   }
 
   /** 单个 issue 的生成结束：只清理自己的 in-flight 标记。 */
@@ -2118,6 +2175,160 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
     } finally {
       if (epoch === revisionCandidateEpochRef.current) {
         finishRevisionCandidate(issueId);
+      }
+    }
+  }
+
+  /**
+   * 重新读取当前 source chapter candidate（提交成功 / 来源变化后）。
+   *
+   * 只更新仍属于当前候选的详情；失败完全静默，绝不覆盖提交成功提示。
+   */
+  async function refreshSourceCandidateQuietly(candidateId: string): Promise<void> {
+    try {
+      const latest = await fetchChapterCandidate(workId, chapterId, candidateId);
+      if (selectedCandidateIdRef.current === candidateId) {
+        setSelectedCandidate(latest);
+      }
+    } catch {
+      // 详情刷新失败不改变提交结果；下一次读取会纠正。
+    }
+  }
+
+  /**
+   * 提交成功 / 冲突后按服务端结果重读章节、版本与来源候选。
+   *
+   * 先刷新章节与正式版本（成功时选中最新版本），再重读来源候选；
+   * 任一读取失败都不伪造成功版本，也不覆盖局部提示。
+   */
+  async function refreshAfterRevisionCommit(
+    candidateId: string,
+    options: { readonly selectLatest?: boolean } = {},
+  ): Promise<void> {
+    try {
+      await refreshDetailAndVersions(options.selectLatest === true ? { selectLatest: true } : {});
+    } catch {
+      // 读取失败保持现有内容；不写任何乐观版本。
+    }
+    await refreshSourceCandidateQuietly(candidateId);
+  }
+
+  /**
+   * 作者确认后把已保存的修订候选提交为新的正式章节版本（C1-D-D-D-R-E-C）。
+   *
+   * - 只调 R-E-B `commitContinuityRevisionCandidate`，六项身份全部来自当前
+   *   run / issue / 来源候选 / 修订候选，不推断 expected 字段；
+   * - 201 / 200 dedup 都视为服务端成功：关闭弹窗、显示固定成功提示、
+   *   **真实重读** source candidate / 正式版本 / 章节状态，不乐观伪造版本；
+   * - 成功不处置 issue、不写 Story Bible / Entity / WorkSetting、不切换候选；
+   * - 404 / 来源变化 / 章节状态 / 版本冲突都固定提示并按范围重读；
+   * - 403 / 502 / 5xx / 网络只做局部可重试提示，保留确认前内容；
+   * - 同 issue 同 tick 双击只发 1 次 POST；切换 / 重读 / 卸载后迟到响应静默。
+   */
+  async function confirmRevisionCommit(): Promise<void> {
+    const issueId = revisionCommitTarget;
+    if (issueId === null) {
+      return;
+    }
+    if (revisionCommitInFlightRef.current.has(issueId)) {
+      return;
+    }
+    const candidate = selectedCandidate;
+    if (candidate === null) {
+      return;
+    }
+    const run = continuityReview?.run ?? null;
+    const issue = run?.issues.find((entry) => entry.id === issueId) ?? null;
+    const entry = revisionCandidateEntries[issueId] ?? null;
+    const revisionCandidate = entry?.candidate ?? null;
+    const canCommit = canCommitContinuityRevision({
+      revisionState: entry?.state ?? 'idle',
+      revisionCandidateId: revisionCandidate?.candidateId ?? null,
+      revisionRunId: revisionCandidate?.sourceRunId ?? null,
+      currentRunId: run?.id ?? null,
+      revisionSourceCandidateId: revisionCandidate?.sourceCandidateId ?? null,
+      currentSourceCandidateId: candidate.id,
+      sourceCandidateStatus: candidate.status,
+      chapterStatus: detail?.chapter.status ?? null,
+      committed: revisionCommitNotices[issueId] !== undefined,
+    });
+    if (!canCommit || run === null || issue === null || revisionCandidate === null) {
+      return;
+    }
+    const candidateId = candidate.id;
+    const epoch = revisionCommitEpochRef.current;
+    const controller = new AbortController();
+    revisionCommitInFlightRef.current.add(issueId);
+    revisionCommitAbortRef.current.set(issueId, controller);
+    setRevisionCommitIssueIds((previous) =>
+      previous.includes(issueId) ? previous : [...previous, issueId],
+    );
+    setRevisionCommitErrors((previous) => {
+      if (!(issueId in previous)) {
+        return previous;
+      }
+      const next = { ...previous };
+      delete next[issueId];
+      return next;
+    });
+
+    const isStale = (): boolean =>
+      controller.signal.aborted ||
+      epoch !== revisionCommitEpochRef.current ||
+      selectedCandidateIdRef.current !== candidateId;
+
+    try {
+      const committed = await commitContinuityRevisionCandidate({
+        workId,
+        chapterId,
+        candidateId,
+        issueId,
+        runId: run.id,
+        revisionCandidateId: revisionCandidate.candidateId,
+        signal: controller.signal,
+      });
+      if (isStale()) {
+        return;
+      }
+      // 服务端结果接管：作废其它在途提交与旧提示，再展示本次真实成功。
+      cancelRevisionCommits();
+      setRevisionCommitNotices({
+        [issueId]: continuityRevisionCommitSuccessText(committed.versionNo, committed.deduplicated),
+      });
+      await refreshAfterRevisionCommit(candidateId, { selectLatest: true });
+      void refreshSession();
+    } catch (caught) {
+      if (isStale()) {
+        return;
+      }
+      if (handleSessionError(caught, router)) {
+        return;
+      }
+      const failure = continuityRevisionCommitFailure(
+        caught instanceof ApiError ? caught.code : null,
+      );
+      if (failure.reload !== 'none') {
+        await refreshAfterRevisionCommit(candidateId);
+        if (failure.reload === 'revision') {
+          await readRevisionCandidate(issueId);
+        }
+        if (selectedCandidateIdRef.current !== candidateId) {
+          return;
+        }
+        if (epoch !== revisionCommitEpochRef.current) {
+          return;
+        }
+      }
+      // 失败后关闭确认弹窗，固定提示落在入口旁，作者可确认后重试。
+      setRevisionCommitTarget((current) => (current === issueId ? null : current));
+      setRevisionCommitErrors((previous) => ({ ...previous, [issueId]: failure.text }));
+    } finally {
+      if (epoch === revisionCommitEpochRef.current) {
+        revisionCommitInFlightRef.current.delete(issueId);
+        revisionCommitAbortRef.current.delete(issueId);
+        setRevisionCommitIssueIds((previous) =>
+          previous.includes(issueId) ? previous.filter((id) => id !== issueId) : previous,
+        );
       }
     }
   }
@@ -2962,6 +3173,23 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                         revisionEntry.state === 'present' && revisionEntry.candidate !== null
                           ? continuityRevisionCandidateView(revisionEntry.candidate)
                           : null;
+                      const revisionCommitControl = continuityRevisionCommitControl({
+                        canCommit: canCommitContinuityRevision({
+                          revisionState: revisionEntry.state,
+                          revisionCandidateId: revisionEntry.candidate?.candidateId ?? null,
+                          revisionRunId: revisionEntry.candidate?.sourceRunId ?? null,
+                          currentRunId: continuityReview?.run?.id ?? null,
+                          revisionSourceCandidateId:
+                            revisionEntry.candidate?.sourceCandidateId ?? null,
+                          currentSourceCandidateId: selectedCandidate.id,
+                          sourceCandidateStatus: selectedCandidate.status,
+                          chapterStatus: detail?.chapter.status ?? null,
+                          committed: revisionCommitNotices[issue.id] !== undefined,
+                        }),
+                        inFlight: revisionCommitIssueIds.includes(issue.id),
+                      });
+                      const revisionCommitError = revisionCommitErrors[issue.id] ?? '';
+                      const revisionCommitNotice = revisionCommitNotices[issue.id] ?? '';
                       return (
                         <li
                           className="review__issue"
@@ -3126,6 +3354,46 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
                               <p className="hint" data-testid="continuity-revision-candidate-note">
                                 修订候选仅供作者查看，不会自动采纳、替换正文或标记问题。
                               </p>
+                              {revisionCommitControl.visible ? (
+                                <p
+                                  className="hint"
+                                  data-testid="continuity-revision-candidate-commit-note"
+                                >
+                                  {CONTINUITY_REVISION_COMMIT_NOTE}
+                                </p>
+                              ) : null}
+                              {revisionCommitControl.visible ? (
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-small"
+                                  onClick={() => {
+                                    setRevisionCommitTarget(issue.id);
+                                  }}
+                                  disabled={revisionCommitControl.disabled}
+                                  aria-busy={revisionCommitControl.busy}
+                                  data-testid="continuity-revision-candidate-commit"
+                                >
+                                  {revisionCommitControl.label}
+                                </button>
+                              ) : null}
+                              {revisionCommitNotice === '' ? null : (
+                                <p
+                                  className="alert alert--ok"
+                                  role="status"
+                                  data-testid="continuity-revision-candidate-commit-success"
+                                >
+                                  {revisionCommitNotice}
+                                </p>
+                              )}
+                              {revisionCommitError === '' ? null : (
+                                <p
+                                  className="alert alert--warn"
+                                  role="alert"
+                                  data-testid="continuity-revision-candidate-commit-error"
+                                >
+                                  {revisionCommitError}
+                                </p>
+                              )}
                             </div>
                           )}
                           {revisionEntry.state === 'error' ? (
@@ -3902,6 +4170,21 @@ export default function ChapterWorkbenchPage(): React.ReactElement {
           onCancel={() => {
             if (!adopting) {
               setAdoptTargetId(null);
+            }
+          }}
+        />
+      )}
+
+      {revisionCommitTarget === null ? null : (
+        <ConfirmDialog
+          title={CONTINUITY_REVISION_COMMIT_DIALOG_TITLE}
+          message={CONTINUITY_REVISION_COMMIT_MESSAGE}
+          confirmLabel={CONTINUITY_REVISION_COMMIT_CONFIRM_LABEL}
+          busy={revisionCommitIssueIds.includes(revisionCommitTarget)}
+          onConfirm={() => void confirmRevisionCommit()}
+          onCancel={() => {
+            if (!revisionCommitIssueIds.includes(revisionCommitTarget)) {
+              setRevisionCommitTarget(null);
             }
           }}
         />

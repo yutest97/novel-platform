@@ -262,6 +262,25 @@
   九段 E2E 307、空库 28 / 37 / 44 / 131、lint / typecheck / build /
   受控文件 Prettier / whitespace，两项灵敏度独立命中；下一步 R-E-C
   提交按钮 UI / 浏览器 E2E
+- C1-D-D-D-R-E-C 修订候选「提交为正式版本」UI 与浏览器 E2E 实现完成、待本地
+  复审：只在 revision candidate `present`、source chapter candidate
+  `status=candidate`、chapter 非 finalized / abandoned、候选 run / source
+  candidate 与页面当前身份一致且本页未成功提交时显示唯一入口；issue
+  disposition 不阻断。点击只开确认弹窗，固定说明新增仅追加正式版本、来源候选
+  进入已采纳、不自动处置 Continuity 问题、不改 Story Bible / Entity /
+  WorkSetting；取消零 POST。确认后只调 R-E-B
+  `commitContinuityRevisionCandidate`（六项身份，body 仍恰
+  `{ runId, revisionCandidateId }`），201 / 200 dedup 一致；成功不乐观伪造，
+  真实 GET 刷新 source candidate / 正式版本并选中最新 / 章节状态，修订候选卡
+  只读且入口隐藏，不处置 issue、不写回设定。404 / 409 来源变化 / 章节状态 /
+  版本并发冲突固定提示并按范围重读；403 固定权限；502 / 5xx / 网络局部可重试
+  并保留确认前内容；401 走会话；不回显正文。同 issue 同 tick 双击 1 次 POST，
+  在途只锁当前 issue；提交 POST 独立 epoch / AbortController，切换候选 /
+  重新读取 continuity / 成功刷新 / 卸载 abort 并递增，迟到响应静默。新增
+  helper / 页面 **20** 条单测与浏览器 **11** 条 E2E；web 1114 → **1134**、全仓
+  2817 → **2837**、九段 E2E 307 → **318**、空库 **28 / 37 / 44 / 131**；不改
+  R-E-A service、R-E-B API / client / schema / migration、Q-A / Q-B / Q-C、
+  adopt / human / finalize、Worker / Coordinator / Runtime，无 migration。
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持

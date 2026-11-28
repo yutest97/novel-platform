@@ -3195,3 +3195,56 @@ summary / facts / task；推送远端。
 ToolWorkflow；修改 R-A / R-B / R-C / R-D、R-E-A schema / migration / 幂等语义、
 Q-A / Q-B / Q-C、既有 adopt / human / finalize；Story Bible / Entity /
 WorkSetting 写回；自动提交 / 采纳 / 处置；新 migration；推送远端。
+
+## C1-D-D-D-R-E-C：修订候选「提交为正式版本」UI 与浏览器 E2E（2026-11-28）
+
+### 入口与作者确认
+
+- **AT-WF-965** 修订候选 GET 为 `present`、source chapter candidate
+  `status='candidate'`、chapter 为 planned / outlined / drafting / in_review、
+  候选 `sourceRunId` 等于当前 run、`sourceCandidateId` 等于当前候选时，
+  revision candidate 卡显示唯一「提交为正式版本」入口；缺任一条件（含
+  adopted、finalized、abandoned、run / id 不一致、非 present）都不显示。
+- **AT-WF-966** issue 已 handled / ignored **不阻断**提交入口；提交成功后
+  disposition 保持不变，不新增任何处置 POST。
+- **AT-WF-967** 点击入口只打开确认弹窗，不发请求；弹窗固定说明新增仅追加
+  正式版本、来源候选进入已采纳、不自动处理 Continuity 问题、不修改 Story
+  Bible / Entity / WorkSetting；取消 / 关闭后零 POST，入口保留。
+- **AT-WF-968** 确认后只调用 R-E-B `commitContinuityRevisionCandidate`，
+  请求路径四个 id 与 body 恰为 `{ runId, revisionCandidateId }`，不携带
+  正文、prompt、provider、model 或 digest。
+
+### 成功与失败
+
+- **AT-WF-969** 201 首次与 200 dedup 都按服务端结果成功：提示分别为
+  「已提交为正式版本 N」与「正式版本 N 已存在」，均附带「问题仍需作者单独
+  处理」；不乐观伪造版本号。
+- **AT-WF-970** 成功后真实 GET 刷新 source candidate（`已采纳`）、章节正式
+  版本列表（新版本来源 `修订`、默认选中最新）与章节状态（`待定稿`），
+  修订候选卡保留只读且入口隐藏。
+- **AT-WF-971** 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` / 409
+  `CONTINUITY_REVISION_SOURCE_CHANGED` 显示固定提示，并重读当前修订候选、
+  章节、版本与来源候选；不显示成功提示。
+- **AT-WF-972** 409 `CHAPTER_STATE_INVALID_FOR_ADOPTION` 显示固定提示并重读
+  章节；409 `CHAPTER_VERSION_CONFLICT` / `CONCURRENT_MODIFICATION` 显示固定
+  提示并重读正式版本。
+- **AT-WF-973** 403 显示固定权限提示；502 / 5xx / 网络错误只做局部可重试
+  提示，保留确认前内容；401 走会话处理；所有失败文案不回显响应正文。
+- **AT-WF-974** 同 issue 同 tick 双击确认只发 1 次 POST；在途只锁当前
+  issue，入口按钮 `disabled + aria-busy`，弹窗确认显示「处理中…」。
+- **AT-WF-975** 切换 source candidate、重新读取 continuity、提交成功刷新与
+  卸载都会 abort 在途提交并递增独立 epoch；迟到成功 / 失败静默，不污染新
+  候选、不出现成功提示或版本刷新。
+
+### 浏览器与安全
+
+- **AT-WF-976** 浏览器 E2E 覆盖真实生产构建的章节页：上述入口 / 确认 /
+  201 / 200 / 双击 / 409 / 404 / 502 / 5xx / 网络 / 切换迟到 / 已处置
+  仍可提交 / 390×844。
+- **AT-WF-977** 正文、证据、提示全部纯文本；不写 URL / localStorage /
+  sessionStorage / 日志；390×844 面板与版本正文不横向溢出。
+
+> 只修改 `apps/web`；不接 Worker / Coordinator / Runtime / ToolWorkflow，
+> 不改 R-E-A commit service、R-E-B API / client / schema / migration、
+> Q-A / Q-B / Q-C、既有 adopt / human / finalize、Story Bible / Entity /
+> WorkSetting 或连续性问题自动处置；无 migration；不推送远端。
