@@ -1,12 +1,12 @@
 {
   "taskId": "C1-D-D-D-R-E-C",
   "card": "docs/tasks/C1-D-D-D-R-E-C-continuity-revision-commit-ui-e2e.md",
-  "status": "ready_for_trae",
+  "status": "ready_for_review",
   "baseCommit": "742df3b",
-  "traeCommit": null,
+  "traeCommit": "444f8bf",
   "reviewCommit": null,
   "attempt": 1,
   "nextTask": null,
-  "updatedAt": "2026-11-28T15:41:00+08:00",
+  "updatedAt": "2026-11-28T16:40:00+08:00",
   "nextCard": null
 }
