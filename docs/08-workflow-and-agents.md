@@ -7383,3 +7383,56 @@ Coordinator / Runtime / ToolWorkflow：
   E2E **307**、空库 **28 / 37 / 44 / 131**、Prisma validate / lint /
   typecheck / build / 受控文件 Prettier / whitespace 通过；三来源约束、
   双来源唯一、复合外键、锁序、幂等、并发与审计回滚均成立。
+
+### C1-D-D-D-R-E-B 修订候选提交 API 与严格 client（本地复审通过）
+
+只把 R-E-A 的提交服务暴露给作者会话，不重写版本逻辑，不接 UI / Worker /
+Coordinator / Runtime / ToolWorkflow：
+
+- 新增 `POST` route：
+  `apps/web/app/api/works/[id]/chapters/[chapterId]/candidates/[candidateId]/
+  continuity-review/issues/[issueId]/revision-candidate/commit/route.ts`。
+  - 校验顺序：`assertTrustedOrigin` → `requireAuthorSession` → 四个路径 id
+    `normalizeUuid` → `readJsonObject` → `rejectUnknownFields(['runId',
+    'revisionCandidateId'])` → 两个 body UUID → R-E-A 服务；
+  - body 恰 `{ runId, revisionCandidateId }`；author 只来自会话，
+    provider / model / prompt / content / authorId / requestId 不可提交；
+  - route 不写任何版本逻辑：锁、版本号、来源迁移、章节状态与审计全部在服务
+    的同一 `runWorkWrite` 事务内；
+- 原子归属：R-E-A 服务新增可选 `expectedSourceCandidateId` / `expectedRunId` /
+  `expectedIssueId`。route 用路径 candidateId、路径 issueId 与 body runId 传入；
+  三项在 `lockRevisionCandidate` 的**同一条** `SELECT ... FOR UPDATE` 条件中
+  精确匹配，任一错链统一 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`，
+  不做事务外预读；畸形 UUID `VALIDATION_FAILED`；
+- 首次提交 201 `deduplicated=false`；同修订候选重放 200 `deduplicated=true`
+  （不新增版本、不重复改状态、不重复写审计）；来源候选已 adopted →
+  409 `CONTINUITY_REVISION_SOURCE_CHANGED`；章节 finalized / abandoned →
+  409 `CHAPTER_STATE_INVALID_FOR_ADOPTION`；版本 / 来源唯一冲突 →
+  409 `CHAPTER_VERSION_CONFLICT`；死锁 / 序列化失败 →
+  409 `CONCURRENT_MODIFICATION`；
+- 不重新检查 issue disposition：已保存候选在 issue handled / ignored 后仍可
+  提交；
+- 响应恰为
+  `{ version: { versionId, versionNo, wordCount, chapterStatus,
+  sourceCandidateId, revisionCandidateId, deduplicated } }`，
+  `Cache-Control: no-store`；不返回正文、prompt、provider、model、
+  Story Memory、digest 或租约；
+- web `api.ts`：新增 `ContinuityRevisionCommittedVersion` /
+  `ContinuityRevisionCommitResult`、`parseContinuityRevisionCommitResult`、
+  `commitContinuityRevisionCandidate`。
+  - 六个 UUID 先本地校验，非法 → 400 `VALIDATION_FAILED` 且零请求；
+  - 同源 POST、`credentials: 'same-origin'`、`cache: 'no-store'`，
+    body 恰 `{ runId, revisionCandidateId }`，支持 `AbortSignal`；
+  - 只接受 200 / 201：201 必须 `deduplicated=false`、200 必须 `true`；
+  - 响应逐层 exact-key（顶层只有 `version`，版本恰 7 字段），未知 / 缺失 /
+    Symbol / 类型错误收敛 `INTERNAL_ERROR` 且不回显正文；
+  - 400 / 401 / 403 / 404 / 409 稳定错误码原样保留；
+    不写 URL / localStorage / sessionStorage / 日志；
+- `versionSourceLabel`：`human → 人工`、`revision → 修订`、其他 → `AI`；
+- 测试：route **12** 条真实 PostgreSQL、client **11** 条、service 新增
+  **2** 条期望归属用例；两项灵敏度（移除 `source_issue_id` 原子匹配、
+  移除 client 200/201 dedup 一致性）先失败后恢复；
+- 明确不做：UI / React / 浏览器 E2E；Worker / Coordinator / Runtime /
+  ToolWorkflow；改 R-A / R-B / R-C / R-D、R-E-A schema / migration / 幂等语义、
+  Q-A / Q-B / Q-C、adopt / human / finalize；Story Bible / Entity /
+  WorkSetting 写回；自动提交 / 采纳 / 处置；新 migration；推送远端。

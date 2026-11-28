@@ -371,6 +371,9 @@ function commit(
     readonly authorId?: string;
     readonly workId?: string;
     readonly chapterId?: string;
+    readonly expectedSourceCandidateId?: string;
+    readonly expectedRunId?: string;
+    readonly expectedIssueId?: string;
   } = {},
 ) {
   return commitNovelContinuityRevisionAsChapterVersion({
@@ -379,6 +382,13 @@ function commit(
     workId: overrides.workId ?? fixture.chain.workId,
     chapterId: overrides.chapterId ?? fixture.chapterId,
     revisionCandidateId,
+    ...(overrides.expectedSourceCandidateId === undefined
+      ? {}
+      : { expectedSourceCandidateId: overrides.expectedSourceCandidateId }),
+    ...(overrides.expectedRunId === undefined ? {} : { expectedRunId: overrides.expectedRunId }),
+    ...(overrides.expectedIssueId === undefined
+      ? {}
+      : { expectedIssueId: overrides.expectedIssueId }),
   });
 }
 
@@ -683,6 +693,55 @@ describe('404 / 409 拒绝', () => {
     );
     expect(revisionRows).toHaveLength(2);
     expect(revisionRows.every((row) => row.status === 'candidate')).toBe(true);
+  });
+});
+
+describe('期望归属（R-E-B 原子匹配）', () => {
+  it('17. expected source candidate / run / issue 全部精确匹配时才提交', async () => {
+    const fixture = await seedFixture();
+    const seeded = await seedRevision(fixture, fixture.candidateIds[0]!);
+
+    const result = await commit(fixture, seeded.revisionCandidateId, {
+      expectedSourceCandidateId: fixture.candidateIds[0]!,
+      expectedRunId: seeded.conclusion.runId,
+      expectedIssueId: seeded.conclusion.issueIds[0]!,
+    });
+
+    expect(result.deduplicated).toBe(false);
+    expect(result.sourceCandidateId).toBe(fixture.candidateIds[0]);
+    expect(await db.chapterVersion.count({ where: { chapterId: fixture.chapterId } })).toBe(1);
+  });
+
+  it('18. expected source candidate / run / issue 任一错链 → 404 零写入', async () => {
+    const fixture = await seedFixture(2);
+    const seeded = await seedRevision(fixture, fixture.candidateIds[0]!);
+    const before = await writeSnapshot(fixture.chain.workId, fixture.chapterId);
+
+    const cases = [
+      { expectedSourceCandidateId: fixture.candidateIds[1]! },
+      { expectedSourceCandidateId: randomUUID() },
+      { expectedRunId: randomUUID() },
+      { expectedIssueId: randomUUID() },
+      { expectedRunId: seeded.conclusion.issueIds[0]! },
+    ];
+    for (const overrides of cases) {
+      const error = await expectCode(
+        commit(fixture, seeded.revisionCandidateId, overrides),
+        'CONTINUITY_REVISION_CANDIDATE_NOT_FOUND',
+      );
+      expect((error as { status?: number }).status, JSON.stringify(overrides)).toBe(404);
+    }
+
+    const malformed = await expectCode(
+      commit(fixture, seeded.revisionCandidateId, { expectedRunId: 'not-a-uuid' }),
+      'VALIDATION_FAILED',
+    );
+    expect((malformed as { status?: number }).status).toBe(400);
+
+    const after = await writeSnapshot(fixture.chain.workId, fixture.chapterId);
+    expect(after).toEqual(before);
+    expect(after.versions).toHaveLength(0);
+    expect(after.audits).toBe(0);
   });
 });
 

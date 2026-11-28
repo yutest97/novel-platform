@@ -14,7 +14,8 @@
  * 1. 作品级 advisory lock；
  * 2. `requireOwnedWork`（他人作品按 404 处理，不泄露存在性）；
  * 3. `FOR UPDATE` 锁章节行；
- * 4. `FOR UPDATE` 锁修订候选行；
+ * 4. `FOR UPDATE` 锁修订候选行（如提供 expected source candidate / run / issue，
+ *    在同一查询内精确匹配，错链 404）；
  * 5. 幂等分支：同修订候选已有正式版本 → 原样返回（章节后来 finalized 也一样）；
  * 6. `FOR UPDATE` 锁来源章节候选行；
  * 7. 重读当前最新正式版本并分配 `versionNo + 1` / `parentVersionId`；
@@ -23,7 +24,7 @@
  */
 
 import { AUDIT_ACTIONS, AuthError, writeAuditLog } from '@novel/auth';
-import type { Prisma, PrismaClient } from '@novel/db';
+import { Prisma, type PrismaClient } from '@novel/db';
 import {
   isConcurrencyError,
   normalizeUuid,
@@ -55,6 +56,15 @@ export interface CommitNovelContinuityRevisionInput {
   readonly workId: string;
   readonly chapterId: string;
   readonly revisionCandidateId: string;
+  /**
+   * 可选的**期望归属**（C1-D-D-D-R-E-B）。
+   *
+   * HTTP 层从路径拿到 source candidate / run / issue 后传入：三项会在锁修订
+   * 候选的同一原子查询里精确比对，错链统一 404，不做事务外预读。
+   */
+  readonly expectedSourceCandidateId?: string;
+  readonly expectedRunId?: string;
+  readonly expectedIssueId?: string;
   readonly meta?: CommitNovelContinuityRevisionMeta;
 }
 
@@ -88,6 +98,31 @@ interface LockedRevisionCandidateRow {
 interface LockedCandidateRow {
   id: string;
   status: string;
+}
+
+/** 已归一化的期望归属；`undefined` 表示调用方不校验该维度。 */
+interface ExpectedOwnership {
+  readonly sourceCandidateId: string | undefined;
+  readonly runId: string | undefined;
+  readonly issueId: string | undefined;
+}
+
+/** 归一化可选的期望归属；畸形 UUID 统一 `VALIDATION_FAILED`。 */
+function normalizeExpectedOwnership(input: CommitNovelContinuityRevisionInput): ExpectedOwnership {
+  return {
+    sourceCandidateId:
+      input.expectedSourceCandidateId === undefined
+        ? undefined
+        : normalizeUuid(input.expectedSourceCandidateId, '来源候选 id'),
+    runId:
+      input.expectedRunId === undefined
+        ? undefined
+        : normalizeUuid(input.expectedRunId, '审阅运行 id'),
+    issueId:
+      input.expectedIssueId === undefined
+        ? undefined
+        : normalizeUuid(input.expectedIssueId, '问题 id'),
+  };
 }
 
 /** 校验可选的 meta（不接受空 requestId，避免日志里出现无意义的空串）。 */
@@ -133,22 +168,37 @@ async function lockChapter(
 /**
  * 锁修订候选行（`FOR UPDATE`）。
  *
- * 查询条件同时带 `work_id` 与 `chapter_id`：跨作品 / 跨章节的修订候选一律 404。
+ * 查询条件同时带 `work_id` / `chapter_id` 与 HTTP 层传入的期望归属：
+ * 跨作品 / 跨章节 / 来源候选、run、issue 任一错链一律 404，且全部发生在
+ * 同一个加锁查询里，不使用事务外预读。
  */
 async function lockRevisionCandidate(
   tx: Prisma.TransactionClient,
   workId: string,
   chapterId: string,
   revisionCandidateId: string,
+  expected: ExpectedOwnership,
 ): Promise<LockedRevisionCandidateRow> {
-  const rows = await tx.$queryRaw<LockedRevisionCandidateRow[]>`
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`id = ${revisionCandidateId}`,
+    Prisma.sql`work_id = ${workId}`,
+    Prisma.sql`chapter_id = ${chapterId}`,
+  ];
+  if (expected.sourceCandidateId !== undefined) {
+    conditions.push(Prisma.sql`source_candidate_id = ${expected.sourceCandidateId}`);
+  }
+  if (expected.runId !== undefined) {
+    conditions.push(Prisma.sql`source_run_id = ${expected.runId}`);
+  }
+  if (expected.issueId !== undefined) {
+    conditions.push(Prisma.sql`source_issue_id = ${expected.issueId}`);
+  }
+  const rows = await tx.$queryRaw<LockedRevisionCandidateRow[]>(Prisma.sql`
     SELECT id, work_id, chapter_id, source_candidate_id, content, word_count, status
       FROM novel_continuity_revision_candidates
-     WHERE id = ${revisionCandidateId}
-       AND work_id = ${workId}
-       AND chapter_id = ${chapterId}
+     WHERE ${Prisma.join(conditions, ' AND ')}
      FOR UPDATE
-  `;
+  `);
   const row = rows[0];
   if (row === undefined) {
     throw revisionCandidateNotFound();
@@ -204,7 +254,8 @@ function translateCommitError(error: unknown): unknown {
  * @throws AuthError
  * - `VALIDATION_FAILED`：畸形 UUID / requestId；
  * - `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`：修订候选不存在、跨作者、错 Work /
- *   Chapter，或来源链错位（统一 404，不泄露存在性）；
+ *   Chapter，或期望的 source candidate / run / issue 与实际归属不符
+ *   （统一 404，不泄露存在性）；
  * - `CONTINUITY_REVISION_SOURCE_CHANGED`：来源候选已被其它操作 adopted /
  *   不再是 candidate；
  * - `CHAPTER_STATE_INVALID_FOR_ADOPTION`：章节 finalized / abandoned；
@@ -218,6 +269,7 @@ export async function commitNovelContinuityRevisionAsChapterVersion(
   const workId = normalizeUuid(input.workId, '作品 id');
   const chapterId = normalizeUuid(input.chapterId, '章节 id');
   const revisionCandidateId = normalizeUuid(input.revisionCandidateId, '修订候选 id');
+  const expected = normalizeExpectedOwnership(input);
   assertMeta(input.meta);
 
   try {
@@ -233,7 +285,13 @@ export async function commitNovelContinuityRevisionAsChapterVersion(
       }
 
       const chapter = await lockChapter(tx, workId, chapterId);
-      const revision = await lockRevisionCandidate(tx, workId, chapterId, revisionCandidateId);
+      const revision = await lockRevisionCandidate(
+        tx,
+        workId,
+        chapterId,
+        revisionCandidateId,
+        expected,
+      );
 
       // ---- 幂等分支：修订候选已有正式版本 → 原样返回 ----
       // 判断放在章节状态之前：章节后来被定稿（finalized）也不影响幂等性。

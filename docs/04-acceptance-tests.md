@@ -3160,3 +3160,38 @@ Worker / Coordinator / Runtime / ToolWorkflow；新增 migration；推送远端�
 HTTP API / client / UI / 浏览器 E2E；Worker / Coordinator / Runtime /
 ToolWorkflow；Story Bible / Entity / WorkSetting 写回；自动采纳；
 summary / facts / task；推送远端。
+
+### C1-D-D-D-R-E-B 修订候选提交 API 与严格 client（真实 PostgreSQL + 无浏览器）
+
+| 编号 | 场景 | 期望 | 证据 |
+| --- | --- | --- | --- |
+| AT-WF-946 | POST 首次提交 | 作者会话下 `POST .../revision-candidate/commit` body 恰 `{ runId, revisionCandidateId }` 返回 201、`Cache-Control: no-store`、顶层只有 `version`、版本恰 7 字段、`deduplicated=false`；DB 新增 `source='revision'` 版本且正文逐字复制、来源候选 adopted、审计 1 条 | `apps/web/test/continuity-review-revision-commit-api.test.ts`（1） |
+| AT-WF-947 | 同修订候选重放 | 第二次提交返回 200 `deduplicated=true`、同 `versionId`；版本数仍 1、审计不增加 | 同上（2） |
+| AT-WF-948 | 请求体精确白名单 | 缺 `runId` / 缺 `revisionCandidateId`；含 provider / model / authorId / content / prompt / requestId / workId → 400 `VALIDATION_FAILED` 且零写入 | 同上（3） |
+| AT-WF-949 | 畸形输入 | 非 object / 数组 / null / 畸形 JSON、畸形路径 UUID、畸形 body UUID / 类型错误 → 400 `VALIDATION_FAILED` 零写入 | 同上（4） |
+| AT-WF-950 | 会话与 Origin | 未登录 401、管理员 403、缺 / 错 Origin 403 `INVALID_ORIGIN`、跨作者 404，均零写入 | 同上（5） |
+| AT-WF-951 | 原子归属统一 404 | 修订候选 / run / issue / 路径 source candidate 任一错链、同章节另一 issue 的候选、错 Chapter / Work 均 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND` 且零写入 | 同上（6） |
+| AT-WF-952 | 处置不阻断提交 | 修订候选生成后 issue 被标为 handled 或 ignored，仍返回 201 并生成版本 | 同上（7） |
+| AT-WF-953 | 来源候选已采纳 | 来源候选先被普通采纳 → 409 `CONTINUITY_REVISION_SOURCE_CHANGED`，版本 / 审计不变 | 同上（8） |
+| AT-WF-954 | 章节状态 | finalized / abandoned → 409 `CHAPTER_STATE_INVALID_FOR_ADOPTION`，零写入 | 同上（9） |
+| AT-WF-955 | 审计失败回滚 | 临时阻断审计 → 500 `INTERNAL_ERROR`，版本 / 审计 / 候选 / 章节状态不变；移除阻断后同一请求 201 | 同上（10） |
+| AT-WF-956 | 响应安全边界 | 提交含 marker 的修订正文后，响应不含 marker、`content`、`provider`、`model`、`prompt`、digest；DB 版本正文逐字一致 | 同上（11） |
+| AT-WF-957 | 既有入口回归 | 提交后 R-C GET 仍返回原修订候选（`deduplicated=false`）；普通 chapter adopt route 仍 201 写 `source='ai'` | 同上（12） |
+| AT-WF-958 | service 期望归属全匹配 | 传入 expected source candidate / run / issue 且全部匹配时正常提交并生成 1 个版本 | `packages/workflow/test/novel-continuity-revision-commit-service.test.ts`（17） |
+| AT-WF-959 | service 期望归属错链 | expected source candidate / run / issue 任一不符 → 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`；畸形 expected UUID → 400 `VALIDATION_FAILED`；均零写入 | 同上（18） |
+| AT-WF-960 | client 严格解析与 201/200 | 顶层只有 `version`、版本恰 7 字段；201 / 200 合法；未知 / 缺失 / Symbol / 错误 UUID / 非正安全整数 / 空 status / 非 boolean dedup 一律拒绝 | `apps/web/test/continuity-review-revision-commit-client.test.ts`（解析 2 条 + 1） |
+| AT-WF-961 | client 形状与零请求 | URL 精确且无 query、body 恰 `{ runId, revisionCandidateId }`、same-origin、no-store、header、signal；六个 UUID 任一非法 → 本地 400 且零请求 | 同上（2、3、8） |
+| AT-WF-962 | client dedup 与稳定码 | 201 必须 false / 200 必须 true；400 / 401 / 403 / 404 / 409（含 source changed / chapter state / version conflict / concurrent / invalid origin）原样保留 | 同上（4、5） |
+| AT-WF-963 | client 畸形与无副作用 | 未知 / 缺失 / Symbol / 畸形成功响应 → `INTERNAL_ERROR` 且不回显正文；不写 URL / localStorage / sessionStorage / 日志 | 同上（6、7） |
+| AT-WF-964 | versionSourceLabel | `revision → 修订`、`human → 人工`、`ai` / 其它 → `AI` | 同上（标签 1） |
+
+灵敏度（执行后还原，两轮均先失败后恢复）：
+
+1. 去掉 commit service 锁内 expected `source_issue_id` 匹配 → AT-WF-951 的
+   issue 错链用例失败（返回 201）；
+2. 去掉 client 200/201 dedup 一致性 → AT-WF-962 失败。
+
+明确不做：UI / React / 浏览器 E2E；Worker / Coordinator / Runtime /
+ToolWorkflow；修改 R-A / R-B / R-C / R-D、R-E-A schema / migration / 幂等语义、
+Q-A / Q-B / Q-C、既有 adopt / human / finalize；Story Bible / Entity /
+WorkSetting 写回；自动提交 / 采纳 / 处置；新 migration；推送远端。

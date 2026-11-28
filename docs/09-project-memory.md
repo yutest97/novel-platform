@@ -1,6 +1,6 @@
 # 09 项目记忆（当前事实快照）
 
-- 更新日期：2026-11-25
+- 更新日期：2026-11-28
 - 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
 - 对应 CI：A2-F-C-REV-01，CI #25 绿色
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
@@ -237,6 +237,28 @@
   **16/16**、全仓 **2792**、完整九段 E2E **307**、空库
   **28 / 37 / 44 / 131**、Prisma validate / lint / typecheck / build /
   受控文件 Prettier / whitespace，未发现新缺陷；下一步 R-E-B API / strict client
+- C1-D-D-D-R-E-B 修订候选提交 API / strict client 本地复审通过：
+  新增作者会话下
+  `POST .../continuity-review/issues/:issueId/revision-candidate/commit`，
+  body 恰 `{ runId, revisionCandidateId }`，route 不写版本逻辑、直接复用 R-E-A
+  `commitNovelContinuityRevisionAsChapterVersion`；R-E-A 服务新增可选
+  expected source candidate / run / issue，三项在锁定修订候选的**同一条**
+  `SELECT ... FOR UPDATE` 条件内精确匹配，错链统一 404
+  `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`，不做事务外预读；首次 201 /
+  同修订候选 200 dedup，409 source changed / chapter state / version conflict /
+  concurrent，不重查 disposition；响应严格
+  `{ version: { versionId, versionNo, wordCount, chapterStatus,
+  sourceCandidateId, revisionCandidateId, deduplicated } }`、no-store、
+  无正文 / provider / model。web 新增严格类型 / parser /
+  `commitContinuityRevisionCandidate`（六 UUID 本地零请求、body exact、
+  200/201 dedup 一致、signal、稳定错误码、不写 URL / storage / 日志），
+  `versionSourceLabel` 增加 `revision → 修订`；route **12** 条真实 PostgreSQL、
+  client **11** 条、service **2** 条期望归属用例；workflow 1374 → **1376**、
+  web 1091 → **1114**、全仓 2792 → **2817**、九段 E2E **307**、空库
+  **28 / 37 / 44 / 131**；两项灵敏度先失败后恢复。不接 UI / React /
+  浏览器 E2E / Worker / Coordinator / Runtime，不改 R-A / R-B / R-C / R-D、
+  R-E-A schema / migration、Q-A / Q-B / Q-C、adopt / human / finalize，
+  无 migration；下一步 R-E-B 复审后提交按钮 UI / E2E
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持

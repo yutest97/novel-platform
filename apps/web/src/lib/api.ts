@@ -5747,3 +5747,203 @@ export async function createContinuityRevisionCandidate(input: {
   }
   return parsed;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Continuity 修订候选提交为正式版本（C1-D-D-D-R-E-B）                           */
+/* -------------------------------------------------------------------------- */
+
+/** 提交成功后新建的正式章节版本（恰好 7 字段，不含正文 / prompt / provider / model）。 */
+export interface ContinuityRevisionCommittedVersion {
+  readonly versionId: string;
+  readonly versionNo: number;
+  readonly wordCount: number;
+  readonly chapterStatus: string;
+  readonly sourceCandidateId: string;
+  readonly revisionCandidateId: string;
+  readonly deduplicated: boolean;
+}
+
+/** 提交响应（顶层恰好一个 `version`）。 */
+export interface ContinuityRevisionCommitResult {
+  readonly version: ContinuityRevisionCommittedVersion;
+}
+
+const CONTINUITY_REVISION_COMMIT_KEYS = ['version'] as const;
+
+const CONTINUITY_REVISION_COMMITTED_VERSION_KEYS = [
+  'versionId',
+  'versionNo',
+  'wordCount',
+  'chapterStatus',
+  'sourceCandidateId',
+  'revisionCandidateId',
+  'deduplicated',
+] as const;
+
+class ContinuityRevisionCommitPayloadError extends Error {
+  constructor() {
+    super('Continuity 修订候选提交响应不合法');
+    this.name = 'ContinuityRevisionCommitPayloadError';
+  }
+}
+
+function continuityRevisionCommitFail(): never {
+  throw new ContinuityRevisionCommitPayloadError();
+}
+
+/** 校验一个普通对象：非 null / 非数组 / 无 Symbol 键。 */
+function continuityRevisionCommitObject(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    continuityRevisionCommitFail();
+  }
+  const raw = value as Record<string, unknown>;
+  if (Object.getOwnPropertySymbols(raw).length > 0) {
+    continuityRevisionCommitFail();
+  }
+  return raw;
+}
+
+/** 校验对象键集合与白名单**完全一致**（数量 + 名称）。 */
+function continuityRevisionCommitExactKeys(
+  raw: Record<string, unknown>,
+  keys: readonly string[],
+): void {
+  const names = Object.getOwnPropertyNames(raw);
+  if (names.length !== keys.length) {
+    continuityRevisionCommitFail();
+  }
+  for (const name of names) {
+    if (!keys.includes(name)) {
+      continuityRevisionCommitFail();
+    }
+  }
+}
+
+function continuityRevisionCommitUuid(value: unknown): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    continuityRevisionCommitFail();
+  }
+  return value;
+}
+
+function continuityRevisionCommitPositiveInt(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    continuityRevisionCommitFail();
+  }
+  return value;
+}
+
+/**
+ * 严格解析修订候选提交响应（C1-D-D-D-R-E-B）。
+ *
+ * - 顶层恰好 `version` 一个键；版本恰好 7 字段；未知 / 缺失 / Symbol 键拒绝；
+ * - 三个 id 是 UUID，`versionNo` / `wordCount` 是正安全整数，
+ *   `chapterStatus` 是非空字符串，`deduplicated` 是 boolean；
+ * - 不含正文、prompt、provider、model、digest 或租约。
+ */
+export function parseContinuityRevisionCommitResult(
+  value: unknown,
+): ContinuityRevisionCommitResult {
+  const top = continuityRevisionCommitObject(value);
+  continuityRevisionCommitExactKeys(top, CONTINUITY_REVISION_COMMIT_KEYS);
+
+  const versionRaw = continuityRevisionCommitObject(top['version']);
+  continuityRevisionCommitExactKeys(versionRaw, CONTINUITY_REVISION_COMMITTED_VERSION_KEYS);
+
+  const chapterStatus = versionRaw['chapterStatus'];
+  if (typeof chapterStatus !== 'string' || chapterStatus === '') {
+    continuityRevisionCommitFail();
+  }
+  const deduplicated = versionRaw['deduplicated'];
+  if (typeof deduplicated !== 'boolean') {
+    continuityRevisionCommitFail();
+  }
+
+  return {
+    version: {
+      versionId: continuityRevisionCommitUuid(versionRaw['versionId']),
+      versionNo: continuityRevisionCommitPositiveInt(versionRaw['versionNo']),
+      wordCount: continuityRevisionCommitPositiveInt(versionRaw['wordCount']),
+      chapterStatus,
+      sourceCandidateId: continuityRevisionCommitUuid(versionRaw['sourceCandidateId']),
+      revisionCandidateId: continuityRevisionCommitUuid(versionRaw['revisionCandidateId']),
+      deduplicated,
+    },
+  };
+}
+
+function continuityRevisionCommitPath(
+  workId: string,
+  chapterId: string,
+  candidateId: string,
+  issueId: string,
+): string {
+  return `${continuityRevisionCandidatePath(workId, chapterId, candidateId, issueId)}/commit`;
+}
+
+/**
+ * 作者显式把一条已保存的修订候选提交为新的正式章节版本（C1-D-D-D-R-E-B）。
+ *
+ * - 六个 id（路径四个 + `runId` / `revisionCandidateId`）先在本地做 UUID 校验，
+ *   非法时 400 `VALIDATION_FAILED` 且零请求；
+ * - 只发同源 POST，body 恰好 `{ runId, revisionCandidateId }`；
+ *   author / provider / model / prompt / 正文只来自服务端；
+ * - 只接受 200 / 201：201 必须 `deduplicated=false`，200 必须
+ *   `deduplicated=true`，否则 `INTERNAL_ERROR`；
+ * - 400 / 401 / 403 / 404 / 409 稳定错误码由 `apiRequest` 原样上抛；
+ * - 畸形响应收敛 `INTERNAL_ERROR`，不回显服务端正文；
+ * - 支持 `AbortSignal`；不写 localStorage / sessionStorage / URL / 日志。
+ */
+export async function commitContinuityRevisionCandidate(input: {
+  readonly workId: string;
+  readonly chapterId: string;
+  readonly candidateId: string;
+  readonly issueId: string;
+  readonly runId: string;
+  readonly revisionCandidateId: string;
+  readonly signal?: AbortSignal;
+}): Promise<ContinuityRevisionCommittedVersion> {
+  for (const id of [
+    input.workId,
+    input.chapterId,
+    input.candidateId,
+    input.issueId,
+    input.runId,
+    input.revisionCandidateId,
+  ]) {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+      throw new ApiError('VALIDATION_FAILED', 400);
+    }
+  }
+
+  const { status, body } = await apiRequest(
+    continuityRevisionCommitPath(input.workId, input.chapterId, input.candidateId, input.issueId),
+    {
+      method: 'POST',
+      body: { runId: input.runId, revisionCandidateId: input.revisionCandidateId },
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    },
+  );
+
+  if (status !== 200 && status !== 201) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+
+  let parsed: ContinuityRevisionCommitResult;
+  try {
+    parsed = parseContinuityRevisionCommitResult(body);
+  } catch (error) {
+    if (error instanceof ContinuityRevisionCommitPayloadError) {
+      throw new ApiError('INTERNAL_ERROR', status);
+    }
+    throw error;
+  }
+
+  if (status === 201 && parsed.version.deduplicated !== false) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  if (status === 200 && parsed.version.deduplicated !== true) {
+    throw new ApiError('INTERNAL_ERROR', status);
+  }
+  return parsed.version;
+}

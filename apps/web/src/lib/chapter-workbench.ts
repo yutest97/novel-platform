@@ -226,7 +226,13 @@ export function taskProgressLabel(task: GenerationTaskSummary | null): string {
 
 /** 正式版本来源中文。 */
 export function versionSourceLabel(source: string): string {
-  return source === 'human' ? '人工' : 'AI';
+  if (source === 'human') {
+    return '人工';
+  }
+  if (source === 'revision') {
+    return '修订';
+  }
+  return 'AI';
 }
 
 /** 结构化计划的展示模型。 */
