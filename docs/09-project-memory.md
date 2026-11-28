@@ -216,6 +216,24 @@
   复跑目标 E2E 11/11、全仓 2776、九段 E2E 307、空库 27 / 37 / 44 / 131、
   lint / typecheck / build / whitespace，受控文件 Prettier 通过。按用户要求
   R-D 复审后停止，不创建下一卡
+- C1-D-D-D-R-E-A 修订候选提交为正式章节版本（实现完成，待本地复审）：
+  `chapter_versions.source` 增加 `revision` 与 `source_revision_candidate_id`；
+  `revision` 同时绑定原章节候选与该修订候选，三来源列组合由一条 CHECK 精确
+  约束，修订候选部分唯一，复合外键拒绝跨 Work / Chapter；新增
+  `commitNovelContinuityRevisionAsChapterVersion`，在单个 `runWorkWrite` 内
+  锁 Work / chapter / revision / source candidate，重读最新正式版本，逐字复制
+  `content` / `wordCount` 追加新版本，来源候选只做一次 `candidate → adopted`，
+  章节 `in_review`，写脱敏审计；同修订候选重放幂等（章节后来 finalized 也
+  一样），来源候选已 adopted → 409 `CONTINUITY_REVISION_SOURCE_CHANGED`，
+  不存在 / 跨作者 / 错链统一 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`，
+  章节 finalized / abandoned → 409 `CHAPTER_STATE_INVALID_FOR_ADOPTION`；
+  **不重新检查 issue disposition**，已保存候选在 issue handled / ignored 后仍可
+  提交；不接 API / UI / Worker / Coordinator / Runtime，不改 R-A / R-B / R-C /
+  R-D、Q-A / Q-B / Q-C、既有 adopt / human / finalize，不自动采纳；
+  新增 migration **1** 与真实 PostgreSQL **16** 条；workflow 1358 → **1374**、
+  全仓 2776 → **2792**、九段 E2E **307**、空库
+  28 / 37 / 44 / 131（CHECK 总数为保持 131，`source_check` 原位替换为三来源
+  组合约束）；两项灵敏度先失败后恢复
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持

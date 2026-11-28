@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = {
   CHAPTER_CONTRACT_FROZEN: 'chapter.contract_frozen',
   CHAPTER_CANDIDATE_CREATED: 'chapter.candidate_created',
   CHAPTER_CANDIDATE_ADOPTED: 'chapter.candidate_adopted',
+  CHAPTER_REVISION_CANDIDATE_COMMITTED: 'chapter.revision_candidate_committed',
   CHAPTER_CREATED: 'chapter.created',
   CHAPTER_STATUS_CHANGED: 'chapter.status_changed',
   CHAPTER_VERSION_CREATED: 'chapter.version_created',

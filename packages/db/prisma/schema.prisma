@@ -521,9 +521,11 @@ model ChapterVersion {
   versionNo         Int      @map("version_no")
   content           String
   wordCount         Int      @map("word_count")
-  /// ai | human
+  /// ai | human | revision
   source            String
   sourceCandidateId String?  @map("source_candidate_id") @db.Uuid
+  /// 仅 revision：来源修订候选（R-E-A，部分唯一）
+  sourceRevisionCandidateId String? @map("source_revision_candidate_id") @db.Uuid
   parentVersionId   String?  @map("parent_version_id") @db.Uuid
   createdBy         String   @map("created_by") @db.Uuid
   createdAt         DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
@@ -532,6 +534,8 @@ model ChapterVersion {
   chapter         Chapter          @relation(fields: [chapterId], references: [id], onDelete: Restrict)
   creator         User             @relation("ChapterVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   sourceCandidate ChapterCandidate? @relation("ChapterVersionSource", fields: [sourceCandidateId], references: [id], onDelete: Restrict)
+  /// 来源修订候选（仅 source = revision；数据库部分唯一 + 复合外键）
+  sourceRevisionCandidate NovelContinuityRevisionCandidate? @relation("ChapterVersionSourceRevisionCandidate", fields: [sourceRevisionCandidateId, workId, chapterId], references: [id, workId, chapterId], onDelete: Restrict, map: "chapter_versions_source_revision_candidate_fkey")
   parent          ChapterVersion?   @relation("ChapterVersionParent", fields: [parentVersionId], references: [id], onDelete: Restrict)
   children        ChapterVersion[]  @relation("ChapterVersionParent")
   /// 该正式版本生成的摘要（数据库 UNIQUE(source_version_id) 保证最多一条；
@@ -542,6 +546,8 @@ model ChapterVersion {
 
   @@unique([chapterId, versionNo])
   @@unique([sourceCandidateId])
+  /// 部分唯一（非空时唯一）：一个修订候选最多生成一个正式版本
+  @@unique([sourceRevisionCandidateId])
   /// 供子版本 / 兄弟版本的复合外键引用
   @@unique([id, chapterId, workId])
   @@index([chapterId, versionNo])
@@ -1190,6 +1196,8 @@ model NovelContinuityRevisionCandidate {
   sourceIssue        NovelContinuityReviewIssue @relation("ContinuityRevisionCandidateSourceIssue", fields: [sourceIssueId, sourceRunId, chapterId, sourceCandidateId, workId], references: [id, runId, chapterId, candidateId, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_source_issue_fkey")
   sourceStoryBible   StoryBible              @relation("ContinuityRevisionCandidateStoryBible", fields: [sourceStoryBibleId, workId], references: [id, workId], onDelete: Restrict, map: "novel_continuity_revision_candidates_story_bible_work_fkey")
   sourceStoryBibleVersion StoryBibleVersion  @relation("ContinuityRevisionCandidateStoryBibleVersion", fields: [sourceStoryBibleId, sourceStoryBibleVersionNo], references: [storyBibleId, versionNo], onDelete: Restrict, map: "novel_continuity_revision_candidates_story_bible_version_fkey")
+  /// 该修订候选产生的正式章节版本（数据库部分唯一保证最多一条）
+  chapterVersions ChapterVersion[] @relation("ChapterVersionSourceRevisionCandidate")
 
   @@unique([sourceIssueId, sourceSnapshotDigest], map: "novel_continuity_revision_candidates_issue_snapshot_key")
   /// 供后续 API / 引用使用的稳定身份键

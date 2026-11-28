@@ -7352,3 +7352,30 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   目标 E2E **11/11**、全仓 **2776**、完整九段 E2E **307**、空库
   **27 / 37 / 44 / 131**、lint / typecheck / build / whitespace 通过。
   受控改动文件 Prettier 通过；仓库级 format 仅命中未跟踪 `.tmp` 临时脚本。
+
+### C1-D-D-D-R-E-A 修订候选提交为正式版本（实现完成，待本地复审）
+
+本轮只交付 schema / migration + workflow 服务层，不接 API / UI / Worker /
+Coordinator / Runtime / ToolWorkflow：
+
+- `chapter_versions.source` 扩展为 `ai | human | revision`；
+  新增 `source_revision_candidate_id`，`revision` 必须同时绑定
+  `source_candidate_id`（原章节候选）与该修订候选；
+- 一条 `CHECK chapter_versions_source_check` 精确约束三种来源的列组合；
+  `source_revision_candidate_id` 部分唯一（非空时唯一）；
+  复合外键 `(revision, work_id, chapter_id) → novel_continuity_revision_candidates`
+  在数据库层拒绝跨 Work / Chapter 错链；
+- `commitNovelContinuityRevisionAsChapterVersion` 在单个 `runWorkWrite`
+  事务内：锁 Work / chapter / revision / source candidate → 重读最新正式版本 →
+  逐字复制 `content` / `wordCount` 追加新版本 → 来源候选一次
+  `candidate → adopted` → 章节 `in_review` → 脱敏审计
+  `chapter.revision_candidate_committed`；
+- 同一修订候选重放幂等（章节后来 finalized 也一样）；来源候选已 adopted →
+  409 `CONTINUITY_REVISION_SOURCE_CHANGED`；不存在 / 跨作者 / 错链统一 404
+  `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`；章节 finalized / abandoned →
+  409 `CHAPTER_STATE_INVALID_FOR_ADOPTION`；
+- **不重新检查 issue disposition**：候选已按 R-B 未处置快照生成，作者之后把
+  issue 标为 handled / ignored 不影响已保存候选提交；
+- 不写 `chapter_candidates` 新行、不写 Story Bible / Entity / WorkSetting、
+  不创建 task、不自动采纳；既有 adopt / human / finalize 不变；
+- 新增 **16** 条真实 PostgreSQL 测试；两项灵敏度先失败后恢复。

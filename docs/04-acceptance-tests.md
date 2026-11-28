@@ -3127,3 +3127,36 @@ WorkSetting 写回；自动采纳、自动处置、自动重试；推送远端�
 修改 R-C route / service / DTO parser 或 Q-A / Q-B / Q-C；修改
 `chapter_candidates` / `chapter_versions`、Story Bible / Entity / WorkSetting、
 Worker / Coordinator / Runtime / ToolWorkflow；新增 migration；推送远端。
+
+### C1-D-D-D-R-E-A 修订候选提交为正式章节版本（真实 PostgreSQL）
+
+| 编号 | 场景 | 期望 | 证据 |
+| --- | --- | --- | --- |
+| AT-WF-930 | 合法提交生成新正式版本 | 章节 `planned → in_review`；新行 `versionNo=1`、`parentVersionId=NULL`、`source='revision'`、同时写 `source_candidate_id` 与 `source_revision_candidate_id`；`content` / `wordCount` 与保存候选**逐字节**一致 | `packages/workflow/test/novel-continuity-revision-commit-service.test.ts`（1） |
+| AT-WF-931 | 来源候选只迁移一次 | 来源 `chapter_candidates` 行恰好 `candidate → adopted` 一次；修订候选保持 `candidate` 与原文不变 | 同上（2） |
+| AT-WF-932 | 章节状态与审计 | 章节 `in_review`；审计恰一条 `chapter.revision_candidate_committed`，detail 只含 7 个白名单字段，不含正文 marker | 同上（3） |
+| AT-WF-933 | 同修订候选幂等 | 重放返回同 `versionId / versionNo / wordCount`、`deduplicated=true`；版本数仍 1、审计不增加 | 同上（4） |
+| AT-WF-934 | 章节后来 finalized | 重放仍幂等返回既有版本，`chapterStatus='finalized'`，不新建版本 | 同上（5） |
+| AT-WF-935 | 统一 404 | 修订候选不存在、跨作者、错 Work、错 Chapter、错链、跨链均 404 `CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`，零写入 | 同上（6） |
+| AT-WF-936 | 章节 finalized / abandoned | 首次提交 409 `CHAPTER_STATE_INVALID_FOR_ADOPTION`；版本 / 候选 / 章节 / 审计 / task 全部不变 | 同上（7） |
+| AT-WF-937 | 来源候选已被普通采纳 | 409 `CONTINUITY_REVISION_SOURCE_CHANGED`；版本数仍 1（既有 ai 版本）、来源候选 adopted、章节状态与审计不变 | 同上（8） |
+| AT-WF-938 | 两个修订候选共用来源 | 第一个成功，第二个 409 `CONTINUITY_REVISION_SOURCE_CHANGED`；只生成 1 个版本 / 1 条审计，两个修订候选均保持 candidate | 同上（9） |
+| AT-WF-939 | 并发同修订候选 | 串行化后只生成 1 个版本与 1 条审计；成功结果指向同一 `versionId`，失败侧只允许稳定冲突码 | 同上（10） |
+| AT-WF-940 | 并发同章节不同来源 | 版本号恰为 1 / 2，`parentVersionId` 连续，两条修订候选各自唯一；两个来源候选都 adopted，审计 2 条 | 同上（11） |
+| AT-WF-941 | 数据库来源组合兜底 | `ai` 缺来源、`revision` 缺任一来源、`human` 带任一来源、未知 source 均被 CHECK 拒绝，零写入 | 同上（12） |
+| AT-WF-942 | 复合外键错链 | 本 Work / Chapter 行引用另一 Work（或另一 Chapter）的修订候选 → 外键拒绝，零写入 | 同上（13） |
+| AT-WF-943 | append-only 不变 | `chapter_versions` 的 UPDATE（版本号 / 正文）与 DELETE 仍被触发器拒绝 | 同上（14） |
+| AT-WF-944 | 既有 AI / human 路径回归 | `adoptChapterCandidate` 仍写 `source='ai'` + 来源候选、修订列 NULL；`saveHumanChapterVersion` 仍写 `source='human'`、两列来源 NULL、正文逐字一致 | 同上（15） |
+| AT-WF-945 | 审计失败整体回滚 | 临时触发器阻断审计 → 提交失败；版本 0、来源候选仍 candidate、章节仍 planned、修订候选不变、审计 0；移除阻断后同一提交成功 | 同上（16） |
+
+灵敏度（执行后还原，两轮均先失败后恢复 16/16）：
+
+1. 移除来源候选 `status='candidate'` 门禁 → AT-WF-937 / AT-WF-938 失败
+   （已 adopted 的来源仍被继续提交，落到版本唯一冲突）；
+2. 移除同修订候选的幂等早返回 → AT-WF-933 失败（重放被当成新提交）。
+
+明确不做：重新检查 issue disposition（handled / ignored 后已保存候选仍可提交）；
+修改 R-A / R-B / R-C / R-D、Q-A / Q-B / Q-C、既有 adopt / human / finalize；
+HTTP API / client / UI / 浏览器 E2E；Worker / Coordinator / Runtime /
+ToolWorkflow；Story Bible / Entity / WorkSetting 写回；自动采纳；
+summary / facts / task；推送远端。

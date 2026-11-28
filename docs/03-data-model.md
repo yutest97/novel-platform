@@ -285,6 +285,61 @@ rule_packages (题材规则包，系统级)
 - 采纳事务同时完成：插入版本 → 候选 `adopted` → 章节 `in_review` → 两条审计；
   任何一步失败整体回滚，不会出现"候选 adopted 但无版本"。
 
+### 3.4.3 C1-D-D-D-R-E-A 实现口径：修订候选提交为正式版本
+
+> 本节以迁移 `20261128120000_c1d_ddd_re_a_revision_formal_version_commit` 为准。
+> 本轮只交付数据库 + 服务层（`commitNovelContinuityRevisionAsChapterVersion`），
+> **没有 HTTP API / UI / Worker / Coordinator / Runtime 接入**。
+
+`chapter_versions` 在 3.4.2 基础上增加一列，`source` 扩展为三值：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| source | text | `ai` / `human` / `revision` |
+| source_revision_candidate_id | uuid nullable | 仅 `source='revision'` 时必填；**部分唯一**：一个修订候选最多生成一个正式版本 |
+
+来源组合由一条 `CHECK chapter_versions_source_check` 精确钉死：
+
+| source | source_candidate_id | source_revision_candidate_id |
+| --- | --- | --- |
+| `ai` | 必填 | 必须为 NULL |
+| `human` | 必须为 NULL | 必须为 NULL |
+| `revision` | 必填（原 `chapter_candidates` 行） | 必填（`novel_continuity_revision_candidates` 行） |
+
+- 既有 `chapter_versions_source_candidate_check`
+  （human 可无来源、其余必须有来源候选）保留，对三种来源仍成立；
+- 复合外键
+  `(source_revision_candidate_id, work_id, chapter_id) → novel_continuity_revision_candidates(id, work_id, chapter_id)`，
+  引用 R-B 的稳定身份唯一键，跨 Work / Chapter 的错链在数据库层直接拒绝；
+- `source_revision_candidate_id` 部分唯一索引只约束非空值，
+  与 `source_candidate_id` 同口径；ai / human 行不回填；
+- append-only 触发器不变：`UPDATE / DELETE` 一律拒绝，修订只能追加新版本。
+
+`commitNovelContinuityRevisionAsChapterVersion` 在**单个** `runWorkWrite`
+事务内完成：
+
+1. 作品级 advisory lock + `requireOwnedWork`（跨作者按 404 处理）；
+2. `FOR UPDATE` 锁章节行与修订候选行（条件带 work / chapter）；
+3. 同修订候选已有正式版本 → 直接返回（`deduplicated=true`，
+   章节后来 finalized 也不影响幂等）；
+4. `FOR UPDATE` 锁来源章节候选行；非 candidate → 409
+   `CONTINUITY_REVISION_SOURCE_CHANGED`；
+5. 章节 finalized / abandoned → 409 `CHAPTER_STATE_INVALID_FOR_ADOPTION`；
+6. 锁内重读最新正式版本，`versionNo = max + 1`、`parentVersionId` 指向它；
+7. **逐字复制**修订候选的 `content` / `wordCount`，`source='revision'`，
+   同时写两列来源候选；
+8. 来源候选只做一次 `candidate → adopted`（updateMany 条件迁移）；
+9. 章节 → `in_review`；
+10. 审计 `chapter.revision_candidate_committed`，detail 只含
+    `workId / chapterId / sourceCandidateId / revisionCandidateId /
+    versionId / versionNo / wordCount`，不含正文 / prompt / digest。
+
+不存在 / 跨作者 / 错 Work / Chapter / 错链统一 404
+`CONTINUITY_REVISION_CANDIDATE_NOT_FOUND`。**不重新检查 issue disposition**：
+候选按 R-B 的未处置快照生成，作者之后把 issue 标为 handled / ignored 不影响
+已保存候选的提交。不写 Story Bible / Entity / WorkSetting，不创建 task，
+不自动采纳。
+
 ### 3.5 entities + entity_attributes（题材解耦核心）
 
 **entities**：`id, work_id, entity_type, name, created_at, updated_at, deleted_at(软删)`。

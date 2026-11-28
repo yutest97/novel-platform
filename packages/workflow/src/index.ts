@@ -1074,3 +1074,10 @@ export {
   readLatestNovelContinuityRevisionCandidate,
   type ReadLatestNovelContinuityRevisionCandidateInput,
 } from './novel/continuity-revision-candidate-read.js';
+
+export {
+  commitNovelContinuityRevisionAsChapterVersion,
+  type CommitNovelContinuityRevisionInput,
+  type CommitNovelContinuityRevisionMeta,
+  type CommittedNovelContinuityRevisionVersion,
+} from './novel/continuity-revision-commit-service.js';
