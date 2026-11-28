@@ -7353,7 +7353,7 @@ Q-A / Q-B / Q-C / R-A 行为不变。
   **27 / 37 / 44 / 131**、lint / typecheck / build / whitespace 通过。
   受控改动文件 Prettier 通过；仓库级 format 仅命中未跟踪 `.tmp` 临时脚本。
 
-### C1-D-D-D-R-E-A 修订候选提交为正式版本（实现完成，待本地复审）
+### C1-D-D-D-R-E-A 修订候选提交为正式版本（本地复审通过）
 
 本轮只交付 schema / migration + workflow 服务层，不接 API / UI / Worker /
 Coordinator / Runtime / ToolWorkflow：
@@ -7379,3 +7379,7 @@ Coordinator / Runtime / ToolWorkflow：
 - 不写 `chapter_candidates` 新行、不写 Story Bible / Entity / WorkSetting、
   不创建 task、不自动采纳；既有 adopt / human / finalize 不变；
 - 新增 **16** 条真实 PostgreSQL 测试；两项灵敏度先失败后恢复。
+- Codex 独立复审：目标 PostgreSQL **16/16**、全仓 **2792**、完整九段
+  E2E **307**、空库 **28 / 37 / 44 / 131**、Prisma validate / lint /
+  typecheck / build / 受控文件 Prettier / whitespace 通过；三来源约束、
+  双来源唯一、复合外键、锁序、幂等、并发与审计回滚均成立。

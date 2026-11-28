@@ -216,7 +216,7 @@
   复跑目标 E2E 11/11、全仓 2776、九段 E2E 307、空库 27 / 37 / 44 / 131、
   lint / typecheck / build / whitespace，受控文件 Prettier 通过。按用户要求
   R-D 复审后停止，不创建下一卡
-- C1-D-D-D-R-E-A 修订候选提交为正式章节版本（实现完成，待本地复审）：
+- C1-D-D-D-R-E-A 修订候选提交为正式章节版本（本地复审通过）：
   `chapter_versions.source` 增加 `revision` 与 `source_revision_candidate_id`；
   `revision` 同时绑定原章节候选与该修订候选，三来源列组合由一条 CHECK 精确
   约束，修订候选部分唯一，复合外键拒绝跨 Work / Chapter；新增
@@ -233,7 +233,10 @@
   新增 migration **1** 与真实 PostgreSQL **16** 条；workflow 1358 → **1374**、
   全仓 2776 → **2792**、九段 E2E **307**、空库
   28 / 37 / 44 / 131（CHECK 总数为保持 131，`source_check` 原位替换为三来源
-  组合约束）；两项灵敏度先失败后恢复
+  组合约束）；两项灵敏度先失败后恢复。Codex 独立复跑目标 PostgreSQL
+  **16/16**、全仓 **2792**、完整九段 E2E **307**、空库
+  **28 / 37 / 44 / 131**、Prisma validate / lint / typecheck / build /
+  受控文件 Prettier / whitespace，未发现新缺陷；下一步 R-E-B API / strict client
 - Agent Bridge 已补强自动接力：`passed` 状态下，`next` / `watch` 会消费
   `nextTask`（可选 `nextCard`），在下一张卡唯一存在且工作区干净时自动切换为
   `ready_for_trae`、更新 `baseCommit` 并启动 Trae；缺卡、歧义或脏工作区保持
