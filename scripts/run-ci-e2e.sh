@@ -28,6 +28,11 @@ restart_worker() {
     CHAPTER_MOCK_MODE="$chapter_mode" \
     "${COMPOSE[@]}" up -d --force-recreate --no-deps \
       --wait --wait-timeout 180 worker
+
+  local worker_modes
+  worker_modes="$("${COMPOSE[@]}" exec -T worker sh -lc \
+    'printf "%s/%s" "${NOVEL_COORDINATOR_MODE:-default}" "${CHAPTER_MOCK_MODE:-default}"')"
+  echo "[e2e] worker env -> coordinator/chapter=$worker_modes"
 }
 
 run_playwright() {
