@@ -2543,6 +2543,9 @@ C1-A **不产生 `waiting_approval`**，也不创建 Work、章节或正文。
 
 - 过期租约回收：有 `cancel_requested_at` 的 running run 直接 `cancelled`，否则重排 `queued`；
 - `FOR UPDATE SKIP LOCKED` 领取单条 run，写 `locked_by / lease_until / heartbeat_at`；
+- 可选 `claimAuthorId` 把领取范围限定到单一作者；生产默认不设置，仍领取全部
+  queued run。runtime 测试使用各自唯一测试作者，避免共享 PostgreSQL 时并行
+  Vitest 文件互相领取其它用例的 run；
 - 心跳与 fence：所有提交条件都带 `status = 'running' AND locked_by = 本 Worker
   AND state_version = 读取时版本 AND cancel_requested_at IS NULL AND
   lease_until > clock_timestamp()`；租约是否有效由 PostgreSQL 计算，禁止应用进程用

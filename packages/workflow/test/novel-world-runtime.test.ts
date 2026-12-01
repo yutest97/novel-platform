@@ -114,6 +114,7 @@ function worldWorker(
   return new NovelCoordinatorWorker(db, {
     provider,
     workerId: 'worker-b1b1',
+    claimAuthorId: authorId,
     leaseMs: 5_000,
     heartbeatIntervalMs: 1_000,
     maxAttempts: 1,
@@ -513,7 +514,6 @@ describe('C1-B-B1-B1 Runtime：world.generate', () => {
 describe('C1-B-B1-B1 通用审批边界', () => {
   it('跨 run / 随机 artifactId / 伪造型不能审批或决定', async () => {
     const run = await startRun();
-    const otherRun = await startRun();
     const worker = worldWorker();
     const concept = await approveConcept(run.runId, worker);
     expect(await worker.runOnce()).toBe('queued'); // world draft，run 仍是 queued
@@ -545,6 +545,9 @@ describe('C1-B-B1-B1 通用审批边界', () => {
     expect(await worker.runOnce()).toBe('waiting_approval');
     const pendingVersion = (await runRow(run.runId))!.stateVersion;
     const pendingWorld = await artifactOf(run.runId, NOVEL_ARTIFACT_TYPE_WORLD);
+    // 目标 run 已进入待确认态后再创建干扰 run，避免同毫秒 created_at 并列时
+    // 全局 Worker 因 UUID 次序变化领取到别的 queued run。
+    const otherRun = await startRun();
 
     // 跨 run：世界候选不属于 otherRun。
     await expect(

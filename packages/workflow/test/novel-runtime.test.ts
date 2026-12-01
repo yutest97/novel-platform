@@ -96,6 +96,7 @@ function coordinatorWorker(
   return new NovelCoordinatorWorker(db, {
     provider,
     workerId: 'test-worker',
+    claimAuthorId: authorId,
     leaseMs: 5_000,
     heartbeatIntervalMs: 1_000,
     sweepIntervalMs: 1,

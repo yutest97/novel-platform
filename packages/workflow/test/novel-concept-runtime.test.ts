@@ -108,6 +108,7 @@ function worker(provider: ModelProvider = createNovelMockProvider({ coordinatorM
   return new NovelCoordinatorWorker(db, {
     provider,
     workerId: 'worker-a2',
+    claimAuthorId: authorId,
     leaseMs: 5_000,
     heartbeatIntervalMs: 1_000,
     maxAttempts: 1,
@@ -223,6 +224,20 @@ function failingConceptProvider(): ModelProvider {
 }
 
 describe('C1-B-A2 Runtime：concept.generate', () => {
+  it('claimAuthorId 只领取本文件作者的 queued run，不抢占其它并行测试数据', async () => {
+    const foreign = await startRun(otherAuthorId, '其它作者的并行测试 run');
+    // created_at 只保留毫秒精度；留出确定的时间差，保证无过滤时会先领取 foreign。
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const target = await startRun(authorId, '本文件的隔离测试 run');
+
+    expect(await worker().runOnce()).toBe('queued');
+
+    expect(await artifactOf(target.runId)).not.toBeNull();
+    expect(await artifactOf(foreign.runId)).toBeNull();
+    expect((await runRow(foreign.runId))?.status).toBe('queued');
+    expect((await runRow(foreign.runId))?.stepCount).toBe(0);
+  });
+
   it('无候选 → concept.generate：artifact / revision / step / run 同一事务提交', async () => {
     const run = await startRun();
     const initialVersion = (await runRow(run.runId))!.stateVersion;

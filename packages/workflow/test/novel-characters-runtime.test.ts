@@ -115,6 +115,7 @@ function charactersWorker(
   return new NovelCoordinatorWorker(db, {
     provider,
     workerId: 'worker-b2b',
+    claimAuthorId: authorId,
     leaseMs: 5_000,
     heartbeatIntervalMs: 1_000,
     maxAttempts: 1,
@@ -524,7 +525,6 @@ describe('C1-B-B2-B Runtime：characters.generate', () => {
 describe('C1-B-B2-B 通用审批边界（characters）', () => {
   it('跨 run / 跨作者 / 随机 artifactId 不能决定 Characters，状态不变', async () => {
     const run = await startRun();
-    const otherRun = await startRun();
     const worker = charactersWorker();
     await approveConcept(run.runId, worker);
     await approveWorld(run.runId, worker);
@@ -533,6 +533,9 @@ describe('C1-B-B2-B 通用审批边界（characters）', () => {
 
     const characters = await artifactOf(run.runId, NOVEL_ARTIFACT_TYPE_CHARACTERS);
     const pendingVersion = (await runRow(run.runId))!.stateVersion;
+    // 目标 run 已进入待确认态后再创建干扰 run，避免同毫秒 created_at 并列时
+    // 全局 Worker 因 UUID 次序变化领取到别的 queued run。
+    const otherRun = await startRun();
 
     await expect(
       decideArtifact(db, {

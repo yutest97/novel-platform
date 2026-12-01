@@ -57,6 +57,13 @@ export type NovelRunOutcome =
 export interface NovelCoordinatorWorkerOptions {
   readonly provider: ModelProvider;
   readonly workerId?: string;
+  /**
+   * 可选领取范围：只处理该作者的 queued run。
+   *
+   * 生产默认不设置，保持单实例 Worker 领取全部作者任务；测试可用唯一作者隔离
+   * 共享数据库中的其它并行用例。
+   */
+  readonly claimAuthorId?: string;
   readonly leaseMs?: number;
   readonly heartbeatIntervalMs?: number;
   readonly sweepIntervalMs?: number;
@@ -316,6 +323,7 @@ export class NovelCoordinatorWorker {
   private readonly provider: ModelProvider;
   private readonly runner: AgentRunner;
   private readonly workerId: string;
+  private readonly claimAuthorId: string | null;
   private readonly leaseMs: number;
   private readonly heartbeatIntervalMs: number;
   private readonly sweepIntervalMs: number;
@@ -331,6 +339,7 @@ export class NovelCoordinatorWorker {
     this.runner = new AgentRunner(options.provider);
     this.workerId =
       options.workerId?.trim() || `novel:${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
+    this.claimAuthorId = options.claimAuthorId?.trim() || null;
     this.leaseMs = options.leaseMs ?? 30_000;
     this.heartbeatIntervalMs =
       options.heartbeatIntervalMs ?? Math.max(1_000, Math.floor(this.leaseMs / 3));
@@ -412,6 +421,10 @@ export class NovelCoordinatorWorker {
         FROM "novel_runs"
         WHERE "status" = 'queued'
           AND "cancel_requested_at" IS NULL
+          AND (
+            ${this.claimAuthorId}::uuid IS NULL
+            OR "author_id" = ${this.claimAuthorId}::uuid
+          )
         ORDER BY "created_at", "id"
         FOR UPDATE SKIP LOCKED
         LIMIT 1
