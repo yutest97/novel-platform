@@ -1,11 +1,10 @@
 # 09 项目记忆（当前事实快照）
 
 - 更新日期：2026-12-01
-- 最后已验收产品基线：`07cb346`（A2-F-C-REV-01）
-- 对应 CI：A2-F-C-REV-01，CI #25 绿色
-- 本地收口候选：Next.js **16.4.6** 安全补丁已并入 `main`；当前代码树本地验证
-  全仓 **2838**、九段 E2E **318**、空库 **28 / 37 / 44 / 131** 与 production
-  build 通过。GitHub 当前网络不可达，尚未推送，也未形成新的远端 CI 验收基线。
+- 最后已验收产品基线：`8b53462`（C1 Continuity 修订提交闭环 + Next.js 16.4.6）
+- 对应 CI：CI #31 绿色（verify + Docker / 九段浏览器 E2E）
+- 当前基线验证：全仓 **2838**、workflow **1377**、九段 E2E **318**、空库
+  **28 / 37 / 44 / 131** 与 production build 通过；远端 `main` 已推送且 CI 全绿。
 - 远端 CI #27 首次运行发现 `novel-world-runtime` 跨并行测试领取 queued run 的
   既有测试隔离缺陷：`claimAuthorId` 让 runtime 测试限定到本文件作者，并把
   “跨 run”干扰数据延后到目标 run 进入待确认态后创建，消除同毫秒 `created_at`

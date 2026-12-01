@@ -2,7 +2,7 @@
 
 - 版本：v2.0
 - 日期：2026-11-07
-- 最后已验收基线：`07cb346`（A2-F-C-REV-01，CI #25 绿色）
+- 最后已验收基线：`8b53462`（C1 Continuity 修订提交闭环 + Next.js 16.4.6，CI #31 绿色）
 - 状态：执行中
 
 > 当前事实、冻结决策和即时下一步以 [`09-project-memory.md`](09-project-memory.md)
@@ -480,3 +480,4 @@
 | 2026-12-01 | 本地收口：Next.js 安全升级 **16.4.3 → 16.4.6** 已无冲突并入 `main`，官方安全升级检查返回无需更新；`pnpm install --frozen-lockfile`、format / lint / typecheck、全仓 **2837** 单测、production build 和 whitespace 全部通过。主工作区 E2E 产物已还原，仅保留允许的未跟踪 `.tmp/`。GitHub 443 / 22 与本地代理端口均不可达，远端推送和 CI 暂未执行；本地发布候选已就绪，网络恢复后只需推送而无需继续改代码 |
 | 2026-12-01 | CI #27 首次运行在 `novel-world-runtime` 暴露测试隔离缺陷：共享 PostgreSQL 的并行 Vitest 文件会由全局 Coordinator Worker 互相领取 queued run，导致目标 Concept 尚未生成。修复为可选 `claimAuthorId` 领取范围，生产默认仍全局领取；Concept / World / Characters / Plot / core runtime 测试均限定本文件作者，并把跨 run 干扰数据移到目标 run 待确认之后，消除同毫秒 `created_at` 并列的 UUID 抖动。新增隔离回归 1 条；移除过滤时该用例稳定失败，恢复后五个 runtime 文件并行 **67/67**、workflow **1377/1377**、全仓 **2838**、format / lint / typecheck / build / license / CI guards 通过 |
 | 2026-12-01 | 第二轮 CI verify 通过后，浏览器 E2E 暴露单 Worker 模式与分段测试设计不匹配：CI 原以默认 `a1-legacy` 一次跑全部 318 spec，`@c1-writing` 因需要 `mock-c1-chapters` 超时。修复为 `scripts/run-ci-e2e.sh` 按 A–I 九段切换 Worker，Compose 显式透传 `NOVEL_COORDINATOR_MODE / CHAPTER_MOCK_MODE`；`check:ci-order` / 行为测试、Bash 语法、Compose 参数接线和本地真实九段 **318/318** 均通过。生产 Worker 默认模式不变 |
+| 2026-12-01 | CI #31 全绿：最终修复把 E2E mock 模式正确注入 worker 容器，并在每段重启后输出容器内实际 coordinator/chapter 模式。verify job 与 Docker / 九段浏览器 E2E 均成功；全仓 **2838**、workflow **1377**、九段 E2E **318**、空库 **28 / 37 / 44 / 131**。新远端验收基线为 `8b53462` |
