@@ -51,6 +51,9 @@ infra/docker/caddy/*.key
 # 本地工具工作区数据（不属于产品源码）
 .workbuddy/
 
+# Agent / E2E / PostgreSQL 本地临时工作区（不属于产品源码）
+.tmp/
+
 # deploy 产物临时目录（scripts/build-deploy.sh 的本地验证）
 .dv-*/
 .dl-*/
