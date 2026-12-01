@@ -11,6 +11,12 @@
   “跨 run”干扰数据延后到目标 run 进入待确认态后创建，消除同毫秒 `created_at`
   并列时的 UUID 次序抖动。新增隔离回归后全仓 **2838**、workflow **1377**；
   灵敏度移除领取范围过滤可稳定复现目标失败。
+- 第二轮 CI 的 verify 阶段已通过，浏览器 E2E 暴露出 CI 编排缺口：原工作流用一套
+  默认 `a1-legacy` Worker 一次跑全部 spec，而 `@concept / @world / @characters /
+  @plot / @outlines / @c1-writing` 分别要求不同 mock 模式。新增
+  `scripts/run-ci-e2e.sh` 按既有九段顺序重启 Worker，Compose 透传
+  `NOVEL_COORDINATOR_MODE / CHAPTER_MOCK_MODE`；本地九段真实服务复跑
+  **318/318**、各段 exit 0。
 - 当前产品阶段：A1 / A2 已验收；C1-A-REV-02、C1-B-A1-REV-01、C1-B-A2、
   C1-B-A3、C1-B-B1-A-REV-01 本地复审通过（均未推送、未过远端 CI）；
   C1-B-B1-B1-REV-01、C1-B-B1-B2 本地复审通过；

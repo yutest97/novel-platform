@@ -73,6 +73,9 @@ services:
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
       MODEL_TIMEOUT_MS: ${MODEL_TIMEOUT_MS:-60000}
+      # E2E 按标签分段时由 CI 重启 worker 并覆盖；生产默认为空，使用 runtime 默认值。
+      NOVEL_COORDINATOR_MODE: ${NOVEL_COORDINATOR_MODE:-}
+      CHAPTER_MOCK_MODE: ${CHAPTER_MOCK_MODE:-}
       # ---------- 认证（M1-B1） ----------
       # 会话与 Cookie 策略；默认值为安全默认（Secure + HttpOnly + Lax）。
       AUTH_SESSION_ABSOLUTE_HOURS: ${AUTH_SESSION_ABSOLUTE_HOURS:-12}

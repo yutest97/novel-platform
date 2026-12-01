@@ -383,9 +383,13 @@ jobs:
           # 也不能指向默认 novel 库。该变量只作用于测试进程，
           # web / worker 容器的 DATABASE_URL 由 compose 注入，不受此影响。
           DATABASE_URL: postgresql://novel:ci-placeholder@127.0.0.1:5432/novel_e2e_${{ github.run_id }}_${{ github.run_attempt }}?schema=public
+          E2E_CONTAINER_DATABASE_URL: postgresql://novel:ci-placeholder@postgres:5432/novel_e2e_${{ github.run_id }}_${{ github.run_attempt }}?schema=public
           ADMIN_EMAIL: ${{ steps.e2ecreds.outputs.email }}
           ADMIN_INITIAL_PASSWORD: ${{ steps.e2ecreds.outputs.password }}
-        run: pnpm --filter @novel/web exec playwright test
+        run: |
+          set -euo pipefail
+          echo "[e2e] segmented playwright test orchestration"
+          bash scripts/run-ci-e2e.sh
 
       # 失败产物（error-context.md）的可访问性快照会包含密码框的值，
       # 因此上传前必须扫描并剔除含明文口令的文件。
